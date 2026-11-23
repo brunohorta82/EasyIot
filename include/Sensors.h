@@ -186,6 +186,18 @@ public:
    */
   double waterLiters = 0.0;
   double litersPerTurn = 1.0;
+  /** Rangefinder over a tank (TOFSense only): the distance it reads with the
+   *  tank empty and with it full, in centimetres. Measured on the installation,
+   *  not computed from a drawing -- the sensor sees the surface, and where the
+   *  surface sits when "full" is a fact about this tank. Both zero means not
+   *  calibrated, and then only the distance is published. */
+  double levelEmptyCm = 0.0;
+  double levelFullCm = 0.0;
+  /** True when both points are set and make sense: empty is farther away. */
+  bool hasLevelCalibration() const
+  {
+    return levelEmptyCm > 0.0 && levelEmptyCm > levelFullCm && levelFullCm >= 0.0;
+  }
   /** Litres per minute, from the interval between the last turns. */
   double waterFlow = 0.0;
   /** Slow average subtracted from every sample so the thermal drift, which is

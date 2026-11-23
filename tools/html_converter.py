@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import hashlib
 import re
 import shutil
 import subprocess
@@ -157,6 +158,16 @@ def main() -> int:
     if not asset_version:
         print("Could not read [extra] version from platformio.ini", file=sys.stderr)
         return 1
+
+    # The firmware version alone is not a cache key: the panel changes between
+    # releases far more often than the version number does, and a browser that
+    # has opened the page once keeps serving the old script under the same URL.
+    # That hid a new sensor from the function list for a whole bench session.
+    # A digest of what is actually served changes exactly when the panel does.
+    digest = hashlib.sha1()
+    for src in (JS_SRC, CSS_SRC, HTML_SRC):
+        digest.update(src.read_bytes())
+    asset_version = f"{asset_version}-{digest.hexdigest()[:8]}"
 
     print(f"ASSET_VERSION: {asset_version}")
     print("")
