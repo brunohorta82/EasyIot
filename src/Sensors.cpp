@@ -1314,6 +1314,29 @@ void Sensor::loop()
                                            256000, 1000000, 57600, 9600};
     static size_t baudIdx = 0;
     static bool baudLocked = false;
+    // The sensor's parameter block: NLink_TOFSense_Parameter, 32 bytes, header
+    // 0x54 0x20. Not in any published document; the layout was read out of
+    // Nooploop's NAssistant v4.11 (TOFSense::ProtocolParameter and the setting
+    // widget that fills and reads it):
+    //   2      0x01 asks for the block, 0x00 writes it
+    //   4      node id
+    //   9      bit0|bit4 interface, bit1 output mode, bits2-3 range mode
+    //   12-14  baud rate, 24-bit
+    //   15/16  field of view X / Y, degrees
+    //   17/18  field of view offset X / Y, degrees, signed
+    //   31     low byte of the sum of bytes 0..30
+    // A write carries every one of these, the baud rate included, so a write
+    // is only ever built from a block just read back from the same sensor.
+    static constexpr size_t kParamLen = 32;
+    static uint8_t paramFrame[kParamLen];
+    static size_t paramLen = 0;
+    static uint8_t paramBlock[kParamLen];
+    static bool paramValid = false;
+    static uint8_t paramRequests = 0;
+    static unsigned long paramRequestedAt = 0;
+    static uint8_t sensorId = 0;
+    static uint8_t fovWrites = 0;
+    static uint8_t fovTarget = 0;
 
 
     if (!isInitialized())
@@ -1373,6 +1396,46 @@ void Sensor::loop()
     {
       const uint8_t b = static_cast<uint8_t>(Serial1.read());
       bytesSeen++;
+      // The parameter block arrives in the middle of the 0x57 stream. It gets
+      // its own assembler; a 0x54 inside a measurement frame starts a false one
+      // that the sum check throws away.
+      if (paramLen == 0 ? b == 0x54 : true)
+      {
+        if (paramLen == 1 && b != 0x20)
+          paramLen = (b == 0x54) ? 1 : 0;
+        else
+          paramFrame[paramLen++] = b;
+        if (paramLen == kParamLen)
+        {
+          paramLen = 0;
+          uint8_t psum = 0;
+          for (size_t i = 0; i < kParamLen - 1; i++)
+            psum += paramFrame[i];
+          if (psum == paramFrame[kParamLen - 1])
+          {
+            memcpy(paramBlock, paramFrame, kParamLen);
+            paramValid = true;
+            const uint8_t mode = paramBlock[9];
+            const unsigned long baud = static_cast<unsigned long>(paramBlock[12]) |
+                                       (static_cast<unsigned long>(paramBlock[13]) << 8) |
+                                       (static_cast<unsigned long>(paramBlock[14]) << 16);
+            char msg[160];
+            snprintf(msg, sizeof(msg),
+                     "tofsense: parametros id=%u fov=%ux%u desvio=%d/%d baud=%lu interface=%u saida=%u modo=%u",
+                     paramBlock[4], paramBlock[15], paramBlock[16],
+                     static_cast<int8_t>(paramBlock[17]), static_cast<int8_t>(paramBlock[18]),
+                     baud, (mode & 0x01) | ((mode >> 3) & 0x02), (mode >> 1) & 0x01,
+                     (mode >> 2) & 0x03);
+            deviceLog(msg);
+#ifdef DEBUG_ONOFRE
+            char hex[3 * kParamLen + 1];
+            for (size_t i = 0; i < kParamLen; i++)
+              snprintf(hex + 3 * i, 4, "%02x ", paramBlock[i]);
+            Log.notice("%s tofsense bloco: %s" CR, tags::sensors, hex);
+#endif
+          }
+        }
+      }
       // Resynchronise on the header instead of trusting the stream. At this
       // baud rate one dropped byte would misalign every frame after it, and a
       // misaligned frame still parses -- it just reports a distance that was
@@ -1414,10 +1477,103 @@ void Sensor::loop()
       lastRaw = static_cast<long>(frame[8]) |
                 (static_cast<long>(frame[9]) << 8) |
                 (static_cast<long>(frame[10]) << 16);
+      sensorId = frame[3];
       lastStatus = frame[11];
       lastStrength = static_cast<uint16_t>(frame[12] | (frame[13] << 8));
       lastFrame = millis();
       distanceMm = (lastStatus == 0) ? lastRaw : -1;
+    }
+
+    // A new angle in the configuration: read the block again and start over.
+    if (fovDeg != fovTarget)
+    {
+      fovTarget = fovDeg;
+      fovWrites = 0;
+      paramValid = false;
+      paramRequests = 0;
+    }
+
+    // Set the angle, the way NAssistant's Write Parameter does: take the block
+    // the sensor just sent, change bytes 15 and 16 and nothing else, and send it
+    // back with byte 2 cleared. Every other field -- baud rate and interface
+    // among them -- goes back exactly as the sensor reported it, so a write can
+    // only ever change the angle. The block is checked first; anything that does
+    // not look like a UART sensor talking at the rate we found is left alone.
+    if (paramValid && fovTarget >= 15 && fovTarget <= 27 &&
+        (paramBlock[15] != fovTarget || paramBlock[16] != fovTarget))
+    {
+      const unsigned long baud = static_cast<unsigned long>(paramBlock[12]) |
+                                 (static_cast<unsigned long>(paramBlock[13]) << 8) |
+                                 (static_cast<unsigned long>(paramBlock[14]) << 16);
+      const uint8_t iface = (paramBlock[9] & 0x01) | ((paramBlock[9] >> 3) & 0x02);
+      const int8_t offX = static_cast<int8_t>(paramBlock[17]);
+      const int8_t offY = static_cast<int8_t>(paramBlock[18]);
+      const bool sane = iface == 0 && baud == kBauds[baudIdx] &&
+                        paramBlock[15] >= 15 && paramBlock[15] <= 27 &&
+                        paramBlock[16] >= 15 && paramBlock[16] <= 27 &&
+                        offX >= -6 && offX <= 6 && offY >= -6 && offY <= 6 &&
+                        paramBlock[4] == sensorId;
+      if (!sane)
+      {
+        deviceLog("tofsense: bloco de parametros inesperado, angulo nao escrito");
+        paramValid = false;
+        paramRequests = 3; // stop asking until the configuration changes
+      }
+      else if (fovWrites >= 2)
+      {
+        deviceLog("tofsense: o sensor nao aceitou o angulo");
+        paramValid = false;
+        paramRequests = 3;
+      }
+      else
+      {
+        uint8_t w[kParamLen];
+        memcpy(w, paramBlock, kParamLen);
+        w[2] = 0x00;                  // write
+        w[3] = 0xff;
+        w[5] = w[6] = w[7] = w[8] = 0x00; // NAssistant sends zero, not the clock
+        w[9] &= 0x1f;                 // only the bits NAssistant composes
+        w[15] = fovTarget;
+        w[16] = fovTarget;
+        uint8_t wsum = 0;
+        for (size_t i = 0; i < kParamLen - 1; i++)
+          wsum += w[i];
+        w[kParamLen - 1] = wsum;
+        Serial1.write(w, kParamLen);
+        fovWrites++;
+        char msg[64];
+        snprintf(msg, sizeof(msg), "tofsense: a escrever angulo %u (era %ux%u)",
+                 fovTarget, paramBlock[15], paramBlock[16]);
+        deviceLog(msg);
+        // The sensor restarts after a write; read the block again afterwards to
+        // confirm what it kept.
+        paramValid = false;
+        paramRequests = 0;
+        paramRequestedAt = millis() + 3000ul;
+        return;
+      }
+    }
+
+    // Signed on purpose: after a write paramRequestedAt is set in the future, to
+    // give the sensor time to restart, and an unsigned difference would wrap
+    // round and fire at once.
+    if (baudLocked && framesOk > 20 && !paramValid && paramRequests < 3 &&
+        static_cast<long>(millis() - paramRequestedAt) > 1500L)
+    {
+      uint8_t req[kParamLen] = {0x54, 0x20, 0x01, 0xff, sensorId, 0x00, 0x00, 0x00,
+                                0x00, 0x00, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00,
+                                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff,
+                                0xff, 0xff, 0x00, 0xff, 0xff, 0xff, 0xff, 0x00};
+      uint8_t rsum = 0;
+      for (size_t i = 0; i < kParamLen - 1; i++)
+        rsum += req[i];
+      req[kParamLen - 1] = rsum;
+      Serial1.write(req, kParamLen);
+      paramRequests++;
+      paramRequestedAt = millis();
+#ifdef DEBUG_ONOFRE
+      Log.notice("%s tofsense pedido de parametros %u" CR, tags::sensors, paramRequests);
+#endif
     }
 
     if (lastRead + delayRead < millis())
@@ -1459,6 +1615,8 @@ void Sensor::loop()
       // Published for the same reason the water meter publishes its amplitude:
       // a reading is worth no more than the signal behind it, and a status
       // other than zero says why there is no distance this time.
+      if (paramValid)
+        obj["fov"] = paramBlock[15];
       obj["strength"] = lastStrength;
       obj["status"] = lastStatus;
       serializeJson(doc, state);

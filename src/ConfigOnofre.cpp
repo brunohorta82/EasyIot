@@ -626,6 +626,7 @@ ConfigOnofre &ConfigOnofre::load()
         sensor.litersPerTurn = 1.0;
       sensor.levelEmptyCm = d["levelEmptyCm"] | 0.0;
       sensor.levelFullCm = d["levelFullCm"] | 0.0;
+      sensor.fovDeg = d["fovDeg"] | 0;
       sensor.id = featureIds++;
       String family = sensor.familyToText();
       family.toLowerCase();
@@ -762,6 +763,7 @@ bool ConfigOnofre::persist()
     {
       a["levelEmptyCm"] = ss.levelEmptyCm;
       a["levelFullCm"] = ss.levelFullCm;
+      a["fovDeg"] = ss.fovDeg;
     }
     JsonArray inputs = a["inputs"].to<JsonArray>();
     for (auto in : ss.inputs)
@@ -854,6 +856,7 @@ void ConfigOnofre::backup(JsonVariant &root)
     {
       item["levelEmptyCm"] = sensor.levelEmptyCm;
       item["levelFullCm"] = sensor.levelFullCm;
+      item["fovDeg"] = sensor.fovDeg;
     }
     JsonArray inputs = item["inputs"].to<JsonArray>();
     for (auto pin : sensor.inputs)
@@ -2194,6 +2197,14 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
             JsonVariantConst fullCm = feature["levelFullCm"];
             if (fullCm.is<double>() || fullCm.is<unsigned int>())
               sensor.levelFullCm = max(0.0, fullCm.as<double>());
+            // Only a value the sensor accepts, or 0 to stop managing it.
+            JsonVariantConst fov = feature["fovDeg"];
+            if (fov.is<unsigned int>())
+            {
+              const unsigned int deg = fov.as<unsigned int>();
+              if (deg == 0 || (deg >= 15 && deg <= 27))
+                sensor.fovDeg = static_cast<uint8_t>(deg);
+            }
           }
 
           FeaturePinPlan *plan = findPlan(pinPlans, id, FeatureKind::SENSOR);
@@ -2431,6 +2442,7 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
     {
       a["levelEmptyCm"] = s.levelEmptyCm;
       a["levelFullCm"] = s.levelFullCm;
+      a["fovDeg"] = s.fovDeg;
     }
     JsonArray inputs = a["inputs"].to<JsonArray>();
     for (auto in : s.inputs)
