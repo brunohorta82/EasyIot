@@ -909,6 +909,7 @@ function renderOverview() {
   $("ov-sensors-title").classList.toggle("hide", !sens.length);
   $("ov-sensors").innerHTML = sens.map((f) => isEnergy(f) ? energyCard(f) :
     isClimate(f) ? climateCard(f, true) :
+      isTank(f) ? tankCard(f) :
       // A reading with a unit gets the same room as a climate card; a door or a
       // motion sensor is one word and stays narrow.
       '<div class="card' + (MEASURE_DRIVERS.indexOf(f.driver) >= 0 ? " wide" : "") +
@@ -2541,6 +2542,97 @@ function climateCard(f, shouldRecord) {
     (f.driver === "SHT4X" && typeof thBadgeHtml === "function" ? thBadgeHtml(thermostatState) : "") + "</div>";
 }
 
+/* ---------------- tank ----------------
+   A rangefinder over a tank is read for how full the tank is. Once both ends
+   have been measured the firmware publishes "level"; the card draws the tank at
+   that height. A reading the sensor itself marks invalid (status other than 0)
+   carries no distance, so the card keeps the last good level and says why it is
+   not moving, rather than dropping the tank to empty. */
+const isTank = (f) => f.driver === "TOFSENSE";
+const tankLast = {};
+// The surface: one smooth wave, twice the tank's width, sliding sideways. Drawn
+// in currentColor so it follows the theme like the water under it.
+const TANK_WAVE = '<svg class="tank-wave" viewBox="0 0 200 12" preserveAspectRatio="none" aria-hidden="true">' +
+  '<path d="M0 6 Q25 0 50 6 T100 6 T150 6 T200 6 V12 H0 Z" fill="currentColor"/></svg>';
+const TANK_STATUS = { 1: "leitura instável", 2: "sinal fraco — fora de alcance?", 4: "fase fora dos limites",
+  5: "erro do sensor", 7: "fase não coincide", 8: "erro interno", 14: "medição inválida" };
+
+function tankView(f, state) {
+  const o = parseState(state) || {};
+  const calibrated = Number(f.levelEmptyCm) > Number(f.levelFullCm) && Number(f.levelEmptyCm) > 0;
+  const last = tankLast[f.id] || (tankLast[f.id] = {});
+  if (o.distance != null) last.distance = Number(o.distance);
+  if (o.level != null) last.level = Number(o.level);
+  if (o.fov != null) last.fov = Number(o.fov);
+  if (o.strength != null) last.strength = Number(o.strength);
+  const status = o.status != null ? Number(o.status) : 0;
+  return { calibrated: calibrated, status: status, distance: last.distance, level: last.level,
+    fov: last.fov, strength: last.strength, live: o.distance != null };
+}
+
+function tankLines(f, v) {
+  const fmt = (n) => n.toFixed(1).replace(".", ",");
+  const lines = [];
+  if (v.distance != null) lines.push(fmt(v.distance) + " cm até à água");
+  const extra = [];
+  if (v.fov != null) extra.push("ângulo " + v.fov + "°");
+  if (v.strength != null) extra.push("sinal " + v.strength);
+  return { main: lines.join(""), extra: extra.join(" · ") };
+}
+
+function tankCard(f) {
+  const v = tankView(f, f.state);
+  const pct = v.calibrated && v.level != null ? Math.max(0, Math.min(100, v.level)) : 0;
+  const lines = tankLines(f, v);
+  const big = v.calibrated
+    ? (v.level != null ? Math.round(v.level) + "<small>%</small>" : "—")
+    : (v.distance != null ? v.distance.toFixed(1).replace(".", ",") + "<small>cm</small>" : "—");
+  const warn = v.status !== 0
+    ? (TANK_STATUS[v.status] || "leitura inválida") + (v.level != null || v.distance != null ? " · a mostrar a última leitura boa" : "")
+    : "";
+  return '<div class="card wide tank-card' + (v.status !== 0 ? " stale" : "") + '" id="tank-' + esc(f.id) + '">' +
+    "<h4>" + esc(f.name) + "</h4>" +
+    '<div class="tank-body">' +
+    '<div class="tank' + (v.calibrated ? "" : " uncal") + '" role="img" aria-label="' +
+    (v.calibrated ? "Depósito a " + Math.round(pct) + "%" : "Depósito por calibrar") + '">' +
+    // No water at all until the tank is calibrated: an empty-looking tank would
+    // read as "empty", which is a measurement nobody has made.
+    (v.calibrated ? '<div class="tank-water" data-tank-water="1" style="height:' + pct + '%">' + TANK_WAVE + "</div>" : "") +
+    "</div>" +
+    // The two calibration points sit beside the tank, where the water cannot
+    // cover them.
+    (v.calibrated ? '<div class="tank-scale"><span>cheio<b>' + esc(f.levelFullCm) + " cm</b></span>" +
+      "<span>vazio<b>" + esc(f.levelEmptyCm) + " cm</b></span></div>" : "") +
+    '<div class="tank-info">' +
+    '<div class="tank-pct" id="sv-' + esc(f.id) + '">' + big + "</div>" +
+    '<div class="tank-line" data-tank-main="1">' + (v.calibrated ? lines.main : "") + "</div>" +
+    '<div class="tank-line dim" data-tank-extra="1">' + lines.extra + "</div>" +
+    '<div class="tank-warn" data-tank-warn="1">' + esc(warn) + "</div>" +
+    (v.calibrated ? "" : '<div class="tank-hint">Preenche a distância com o depósito <b>vazio</b> e ' +
+      'com ele <b>cheio</b> na função do sensor para ver o nível.</div>') +
+    "</div></div></div>";
+}
+
+// Update in place: redrawing the card would restart the water at its new height
+// instead of letting it rise or fall there.
+function updateTankCard(f) {
+  const card = $("tank-" + f.id);
+  if (!card) return;
+  const v = tankView(f, f.state);
+  if (!v.calibrated) { card.outerHTML = tankCard(f); return; }
+  const pct = v.level != null ? Math.max(0, Math.min(100, v.level)) : 0;
+  card.querySelector("[data-tank-water]").style.height = pct + "%";
+  card.querySelector(".tank").setAttribute("aria-label", "Depósito a " + Math.round(pct) + "%");
+  $("sv-" + f.id).innerHTML = v.level != null ? Math.round(v.level) + "<small>%</small>" : "—";
+  const lines = tankLines(f, v);
+  card.querySelector("[data-tank-main]").textContent = lines.main;
+  card.querySelector("[data-tank-extra]").textContent = lines.extra;
+  const stale = v.status !== 0;
+  card.classList.toggle("stale", stale);
+  card.querySelector("[data-tank-warn]").textContent = stale
+    ? (TANK_STATUS[v.status] || "leitura inválida") + " · a mostrar a última leitura boa" : "";
+}
+
 function renderPinout() {
   const usable = config.usablePins || [];
   const inputOnly = config.inputOnlyPins || [];
@@ -3370,6 +3462,8 @@ function wireFeatureEvents() {
           const el = $("sv-" + current.id);
           const card = el && el.closest(".card");
           if (card) card.outerHTML = energyCard(current);
+        } else if (isTank(current)) {
+          updateTankCard(current);
         } else if (isClimate(current)) {
           recordClimate(current);
           const card = $("climate-" + current.id);

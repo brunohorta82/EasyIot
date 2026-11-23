@@ -178,6 +178,33 @@ input[type=range] { width: 100%; margin-top: 7px; accent-color: var(--grn); }
   .climate-latest, .bar.indeterminate i { animation: none; }
   .bar.indeterminate i { width: 100% !important; opacity: .65; }
 }
+/* ---------- tank ---------- */
+.tank-body { display: flex; align-items: stretch; gap: 10px; }
+.tank { position: relative; flex: 0 0 84px; height: 132px; border: 2px solid var(--line);
+  border-top-width: 1px; border-radius: 6px 6px 14px 14px; background: var(--panel2); overflow: hidden; }
+.tank.uncal { border-style: dashed; }
+.tank-water { position: absolute; left: 0; right: 0; bottom: 0; color: var(--blu);
+  background: currentColor; transition: height .9s ease-in-out; }
+.tank-wave { position: absolute; left: 0; bottom: 100%; width: 200%; height: 8px; margin-bottom: -1px;
+  animation: tank-wave 3.2s linear infinite; }
+.tank-scale { display: flex; flex-direction: column; justify-content: space-between; padding: 1px 0;
+  font-size: 9px; color: var(--dim); min-width: 46px; }
+.tank-scale span { display: flex; flex-direction: column; border-left: 2px solid var(--line); padding-left: 5px; }
+.tank-scale b { color: var(--txt); font-weight: 600; font-size: 10px; }
+.tank-info { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; }
+.tank-pct { font-size: 34px; font-weight: 700; line-height: 1; color: var(--blu); }
+.tank-pct small { font-size: 14px; margin-left: 2px; }
+.tank-line { font-size: 12.5px; font-weight: 600; }
+.tank-line.dim { font-weight: 400; color: var(--dim); font-size: 10.5px; }
+.tank-warn { font-size: 10.5px; color: var(--status-warn); min-height: 1em; }
+.tank-hint { font-size: 10.5px; color: var(--dim); margin-top: 4px; }
+.tank-card.stale .tank-water { color: var(--dim); }
+.tank-card.stale .tank-pct { color: var(--dim); }
+@keyframes tank-wave { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+  .tank-wave { animation: none; }
+  .tank-water { transition: none; }
+}
 .climate-collecting { min-height: 56px; display: grid; place-items: center; border: 1px dashed var(--line);
   border-radius: 7px; color: var(--dim); font-size: 10.5px; }
 .climate-caption { color: var(--dim); font-size: 9.5px; text-align: right; margin-top: 6px; }
