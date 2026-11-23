@@ -1603,6 +1603,21 @@ function renderFeatures() {
         'mostrador: os <b>pretos</b> são metros cúbicos, os <b>vermelhos</b> são litros. ' +
         'Os litros por volta estão marcados na face do contador — no Itron Aquadis+ é ' +
         '<b>HF 1L</b>.</p>' : "") +
+      (f.driver === "TOFSENSE" ?
+        // A tank is calibrated on the tank, not from a drawing: the sensor sees
+        // the surface, and where that surface sits when "full" depends on the
+        // inlet, the overflow and how the sensor was mounted. Two readings taken
+        // on site are the whole calibration.
+        '<div class="row2"><div class="field"><label>DISTÂNCIA COM O DEPÓSITO VAZIO (cm)</label>' +
+        '<input type="number" step="0.1" min="0" data-f="levelEmptyCm" data-i="' + i + '"' +
+        ' value="' + (f.levelEmptyCm || 0) + '"></div>' +
+        '<div class="field"><label>DISTÂNCIA COM O DEPÓSITO CHEIO (cm)</label>' +
+        '<input type="number" step="0.1" min="0" data-f="levelFullCm" data-i="' + i + '"' +
+        ' value="' + (f.levelFullCm || 0) + '"></div></div>' +
+        '<p class="note" style="margin:0 2px 10px">Lê a distância com o depósito <b>vazio</b> e com ele ' +
+        '<b>cheio</b> e escreve-as aqui. Com as duas preenchidas o sensor passa a enviar também a ' +
+        'percentagem; enquanto faltar uma, envia só a distância. O <b>ângulo de leitura</b> (15° a 27°) ' +
+        'fica guardado no próprio sensor e só se muda no NAssistant da Nooploop.</p>' : "") +
       (isActuator(f) ? '<div class="field"><label>DESLIGAR SOZINHO (segundos, 0 = nunca)</label>' +
         '<input type="number" min="0" data-f="autoOff" data-i="' + i + '" value="' + (f.autoOff || 0) + '"></div>' +
         '<div class="field"><label>ENDEREÇO KNX (área / linha / membro)</label><div class="row2" style="grid-template-columns:1fr 1fr 1fr">' +
@@ -2383,6 +2398,13 @@ document.addEventListener("change", (ev) => {
         };
         const litres = Math.min(999, readField("waterLitresPart"));
         config.features[i].waterLiters = readField("waterCubicWhole") * 1000 + litres;
+        markDirty();
+      }
+      return;
+    }
+    if (key === "levelEmptyCm" || key === "levelFullCm") {
+      if (config.features[i]) {
+        config.features[i][key] = Math.max(0, parseFloat(f.value) || 0);
         markDirty();
       }
       return;

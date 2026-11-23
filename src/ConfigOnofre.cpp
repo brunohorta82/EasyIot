@@ -624,6 +624,8 @@ ConfigOnofre &ConfigOnofre::load()
       sensor.litersPerTurn = d["litersPerTurn"] | 1.0;
       if (sensor.litersPerTurn <= 0.0)
         sensor.litersPerTurn = 1.0;
+      sensor.levelEmptyCm = d["levelEmptyCm"] | 0.0;
+      sensor.levelFullCm = d["levelFullCm"] | 0.0;
       sensor.id = featureIds++;
       String family = sensor.familyToText();
       family.toLowerCase();
@@ -756,6 +758,11 @@ bool ConfigOnofre::persist()
       a["waterLiters"] = ss.waterLiters;
       a["litersPerTurn"] = ss.litersPerTurn;
     }
+    if (ss.driver == SensorDriver::TOFSENSE)
+    {
+      a["levelEmptyCm"] = ss.levelEmptyCm;
+      a["levelFullCm"] = ss.levelFullCm;
+    }
     JsonArray inputs = a["inputs"].to<JsonArray>();
     for (auto in : ss.inputs)
     {
@@ -842,6 +849,11 @@ void ConfigOnofre::backup(JsonVariant &root)
       // part of this sensor that cannot be reconstructed from the hardware.
       item["waterLiters"] = sensor.waterLiters;
       item["litersPerTurn"] = sensor.litersPerTurn;
+    }
+    if (sensor.driver == SensorDriver::TOFSENSE)
+    {
+      item["levelEmptyCm"] = sensor.levelEmptyCm;
+      item["levelFullCm"] = sensor.levelFullCm;
     }
     JsonArray inputs = item["inputs"].to<JsonArray>();
     for (auto pin : sensor.inputs)
@@ -2167,6 +2179,19 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
             }
           }
 
+          // Tank calibration: set by hand on the installation, so a save may
+          // overwrite it -- but only when the field is present. A panel or app
+          // that does not know about it must not wipe a calibrated tank.
+          if (sensor.driver == SensorDriver::TOFSENSE)
+          {
+            JsonVariantConst emptyCm = feature["levelEmptyCm"];
+            if (emptyCm.is<double>() || emptyCm.is<unsigned int>())
+              sensor.levelEmptyCm = max(0.0, emptyCm.as<double>());
+            JsonVariantConst fullCm = feature["levelFullCm"];
+            if (fullCm.is<double>() || fullCm.is<unsigned int>())
+              sensor.levelFullCm = max(0.0, fullCm.as<double>());
+          }
+
           FeaturePinPlan *plan = findPlan(pinPlans, id, FeatureKind::SENSOR);
           if (plan != nullptr && plan->inputsProvided)
           {
@@ -2390,6 +2415,11 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
     {
       a["waterLiters"] = s.waterLiters;
       a["litersPerTurn"] = s.litersPerTurn;
+    }
+    if (s.driver == SensorDriver::TOFSENSE)
+    {
+      a["levelEmptyCm"] = s.levelEmptyCm;
+      a["levelFullCm"] = s.levelFullCm;
     }
     JsonArray inputs = a["inputs"].to<JsonArray>();
     for (auto in : s.inputs)

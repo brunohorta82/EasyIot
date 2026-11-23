@@ -190,6 +190,23 @@ void addToHomeAssistant(Sensor &s)
     object["ent_cat"] = "diagnostic";
     serializeJson(object, objectStr);
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+
+    // The tank level only exists once both ends have been measured; announcing
+    // it before would give Home Assistant an entity that is never anything but
+    // unknown.
+    if (s.hasLevelCalibration())
+    {
+      objectStr = "";
+      object["uniq_id"] = "level" + uniqueId;
+      object["name"] = String(s.name) + " nivel";
+      object.remove("ent_cat");
+      object["unit_of_meas"] = "%";
+      object["stat_cla"] = "measurement";
+      object["val_tpl"] = "{{ value_json.level | round(1) }}";
+      object["ic"] = "mdi:waves-arrow-up";
+      serializeJson(object, objectStr);
+      publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    }
     break;
   case TMF882X:
     object["uniq_id"] = uniqueId;

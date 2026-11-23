@@ -1442,7 +1442,20 @@ void Sensor::loop()
       // the one the panel prints. One decimal keeps the millimetre the sensor
       // actually resolves instead of rounding it away.
       if (distanceMm >= 0)
-        obj["distance"] = distanceMm / 10.0;
+      {
+        const double distanceCm = distanceMm / 10.0;
+        obj["distance"] = distanceCm;
+        // Percentage full, once both ends of the tank have been measured. The
+        // surface comes closer as the tank fills, so empty is the larger of the
+        // two distances. Clamped: a ripple above the full mark or a reading past
+        // the bottom is still "full" or "empty", not 104 % or -3 %.
+        if (hasLevelCalibration())
+        {
+          double pct = (levelEmptyCm - distanceCm) / (levelEmptyCm - levelFullCm) * 100.0;
+          pct = pct < 0.0 ? 0.0 : (pct > 100.0 ? 100.0 : pct);
+          obj["level"] = round(pct * 10.0) / 10.0;
+        }
+      }
       // Published for the same reason the water meter publishes its amplitude:
       // a reading is worth no more than the signal behind it, and a status
       // other than zero says why there is no distance this time.
