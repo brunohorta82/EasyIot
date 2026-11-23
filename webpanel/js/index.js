@@ -1614,10 +1614,14 @@ function renderFeatures() {
         '<div class="field"><label>DISTÂNCIA COM O DEPÓSITO CHEIO (cm)</label>' +
         '<input type="number" step="0.1" min="0" data-f="levelFullCm" data-i="' + i + '"' +
         ' value="' + (f.levelFullCm || 0) + '"></div></div>' +
+        '<div class="field"><label>ÂNGULO DE LEITURA (15° a 27°, 0 = não mexer)</label>' +
+        '<input type="number" step="1" min="0" max="27" data-f="fovDeg" data-i="' + i + '"' +
+        ' value="' + (f.fovDeg || 0) + '"></div>' +
         '<p class="note" style="margin:0 2px 10px">Lê a distância com o depósito <b>vazio</b> e com ele ' +
         '<b>cheio</b> e escreve-as aqui. Com as duas preenchidas o sensor passa a enviar também a ' +
-        'percentagem; enquanto faltar uma, envia só a distância. O <b>ângulo de leitura</b> (15° a 27°) ' +
-        'fica guardado no próprio sensor e só se muda no NAssistant da Nooploop.</p>' : "") +
+        'percentagem; enquanto faltar uma, envia só a distância. O <b>ângulo</b> fica gravado no ' +
+        'próprio sensor: de fábrica são 27°. Mais fechado evita as paredes de um depósito estreito, ' +
+        'mas também encurta o alcance máximo.</p>' : "") +
       (isActuator(f) ? '<div class="field"><label>DESLIGAR SOZINHO (segundos, 0 = nunca)</label>' +
         '<input type="number" min="0" data-f="autoOff" data-i="' + i + '" value="' + (f.autoOff || 0) + '"></div>' +
         '<div class="field"><label>ENDEREÇO KNX (área / linha / membro)</label><div class="row2" style="grid-template-columns:1fr 1fr 1fr">' +
@@ -2398,6 +2402,14 @@ document.addEventListener("change", (ev) => {
         };
         const litres = Math.min(999, readField("waterLitresPart"));
         config.features[i].waterLiters = readField("waterCubicWhole") * 1000 + litres;
+        markDirty();
+      }
+      return;
+    }
+    if (key === "fovDeg") {
+      if (config.features[i]) {
+        const deg = parseInt(f.value, 10) || 0;
+        config.features[i].fovDeg = deg === 0 ? 0 : Math.min(27, Math.max(15, deg));
         markDirty();
       }
       return;

@@ -192,6 +192,10 @@ public:
    *  surface sits when "full" is a fact about this tank. Both zero means not
    *  calibrated, and then only the distance is published. */
   double levelEmptyCm = 0.0;
+  /** Field of view the TOFSense should be set to, in degrees, applied to X and
+   *  Y alike. 0 means leave the sensor as it is. The value lives in the sensor;
+   *  this is what the driver writes there when the two differ. */
+  uint8_t fovDeg = 0;
   double levelFullCm = 0.0;
   /** True when both points are set and make sense: empty is farther away. */
   bool hasLevelCalibration() const
