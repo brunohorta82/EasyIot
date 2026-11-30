@@ -683,6 +683,16 @@ namespace
         doc["speed"] = segs[0].speed;
         doc["intensity"] = segs[0].intensity;
         doc["leds"] = st.count;
+        // For the apps, which only see this message through the cloud: the second and third
+        // colours, the active preset slot (0 = none) and the name of every slot, "" when free.
+        JsonArray c2 = doc["c2"].to<JsonArray>();
+        c2.add(segs[0].color2.r); c2.add(segs[0].color2.g); c2.add(segs[0].color2.b);
+        JsonArray c3 = doc["c3"].to<JsonArray>();
+        c3.add(segs[0].color3.r); c3.add(segs[0].color3.g); c3.add(segs[0].color3.b);
+        doc["ps"] = activePresetSlot;
+        JsonArray names = doc["presets"].to<JsonArray>();
+        for (int i = 0; i < kPresetCount; i++)
+            names.add(kPresets[i].occupied ? kPresets[i].name : "");
 
         JsonArray sg = doc["segs"].to<JsonArray>();
         for (int i = 0; i < segCount; i++)
@@ -698,6 +708,10 @@ namespace
             o["effect"] = g.effect;
             o["p"] = g.palette;
         }
+        // Over budget, drop the least needed first: the slot names (the apps fall back to slot
+        // numbers), then the segment list, then the pattern and preset labels.
+        if (measureJson(doc) + strlen(tState) + 16 > MQTT_MAX_PACKET_SIZE)
+            doc.remove("presets");
         if (measureJson(doc) + strlen(tState) + 16 > MQTT_MAX_PACKET_SIZE)
             doc.remove("segs");
         if (measureJson(doc) + strlen(tState) + 16 > MQTT_MAX_PACKET_SIZE)
