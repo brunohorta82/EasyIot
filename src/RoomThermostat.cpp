@@ -1,5 +1,5 @@
 #include "RoomThermostat.h"
-#ifdef ESP32
+#if defined(ESP32) && defined(BOILER)
 #include "ConfigOnofre.h"
 #include "Constants.h"
 #include "DeviceLog.h"

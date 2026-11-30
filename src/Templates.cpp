@@ -4,7 +4,7 @@
 #include "Sensors.h"
 #include "ConfigOnofre.h"
 #include "Irrigation.h"
-#ifdef ESP32
+#if defined(ESP32) && defined(BOILER)
 #include "Boiler.h"
 #endif
 #include <algorithm>
@@ -44,7 +44,7 @@ bool setActuatorName(Actuator &actuator, const String &name)
 
 void clearLiveFeatureGraphSafely()
 {
-#ifdef ESP32
+#if defined(ESP32) && defined(BOILER)
     if (boilerIsCreated())
         boilerRemove();
 #endif
@@ -75,7 +75,7 @@ void clearLiveFeatureGraphSafely()
     }
     for (auto &sensor : config.sensors)
         sensor.deactivateForConfigUpdate();
-#ifdef ESP32
+#if defined(ESP32) && defined(BOILER)
     boilerRemove();
 #endif
 }
@@ -463,7 +463,7 @@ bool templateSelect(enum Template _template)
 {
     if (config.templateId != Template::NO_TEMPLATE)
         return false;
-#ifdef ESP32
+#if defined(ESP32) && defined(BOILER)
     if (_template < Template::NO_TEMPLATE || _template > Template::THERMOSTAT)
         return false;
 #else
@@ -535,7 +535,7 @@ bool templateSelect(enum Template _template)
 #endif
 #endif
         break;
-#ifdef ESP32
+#if defined(ESP32) && defined(BOILER)
     case Template::BOILER:
         boilerCreateDefault();
         break;

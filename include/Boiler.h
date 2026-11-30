@@ -1,6 +1,6 @@
 #pragma once
 
-#ifdef ESP32
+#if defined(ESP32) && defined(BOILER)
 
 #include <Arduino.h>
 #include <ArduinoJson.h>

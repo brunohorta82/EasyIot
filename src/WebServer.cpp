@@ -11,7 +11,7 @@
 #include "Irrigation.h"
 #include "DeviceLog.h"
 #include "LedStrip.h"
-#ifdef ESP32
+#if defined(ESP32) && defined(BOILER)
 #include "Boiler.h"
 #include "RoomThermostat.h"
 #endif
@@ -829,7 +829,7 @@ void loadAPI()
     JsonVariant &root = response->getRoot();
     JsonObject featureJson = json.as<JsonObject>();
     int result;
-#ifdef ESP32
+#if defined(ESP32) && defined(BOILER)
     if ((featureJson["driver"] | 999) == 201)
       result = boilerCreate(featureJson);
     else
@@ -1084,7 +1084,7 @@ void loadAPI()
     templateValue.trim();
     const int templateId = templateValue.toInt();
     if (templateValue != String(templateId) ||
-#ifdef ESP32
+#if defined(ESP32) && defined(BOILER)
         templateId < Template::DUAL_LIGHT || templateId > Template::THERMOSTAT)
 #else
         templateId < Template::DUAL_LIGHT || templateId > Template::TOF_DISTANCE)
@@ -1184,7 +1184,7 @@ void loadAPI()
 #endif
 
 
-#ifdef ESP32
+#if defined(ESP32) && defined(BOILER)
   server.on("/boilerstate", HTTP_GET, [](AsyncWebServerRequest *request)
             {
     if (!authorizeRequest(request))

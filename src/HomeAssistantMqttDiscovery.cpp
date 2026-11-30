@@ -3,7 +3,7 @@
 #include "ConfigOnofre.h"
 #include "Irrigation.h"
 #include "LedStrip.h"
-#ifdef ESP32
+#if defined(ESP32) && defined(BOILER)
 #include "Boiler.h"
 #endif
 extern ConfigOnofre config;
@@ -681,7 +681,7 @@ void initHomeAssistantDiscovery()
   createHaIrrigation();
   publishIrrigationHomeAssistantState();
   ledStripDiscovery();
-#ifdef ESP32
+#if defined(ESP32) && defined(BOILER)
   boilerDiscovery();
 #endif
 }
