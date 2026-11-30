@@ -36,6 +36,9 @@ const DRIVERS = [
   { g: "Iluminação LED", items: [
     { v: 200, t: "LED_STRIP", n: "Fita LED (WS2812 / WS2813 / WS2815)", pins: 1 },
   ]},
+  { g: "Aquecimento e Clima", items: [
+    { v: 201, t: "BOILER", n: "Aquecimento Central (Caldeira)", pins: 2, l: ["PINO 1-WIRE (DS18B20)", "PINO BOMBA (RELÉ)"] },
+  ]},
   { g: "Sensores", items: [
     { v: 111, t: "DHT_11", n: "DHT11 · temperatura e humidade", pins: 1 },
     { v: 121, t: "DHT_21", n: "DHT21 · temperatura e humidade", pins: 1 },
@@ -79,7 +82,7 @@ function driverLabel(token) {
 const TEMPLATES = [
   { v: 1, n: "Duas luzes" }, { v: 2, n: "Duas tomadas" }, { v: 3, n: "Estore" },
   { v: 4, n: "Portão" }, { v: 5, n: "Contador HAN" }, { v: 6, n: "Rega" },
-  { v: 7, n: "Contador de água" },
+  { v: 7, n: "Contador de água" }, { v: 9, n: "Aquecimento Central" }, { v: 10, n: "Termostato" },
 ];
 
 /* Inline so the panel keeps working with no network: an icon set is the first
@@ -871,7 +874,7 @@ function renderOverview() {
   // Tiles rather than full-width rows: an accessory is a small thing and reads
   // better as a grid, the way a phone's home app lays them out. Each tile is
   // wrapped because the cog cannot live inside the button that toggles it.
-  $("ov-actuators").innerHTML = (acts.length || config.ledStrip) ? '<div class="tiles">' + acts.map((f) => {
+  $("ov-actuators").innerHTML = (acts.length || config.ledStrip || config.boiler) ? '<div class="tiles">' + acts.map((f) => {
     const state = parseInt(f.state, 10) || 0;
     const pins = (f.outputs || []).length ? "OUT " + f.outputs.join(",") : "";
     const ins = (f.inputs || []).length ? "IN " + f.inputs.join(",") : "";
@@ -897,9 +900,11 @@ function renderOverview() {
         '<span class="tile-sub">' + tileAction(state > 0) + "</span>" +
         meta + "</button>";
     return '<div class="tile-wrap">' + body + cog + "</div>";
-  }).join("") + ledTile() + "</div>" : '<div class="note">Sem acessórios configurados.</div>';
+  }).join("") + ledTile() + (typeof boilerTile === "function" ? boilerTile() : "") + "</div>" : '<div class="note">Sem acessórios configurados.</div>';
 
   ledSync();
+  if (typeof boilerSync === "function") boilerSync();
+  if (typeof thermostatSync === "function") thermostatSync();
 
   $("ov-sensors-title").classList.toggle("hide", !sens.length);
   $("ov-sensors").innerHTML = sens.map((f) => isEnergy(f) ? energyCard(f) :
@@ -912,11 +917,7 @@ function renderOverview() {
 }
 
 
-/* ---------------- LED strip ----------------
-   The strip is not one of the firmware's actuators: it keeps its own state at /ledstate (GET)
-   and takes commands at /led/set (POST). It shows up as a tile under Accessories that switches
-   like the lights; the cog opens a panel with colour, brightness, effect, speed, intensity and
-   the LED count. */
+/* ---------------- LED strip (WLED Full Edition: Palettes, 3-Colors, Geometry, Presets, Nightlight, Peek) ---------------- */
 const LED_EFFECTS = [
   ["Static", "Fixo"], ["Blink", "Piscar"], ["Breathe", "Respirar"], ["Rainbow", "Arco-íris"],
   ["Color Wipe", "Varrimento"], ["Chase", "Perseguição"], ["Scan", "Scanner"],
@@ -925,26 +926,277 @@ const LED_EFFECTS = [
   ["Running Lights", "Luzes em movimento"], ["Sparkle", "Faíscas"], ["Plasma", "Plasma"],
   ["Confetti", "Confetti"], ["Lightning", "Relâmpago"], ["Candle", "Vela"], ["Police", "Polícia"],
   ["Heartbeat", "Batimento"], ["Juggle", "Malabarismo"], ["Gradient", "Gradiente"], ["Noise", "Nuvens"],
-]; // the names (first value) must match led::kEffectNames in include/LedEffects.h
+  ["Sinelon", "Sinelon"], ["Bouncing Balls", "Bolas Saltitantes"], ["Fireworks", "Fogo de Artifício"],
+  ["Pacifica", "Pacifica"], ["Colorwaves", "Ondas de Cor"], ["TwinkleFox", "TwinkleFox"], ["TwinkleCat", "TwinkleCat"],
+];
+const LED_PALETTES = ["Default (Cor Única)","Rainbow","Party","Ocean","Forest","Lava","Cloud","Heat","Sunset","Aurora","Cyberpunk","Pastel","Sakura","Fire & Ice","Breeze","Ice","Autumn","Sherbet","Riviera","Beach","Splash","Analogous","Red & Blue","Yelblu","Orangery","C9","Candy","Tiamat","April","Jul","Grintage","Rewhi","Tertiary","Matrix","Synthwave","Gold","Magenta","Emerald","Volcano","Deep Space","Halloween","Christmas","Custom 1","Custom 2","Custom 3","Custom 4","Duo (Cor 1+2)","Tri (Cor 1+2+3)","Gradiente Cor 1"];
+const LED_PALETTE_GRADIENTS = ["#ffa03c 0%, #ffa03c 100%","#ff0000 0%, #ffff00 16%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 84%, #ff0000 100%","#5500ab 0%, #b5006e 20%, #ff5500 40%, #ffd000 60%, #ff006a 80%, #5500ab 100%","#001233 0%, #0353a4 29%, #00b4d8 61%, #90e0ef 84%, #caf0f8 100%","#081c15 0%, #1b4332 29%, #2d6a4f 61%, #52b788 84%, #b7e4c7 100%","#000000 0%, #7f0000 25%, #e62400 55%, #ff7700 82%, #ffff88 100%","#4a90e2 0%, #a3cef1 33%, #ffffff 67%, #70a9e6 100%","#000000 0%, #b30000 33%, #ff8800 69%, #ffff40 92%, #ffffff 100%","#2b0b3f 0%, #901f5b 27%, #e85d04 57%, #faa307 84%, #ffdf7a 100%","#041f2b 0%, #00875a 25%, #38ef7d 55%, #00d2ff 80%, #7b2cbf 100%","#00f5d4 0%, #00bbf9 33%, #9b5de5 67%, #f15bb5 100%","#ffadad 0%, #ffd6a5 25%, #caffbf 50%, #9bf6ff 75%, #bdb2ff 100%","#590d22 0%, #c9184a 31%, #ff758f 67%, #fff0f3 100%","#ff3800 0%, #ffaa00 33%, #ffffff 50%, #00d4ff 69%, #0033cc 100%","#064e3b 0%, #10b981 37%, #97d700 73%, #ecfccb 100%","#0f172a 0%, #1d4ed8 33%, #38bdf8 69%, #f0f9ff 100%","#451a03 0%, #b45309 33%, #ea580c 67%, #facc15 100%","#ff595e 0%, #ffca3a 33%, #8ac926 67%, #1982c4 100%","#003865 0%, #0081a7 25%, #00afb9 55%, #fdfcdc 80%, #fed9b7 100%","#fff8dc 0%, #fde68a 25%, #38bdf8 53%, #0284c7 78%, #1d4ed8 100%","#075985 0%, #0ea5e9 27%, #38bdf8 57%, #bae6fd 82%, #ffffff 100%","#1d4ed8 0%, #7c3aed 25%, #db2777 50%, #e11d48 75%, #1d4ed8 100%","#ff0000 0%, #7f007f 25%, #0000ff 50%, #7f007f 75%, #ff0000 100%","#ffff00 0%, #88cc44 25%, #0088cc 50%, #001f7f 75%, #ffff00 100%","#7c2d12 0%, #ea580c 27%, #f97316 55%, #fbbf24 80%, #fef08a 100%","#ef4444 0%, #22c55e 25%, #3b82f6 50%, #f59e0b 75%, #ef4444 100%","#ff4d6d 0%, #ff8fa3 25%, #fff0f3 50%, #a5f3fc 75%, #38bdf8 100%","#220044 0%, #0066cc 25%, #00e5ff 50%, #ff66aa 75%, #ffd54f 100%","#0a0e27 0%, #1e3a8a 25%, #4f46e5 50%, #a855f7 75%, #38bdf8 100%","#7f1d1d 0%, #dc2626 25%, #15803d 50%, #16a34a 75%, #facc15 100%","#264653 0%, #2a9d8f 25%, #e9c46a 50%, #f4a261 75%, #e76f51 100%","#dc2626 0%, #ffffff 25%, #dc2626 50%, #ffffff 75%, #dc2626 100%","#ff0000 0%, #00ff00 33%, #0000ff 67%, #ff0000 100%","#001a00 0%, #006600 29%, #00cc33 59%, #66ff66 84%, #ccffcc 100%","#10002b 0%, #7b2cbf 25%, #ff007f 50%, #ff9e00 75%, #00f5d4 100%","#422006 0%, #a16207 27%, #eab308 57%, #fde047 82%, #fef9c3 100%","#2e0249 0%, #7b1fa2 27%, #d500f9 55%, #ff4081 80%, #ffc1e3 100%","#022c22 0%, #065f46 27%, #10b981 57%, #6ee7b7 82%, #d1fae5 100%","#111827 0%, #7f1d1d 25%, #ef4444 55%, #f97316 80%, #fde047 100%","#030712 0%, #1e1b4b 25%, #4338ca 53%, #7e22ce 78%, #ec4899 100%","#1f092d 0%, #6b21a8 27%, #ea580c 57%, #f97316 82%, #84cc16 100%","#991b1b 0%, #ef4444 25%, #ffffff 50%, #22c55e 75%, #166534 100%","#97d700 0%, #00d2ff 50%, #1e293b 100%","#ff6b35 0%, #f7c59f 50%, #2ec4b6 100%","#ec4899 0%, #8b5cf6 50%, #06b6d4 100%","#f59e0b 0%, #ef4444 50%, #450a0a 100%","#ffa03c 0%, #1e3a8a 50%, #ffa03c 100%","#ffa03c 0%, #1e3a8a 50%, #ffffff 100%","#ffa03c 0%, #33200c 50%, #ffa03c 100%"];
+const LED_CUSTOM_START = 42;
+const LED_CUSTOM_COUNT = 4;
+const LED_DYN_START = 46;
 const LED_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">' +
   '<rect x="2" y="8.5" width="20" height="7" rx="3.5"/><circle cx="7" cy="12" r=".9" fill="currentColor"/>' +
   '<circle cx="12" cy="12" r=".9" fill="currentColor"/><circle cx="17" cy="12" r=".9" fill="currentColor"/></svg>';
-let ledState = null, ledBusy = 0, ledTimer = null, ledOn = false, ledSeg = -1, ledSig = "";
+let ledState = null, ledBusy = 0, ledTimer = null, ledSyncTimer = null, ledOn = false, ledSeg = -1, ledSig = "", ledPeekRaf = 0;
+const LED_NON_COLOR_FX = ["Rainbow", "Fire", "Color Cycle", "Theater Rainbow", "Plasma", "Confetti", "Police", "Juggle", "Bouncing Balls", "Fireworks", "Pacifica", "Colorwaves"];
 const ledHex = (c) => "#" + [c.r, c.g, c.b].map((x) => (x | 0).toString(16).padStart(2, "0")).join("");
 const ledRgb = (h) => ({ r: parseInt(h.substr(1, 2), 16), g: parseInt(h.substr(3, 2), 16), b: parseInt(h.substr(5, 2), 16) });
-
-// -1 = every segment; otherwise the index of the one picked in the panel.
 function ledTarget() {
   return ledState && ledState.segs && ledSeg >= 0 && ledSeg < ledState.segs.length ? ledSeg : -1;
 }
-
-// Values the controls show: the chosen segment's, or the first one's under "All".
 function ledView() {
   const t = ledTarget(), s = ledState, g = s.segs[t >= 0 ? t : 0];
-  return { color: g.color, brightness: t >= 0 ? g.brightness : s.brightness, effect: g.effect,
-           speed: g.speed, intensity: g.intensity, on: t >= 0 ? g.on : s.on };
+  return {
+    color: g.color, color2: g.color2 || { r: 0, g: 0, b: 0 }, color3: g.color3 || { r: 255, g: 255, b: 255 },
+    brightness: t >= 0 ? g.brightness : s.brightness, effect: g.effect,
+    palette: g.paletteId || 0, reverse: !!g.reverse, mirror: !!g.mirror,
+    grouping: g.grouping || 1, spacing: g.spacing || 0, offset: g.offset || 0,
+    speed: g.speed, intensity: g.intensity, on: t >= 0 ? g.on : s.on
+  };
 }
-
+function ledUpdatePalettePreview(palIdx, col, col2, col3) {
+  const bar = $("led-pal-preview");
+  if (!bar) return;
+  const idx = +palIdx;
+  if (idx === 0) {
+    bar.style.background = col ? ledHex(col) : "#ffa03c";
+  } else if (idx >= LED_DYN_START) {
+    const h1 = col ? ledHex(col) : "#ffa03c", h2 = col2 ? ledHex(col2) : "#000000", h3 = col3 ? ledHex(col3) : "#ffffff";
+    const di = idx - LED_DYN_START;
+    if (di === 0) bar.style.background = "linear-gradient(90deg," + h1 + " 0%," + h2 + " 50%," + h1 + " 100%)";
+    else if (di === 1) bar.style.background = "linear-gradient(90deg," + h1 + " 0%," + h2 + " 33%," + h3 + " 66%," + h1 + " 100%)";
+    else bar.style.background = "linear-gradient(90deg," + h1 + " 0%,#22160a 50%," + h1 + " 100%)";
+  } else {
+    const grad = LED_PALETTE_GRADIENTS[idx];
+    bar.style.background = grad ? "linear-gradient(90deg, " + grad + ")" : "#ffa03c";
+  }
+}
+const LED_PAL_CACHE = {};
+function ledParseStops(idx) {
+  if (LED_PAL_CACHE[idx]) return LED_PAL_CACHE[idx];
+  const raw = LED_PALETTE_GRADIENTS[idx] || "";
+  const out = [];
+  raw.split(",").forEach((part) => {
+    const m = part.trim().match(/#([0-9a-f]{6})s+(d+)%/i);
+    if (m) {
+      const n = parseInt(m[1], 16);
+      out.push({ t: parseInt(m[2], 10) / 100, r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 });
+    }
+  });
+  out.sort((a, b) => a.t - b.t);
+  LED_PAL_CACHE[idx] = out;
+  return out;
+}
+function ledBlend(a, b, t) {
+  const k = t < 0 ? 0 : t > 1 ? 1 : t;
+  return { r: a.r + (b.r - a.r) * k, g: a.g + (b.g - a.g) * k, b: a.b + (b.b - a.b) * k };
+}
+function ledScale(c, f) {
+  const k = f < 0 ? 0 : f > 1 ? 1 : f;
+  return { r: c.r * k, g: c.g * k, b: c.b * k };
+}
+function ledAddSat(a, b) {
+  return { r: Math.min(255, a.r + b.r), g: Math.min(255, a.g + b.g), b: Math.min(255, a.b + b.b) };
+}
+function ledHsv(h, s, v) {
+  const hh = h - Math.floor(h), i = Math.floor(hh * 6), f = hh * 6 - i;
+  const p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+  let r = 0, g = 0, b = 0;
+  switch (i % 6) {
+    case 0: r = v; g = t; b = p; break; case 1: r = q; g = v; b = p; break;
+    case 2: r = p; g = v; b = t; break; case 3: r = p; g = q; b = v; break;
+    case 4: r = t; g = p; b = v; break; default: r = v; g = p; b = q; break;
+  }
+  return { r: r * 255, g: g * 255, b: b * 255 };
+}
+function ledHash(n) {
+  let x = ((n << 13) ^ n) | 0;
+  x = (Math.imul(x, Math.imul(x, 15731) + 789221) + 1376312589) | 0;
+  return (x & 0x7fffffff) / 2147483648;
+}
+function ledPalSample(palIdx, t, c1, c2, c3) {
+  if (!palIdx || palIdx <= 0) return c1;
+  let w = t - Math.floor(t);
+  if (w < 0) w += 1;
+  if (palIdx >= LED_DYN_START) {
+    const di = palIdx - LED_DYN_START;
+    if (di === 0) return w < 0.5 ? ledBlend(c1, c2, w * 2) : ledBlend(c2, c1, (w - 0.5) * 2);
+    if (di === 1) {
+      if (w < 0.3333) return ledBlend(c1, c2, w * 3);
+      if (w < 0.6666) return ledBlend(c2, c3, (w - 0.3333) * 3);
+      return ledBlend(c3, c1, (w - 0.6666) * 3);
+    }
+    const dim = ledScale(c1, 0.18);
+    return w < 0.5 ? ledBlend(c1, dim, w * 2) : ledBlend(dim, c1, (w - 0.5) * 2);
+  }
+  const st = ledParseStops(palIdx);
+  if (!st.length) return c1;
+  if (w <= st[0].t || st.length === 1) return st[0];
+  if (w >= st[st.length - 1].t) return st[st.length - 1];
+  for (let i = 0; i < st.length - 1; i++) {
+    if (w >= st[i].t && w <= st[i + 1].t) {
+      return ledBlend(st[i], st[i + 1], (w - st[i].t) / Math.max(0.001, st[i + 1].t - st[i].t));
+    }
+  }
+  return st[st.length - 1];
+}
+function ledPeekTick(now) {
+  const cv = $("led-peek");
+  if (!cv) { ledPeekRaf = 0; return; }
+  const ctx = cv.getContext("2d");
+  const w = cv.width, h = cv.height;
+  ctx.fillStyle = "#0b0e14";
+  ctx.fillRect(0, 0, w, h);
+  if (ledState && ledState.on) {
+    const v = ledView();
+    if (v.on) {
+      const physN = Math.min(60, Math.max(12, ledState.leds || 30));
+      const cell = w / physN;
+      const rate = 0.1 + ((v.speed || 0) / 255) * 3.9;
+      const ph = (now / 1000) * rate;
+      const fr = ph - Math.floor(ph);
+      const bri = Math.max(0.15, (v.brightness || 255) / 255);
+      const grp = Math.max(1, v.grouping || 1), spc = Math.max(0, v.spacing || 0), str = grp + spc;
+      const vn = Math.max(1, Math.ceil(physN / str));
+      const c1 = v.color || { r: 255, g: 160, b: 60 }, c2 = v.color2 || { r: 0, g: 0, b: 0 }, c3 = v.color3 || { r: 255, g: 255, b: 255 };
+      const pal = v.palette || 0, fx = v.effect || "Static", inten = v.intensity ?? 128;
+      const pc = (t) => ledPalSample(pal, t, c1, c2, c3);
+      const vpx = new Array(vn);
+      for (let i = 0; i < vn; i++) {
+        const u = vn > 1 ? i / (vn - 1) : 0;
+        let col = c1;
+        if (fx === "Static") {
+          col = pal === 0 ? c1 : pc(u);
+        } else if (fx === "Blink") {
+          col = fr < 0.5 ? pc(u) : c2;
+        } else if (fx === "Breathe") {
+          col = ledBlend(c2, pc(ph * 0.15 + i / (vn * 2)), (Math.sin(ph * 6.283) + 1) * 0.5);
+        } else if (fx === "Rainbow") {
+          const t = (i / vn) * (1 + Math.floor(inten / 64)) + fr;
+          col = pal === 0 ? ledHsv(t, 1, 1) : pc(t);
+        } else if (fx === "Color Wipe") {
+          const p = fr * 2, lit = Math.round((p < 1 ? p : 2 - p) * vn);
+          col = i < lit ? pc(i / vn) : c2;
+        } else if (fx === "Chase") {
+          const gap = Math.max(2, 6 - Math.floor(inten / 52)), off = Math.floor(ph * 8);
+          col = (i + off) % gap === 0 ? pc(i / vn + fr * 0.5) : c2;
+        } else if (fx === "Scan") {
+          const t = ((ph * 0.5) % 1) * 2, p = t < 1 ? t : 2 - t, sz = 1 + (inten / 255) * (vn / 6 + 2);
+          col = ledBlend(c2, pc(p), 1 - Math.abs(i - p * (vn - 1)) / sz);
+        } else if (fx === "Twinkle" || fx === "TwinkleFox" || fx === "TwinkleCat") {
+          const dens = fx === "Twinkle" ? (0.2 + 0.6 * (inten / 255)) : (0.22 + 0.72 * (inten / 255));
+          const hk = ledHash(i * 131 + 29);
+          if (hk > dens) col = c2;
+          else {
+            const fq = 0.55 + ledHash(i * 47 + 11) * 1.1, po = ledHash(i * 71 + 23);
+            const tu = (ph * fq + po) % 1;
+            const amp = fx === "TwinkleCat"
+              ? (tu < 0.12 ? tu / 0.12 : Math.pow(1 - (tu - 0.12) / 0.88, 2.4))
+              : Math.max(0, Math.pow(Math.sin(6.283 * tu), 3));
+            const base = pal === 0 ? c1 : pc((fx === "TwinkleCat" ? fr * 0.35 : 0) + ledHash(i * 19 + 5));
+            col = ledBlend(c2, base, amp);
+          }
+        } else if (fx === "Fire") {
+          const fl = 0.4 + 0.6 * Math.abs(Math.sin(ph * 5.3 + i * 0.7)) * Math.max(0.15, 1 - u * 0.85);
+          const hn = Math.min(1, fl * (0.6 + 0.4 * (inten / 255)));
+          col = pal === 0 ? { r: Math.min(255, hn * 380), g: Math.max(0, (hn - 0.35) * 320), b: Math.max(0, (hn - 0.75) * 400) } : ledScale(pc(hn), hn * 1.35);
+        } else if (fx === "Meteor") {
+          const head = (ph * 4) % (vn + 6), dist = head - i;
+          const tail = dist >= 0 && dist < 8 ? Math.pow(1 - dist / 8, 1.8) : 0;
+          col = ledScale(pc(i / vn), tail);
+        } else if (fx === "Strobe") {
+          col = (ph * 4) % 1 < (0.05 + 0.3 * (inten / 255)) ? pc(ph * 0.5) : c2;
+        } else if (fx === "Color Cycle") {
+          col = pal === 0 ? ledHsv(fr, 1, 1) : pc(fr);
+        } else if (fx === "Theater Rainbow") {
+          const off = Math.floor(ph * 6), t = fr + i / vn;
+          col = (i + off) % 3 === 0 ? (pal === 0 ? ledHsv(t, 1, 1) : pc(t)) : c2;
+        } else if (fx === "Running Lights") {
+          const wv = 1 + Math.floor(inten / 64);
+          col = ledBlend(c2, pc(i / vn + fr * 0.3), (Math.sin(6.283 * ((wv * i) / vn - ph)) + 1) * 0.5);
+        } else if (fx === "Sparkle") {
+          const sp = ((Math.floor(ph * 18) * 37 + i * 17) % 19) === 0 ? 1 : 0;
+          col = ledBlend(ledScale(pc(i / vn), 0.22), c3, sp);
+        } else if (fx === "Plasma") {
+          const t = ph * 6.283, spr = 0.15 + 0.35 * (inten / 255);
+          const pv = (Math.sin(i * 0.15 + t) + Math.sin(i * 0.07 - t * 1.3) + Math.sin(i * 0.11 + t * 0.7)) / 3;
+          col = pal === 0 ? ledHsv(0.6 + pv * spr, 1, 1) : pc(0.5 + pv * spr * 1.6 + fr * 0.25);
+        } else if (fx === "Confetti" || fx === "Fireworks") {
+          const tick = Math.floor(ph * 8), h1 = ledHash(i * 31 + tick * 97);
+          const on = h1 > (0.78 - 0.3 * (inten / 255));
+          col = on ? (pal === 0 ? ledHsv(ledHash(i + tick * 13), 1, 1) : pc(ledHash(i + tick * 13))) : c2;
+        } else if (fx === "Lightning") {
+          const tick = Math.floor(ph * 10), trig = ledHash(tick * 13) > 0.86;
+          col = trig && i > vn * 0.2 && i < vn * 0.75 ? pc(0.85) : c2;
+        } else if (fx === "Candle") {
+          const fl = 0.65 + 0.35 * Math.sin(ph * 9 + i * 0.9) * Math.cos(ph * 4.3);
+          col = ledScale(pc(0.5 + (i / vn) * 0.3), fl);
+        } else if (fx === "Police") {
+          const f = (ph * 2) % 1, left = f < 0.5, on = ((f * 6) % 1) < 0.6, lh = i < vn / 2;
+          col = on && lh === left ? (left ? { r: 255, g: 0, b: 0 } : { r: 0, g: 0, b: 255 }) : { r: 0, g: 0, b: 0 };
+        } else if (fx === "Heartbeat") {
+          const f = (ph * 0.5) % 1, a = (f - 0.12) / 0.05, b = (f - 0.32) / 0.06;
+          col = ledBlend(c2, pc(i / vn), Math.min(1, Math.exp(-a * a) + 0.6 * Math.exp(-b * b)));
+        } else if (fx === "Juggle") {
+          col = { r: 0, g: 0, b: 0 };
+          const dots = 3 + Math.floor(inten / 64);
+          for (let k = 0; k < dots; k++) {
+            const pos = Math.round(((Math.sin(6.283 * ph * (0.35 + 0.21 * k) + k * 1.3) + 1) * 0.5) * (vn - 1));
+            if (pos === i) col = ledAddSat(col, pal === 0 ? ledHsv(k / dots, 1, 1) : pc(k / dots));
+          }
+        } else if (fx === "Gradient") {
+          const wv = 0.5 - 0.5 * Math.cos(6.283 * (i / vn + fr));
+          col = pal === 0 ? ledBlend(c1, ledScale(c1, 0.25), wv) : pc(wv);
+        } else if (fx === "Noise") {
+          const nv = 0.5 + 0.5 * Math.sin(i * (0.15 + 0.25 * (inten / 255)) + ph * 3) * Math.cos(i * 0.13 - ph * 1.7);
+          col = pal === 0 ? ledScale(c1, nv) : pc(nv);
+        } else if (fx === "Sinelon") {
+          const pos = ((Math.sin(ph * 3.1416) + 1) * 0.5) * (vn - 1);
+          const d = Math.abs(i - pos);
+          col = d < 3 ? ledScale(pc(fr), Math.max(0, 1 - d / 3)) : c2;
+        } else if (fx === "Bouncing Balls") {
+          col = c2;
+          const balls = 1 + Math.floor((inten / 255) * 4);
+          for (let b = 0; b < balls; b++) {
+            const bf = (ph * (0.65 + 0.14 * b) + b * 0.27) % 1, bu = 1 - Math.abs(2 * bf - 1);
+            const idx = Math.round((1 - (1 - bu) * (1 - bu)) * (vn - 1));
+            if (idx === i) col = ledAddSat(col, pal === 0 ? ledHsv(b / balls, 1, 1) : pc(balls > 1 ? b / (balls - 1) : 0));
+          }
+        } else if (fx === "Pacifica") {
+          const t = ph * 1.4, sf = 0.6 + (inten / 255) * 1.2;
+          const crest = Math.pow(((Math.sin(i * 0.18 + t * 1.1) + 1) * 0.225) + ((Math.sin(i * 0.29 - t * 0.85 * sf) + 1) * 0.175) + ((Math.sin(i * 0.43 + t * 1.7) + 1) * 0.1), 1.5);
+          col = pal === 0 ? ledBlend({ r: 2, g: 16, b: 48 }, { r: 165, g: 245, b: 255 }, crest) : pc(crest);
+        } else if (fx === "Colorwaves") {
+          const wv = 1.5 + (inten / 255) * 3.5;
+          const t = 0.5 + 0.32 * Math.sin(u * 6.283 * wv + ph * 2.2) + 0.18 * Math.sin(u * 6.283 * wv * 0.6 - ph * 1.3) + fr;
+          col = pal === 0 ? ledHsv(t, 0.9, 1) : pc(t);
+        } else {
+          col = pal === 0 ? c1 : pc(u);
+        }
+        vpx[i] = col;
+      }
+      if (v.mirror && vn > 1) {
+        const half = Math.floor((vn + 1) / 2);
+        for (let i = 0; i < half; i++) vpx[vn - 1 - i] = vpx[i];
+      }
+      if (v.reverse && vn > 1) vpx.reverse();
+      const ppx = new Array(physN);
+      for (let i = 0; i < physN; i++) {
+        const vi = Math.floor(i / str), pg = i % str;
+        ppx[i] = pg < grp && vi < vn ? vpx[vi] : c2;
+      }
+      let off = ((v.offset || 0) % physN + physN) % physN;
+      for (let i = 0; i < physN; i++) {
+        const src = ppx[(i - off + physN) % physN];
+        ctx.fillStyle = "rgb(" + Math.round(src.r * bri) + "," + Math.round(src.g * bri) + "," + Math.round(src.b * bri) + ")";
+        ctx.beginPath();
+        ctx.arc((i + 0.5) * cell, h / 2, Math.max(2, cell * 0.36), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  ledPeekRaf = requestAnimationFrame(ledPeekTick);
+}
 function ledTile() {
   const led = config.ledStrip;
   if (!led) return "";
@@ -959,13 +1211,10 @@ function ledTile() {
     '<button type="button" class="cog" data-led-cog="1" title="Configurar" aria-label="Configurar ' +
     esc(led.name) + '">' + COG + "</button></div>";
 }
-
-// Called from renderOverview: reads the state once, and closes the panel if the strip is gone.
 function ledSync() {
   if (!config.ledStrip) { ledCloseModal(); ledState = null; return; }
   if (!ledState) ledGet();
 }
-
 function ledTileUpdate() {
   const t = document.querySelector("[data-led-toggle]");
   if (!t) return;
@@ -975,17 +1224,14 @@ function ledTileUpdate() {
   const meta = t.querySelector(".tile-pins");
   if (meta && ledState) meta.textContent = "GPIO" + ledState.pin + " · " + ledState.leds + " LEDs";
 }
-
 function ledPower(on) {
   ledOn = on;
   if (ledState) ledState.on = on;
   ledTileUpdate();
 }
-
 function ledFill(s) {
   if (!$("led-modal") || !s.segs) return;
   if (ledSeg >= s.segs.length) ledSeg = -1;
-  // segment picker and editor: rebuilt only when the layout changes, so focus is not stolen
   const sig = s.segs.map((g) => g.start + "-" + g.stop).join(",") + "|" + s.leds + "|" + ledSeg;
   if (sig !== ledSig || !$("led-segs").children.length) {
     ledSig = sig;
@@ -1001,8 +1247,53 @@ function ledFill(s) {
   }
   const v = ledView();
   $("led-co").value = ledHex(v.color);
+  if ($("led-c2")) $("led-c2").value = ledHex(v.color2);
+  if ($("led-c3")) $("led-c3").value = ledHex(v.color3);
   $("led-br").value = v.brightness; $("led-bv").textContent = v.brightness;
   $("led-fx").value = v.effect;
+  if (s.customPalettes && Array.isArray(s.customPalettes)) {
+    s.customPalettes.forEach((stops, slot) => {
+      if (Array.isArray(stops) && stops.length >= 2) {
+        LED_PALETTE_GRADIENTS[LED_CUSTOM_START + slot] = stops
+          .map((st) => ledHex(st) + " " + Math.round(((st.pos || 0) / 255) * 100) + "%")
+          .join(", ");
+        delete LED_PAL_CACHE[LED_CUSTOM_START + slot];
+      }
+    });
+  }
+  if ($("led-pal")) {
+    $("led-pal").value = v.palette;
+    ledUpdatePalettePreview(v.palette, v.color, v.color2, v.color3);
+  }
+  if ($("led-pr") && s.presets) {
+    $("led-pr").innerHTML = '<option value="0">Nenhum</option>' +
+      s.presets.map((p) => '<option value="' + p.slot + '">' + p.slot + ": " + esc(p.name) + (p.occ ? "" : " (vazio)") + "</option>").join("");
+    $("led-pr").value = s.preset || 0;
+  }
+  if ($("led-bp") && s.presets) {
+    $("led-bp").innerHTML = '<option value="0">Último estado</option>' +
+      s.presets.map((p) => '<option value="' + p.slot + '">Preset ' + p.slot + ": " + esc(p.name) + "</option>").join("");
+    $("led-bp").value = s.bootPreset || 0;
+  }
+  if ($("led-pat") && s.patterns) {
+    const curOpts = $("led-pat").options.length;
+    if (curOpts !== s.patterns.length + 1) {
+      $("led-pat").innerHTML = '<option value="Nenhum">Nenhum (Manual)</option>' +
+        s.patterns.map((p) => '<option value="' + esc(p) + '">' + esc(p) + "</option>").join("");
+    }
+    $("led-pat").value = s.pattern || "Nenhum";
+  }
+  if ($("led-rev")) $("led-rev").checked = v.reverse;
+  if ($("led-mir")) $("led-mir").checked = v.mirror;
+  if ($("led-grp") && document.activeElement !== $("led-grp")) $("led-grp").value = v.grouping;
+  if ($("led-spc") && document.activeElement !== $("led-spc")) $("led-spc").value = v.spacing;
+  if ($("led-off") && document.activeElement !== $("led-off")) $("led-off").value = v.offset;
+  if ($("led-nlmin") && s.nightlight && document.activeElement !== $("led-nlmin")) $("led-nlmin").value = s.nightlight.min || 15;
+  if ($("led-nlbtn") && s.nightlight) {
+    $("led-nlbtn").textContent = s.nightlight.on
+      ? "Parar (" + Math.ceil((s.nightlight.remSec || 0) / 60) + "m)"
+      : "Ativar Temporizador";
+  }
   $("led-sp").value = v.speed; $("led-it").value = v.intensity;
   if (document.activeElement !== $("led-nl")) $("led-nl").value = s.leds;
   if (document.activeElement !== $("led-tr")) $("led-tr").value = s.transition;
@@ -1022,48 +1313,100 @@ function ledFill(s) {
   $("led-info").textContent = "GPIO" + s.pin + " · " + s.leds + " LEDs · " + s.segs.length + (s.segs.length === 1 ? " segmento" : " segmentos");
   $("led-msg").textContent = "";
 }
-
-function ledShow(s, all) {
-  // The POST answers with the state from before the command was applied, so for a moment
-  // afterwards what the user just asked for is what wins.
-  if (Date.now() - ledBusy > 1200) { ledState = s; ledOn = !!s.on; } else if (ledState) { ledState.pin = s.pin; ledState.leds = s.leds; }
+function ledApplyOptimistic(o) {
+  if (o.state !== undefined && o.seg === undefined) ledPower(o.state === "ON");
+  if (!ledState) return;
+  if (o.brightness !== undefined && o.seg === undefined) ledState.brightness = o.brightness;
+  if (o.leds !== undefined) ledState.leds = o.leds;
+  if (o.pattern !== undefined) ledState.pattern = o.pattern;
+  if (o.preset !== undefined) ledState.preset = o.preset;
+  if (o.bootPreset !== undefined) ledState.bootPreset = o.bootPreset;
+  if (o.transition !== undefined) ledState.transition = o.transition;
+  if (o.limit !== undefined) ledState.limit = o.limit;
+  if (o.maPerLed !== undefined) ledState.maPerLed = o.maPerLed;
+  if (o.colorOrder !== undefined) ledState.colorOrder = o.colorOrder;
+  if (o.gamma !== undefined) ledState.gamma = o.gamma;
+  if (o.cal !== undefined) ledState.cal = o.cal;
+  if (Array.isArray(ledState.segs)) {
+    const from = o.seg !== undefined ? o.seg : 0;
+    const to = o.seg !== undefined ? o.seg : ledState.segs.length - 1;
+    const bareColor = o.color !== undefined && o.palette === undefined && o.effect === undefined &&
+      o.color2 === undefined && o.color3 === undefined;
+    for (let i = from; i <= to; i++) {
+      const g = ledState.segs[i];
+      if (!g) continue;
+      if (o.seg !== undefined && o.state !== undefined) {
+        g.on = o.state === "ON";
+        if ($("led-segpw") && ledTarget() === i) {
+          $("led-segpw").textContent = g.on ? "Desligar este segmento" : "Ligar este segmento";
+        }
+      }
+      if (o.seg !== undefined && o.brightness !== undefined) g.brightness = o.brightness;
+      if (o.color !== undefined) g.color = o.color;
+      if (o.color2 !== undefined) g.color2 = o.color2;
+      if (o.color3 !== undefined) g.color3 = o.color3;
+      if (o.speed !== undefined) g.speed = o.speed;
+      if (o.intensity !== undefined) g.intensity = o.intensity;
+      if (o.reverse !== undefined) g.reverse = !!o.reverse;
+      if (o.mirror !== undefined) g.mirror = !!o.mirror;
+      if (o.grouping !== undefined) g.grouping = o.grouping;
+      if (o.spacing !== undefined) g.spacing = o.spacing;
+      if (o.offset !== undefined) g.offset = o.offset;
+      if (o.effect !== undefined) g.effect = o.effect;
+      if (o.palette !== undefined) g.paletteId = +o.palette;
+      if (bareColor) {
+        if (g.paletteId > 0 && g.paletteId < LED_DYN_START) g.paletteId = 0;
+        if (LED_NON_COLOR_FX.indexOf(g.effect) >= 0) g.effect = "Static";
+      }
+    }
+    if (ledState.segs[0]) {
+      ledState.color = ledState.segs[0].color;
+      ledState.effect = ledState.segs[0].effect;
+      ledState.paletteId = ledState.segs[0].paletteId;
+    }
+  }
+  ledTileUpdate();
+}
+function ledShow(s, all, force) {
+  if (force || Date.now() - ledBusy > 1200) { ledState = s; ledOn = !!s.on; } else if (ledState) { ledState.pin = s.pin; ledState.leds = s.leds; }
   ledTileUpdate();
   if (all) ledFill(s);
 }
-
 async function ledGet() {
-  try { ledShow(await api("/ledstate"), Date.now() - ledBusy > 1500); }
+  const reqAt = Date.now();
+  try {
+    const s = await api("/ledstate");
+    if (ledBusy > reqAt) return;
+    ledShow(s, Date.now() - ledBusy > 1500, false);
+  }
   catch (e) { const m = $("led-msg"); if (m) m.textContent = "Sem resposta da fita."; }
 }
-
 function ledSend(o, now) {
   clearTimeout(ledTimer);
+  clearTimeout(ledSyncTimer);
   ledBusy = Date.now();
-  if (o.state && o.seg === undefined) ledPower(o.state === "ON");
+  ledApplyOptimistic(o);
   const go = async () => {
+    ledBusy = Date.now();
     try {
-      ledShow(await api("/led/set", { method: "POST", body: JSON.stringify(o) }), false);
-      if (o.segments || o.leds !== undefined || o.limit !== undefined || o.maPerLed !== undefined) setTimeout(() => { ledBusy = 0; ledGet(); }, 350);
+      ledShow(await api("/led/set", { method: "POST", body: JSON.stringify(o) }), false, false);
+      ledSyncTimer = setTimeout(() => { ledBusy = 0; ledGet(); }, 250);
     }
     catch (e) {
+      ledBusy = 0;
+      ledGet();
       const m = $("led-msg");
       if (m) m.textContent = e && e.status === 409 ? "A fita ainda está a arrancar — tenta daqui a uns segundos." : "Não foi possível comandar a fita.";
     }
   };
   if (now) go(); else ledTimer = setTimeout(go, 90);
 }
-
-// Appearance commands (colour, brightness, effect...) go to the chosen segment, or to all.
 function ledSendT(o, now) {
   const t = ledTarget();
   if (t >= 0) o.seg = t;
   ledSend(o, now);
 }
-
-// Read the segment layout from the fields and send it to the device.
-function ledSendSegments(list) {
-  ledSend({ segments: list }, true);
-}
+function ledSendSegments(list) { ledSend({ segments: list }, true); }
 function ledSegList() {
   const out = [];
   document.querySelectorAll("#led-segs [data-led-seg]").forEach((el) => {
@@ -1073,7 +1416,6 @@ function ledSegList() {
   });
   return out;
 }
-
 function ledOpenModal() {
   if ($("led-modal") || !config.ledStrip) return;
   const bg = document.createElement("div");
@@ -1083,14 +1425,44 @@ function ledOpenModal() {
     '<div class="modal" role="dialog" aria-modal="true" aria-label="' + esc(config.ledStrip.name) + '">' +
     '<div class="modal-head"><b>' + esc(config.ledStrip.name) + '</b>' +
     '<button type="button" class="modal-x" data-led-close="1" aria-label="Fechar">×</button></div>' +
+    '<canvas id="led-peek" width="380" height="26" style="width:100%;height:26px;border-radius:8px;border:1px solid rgba(128,128,128,.25);margin-bottom:10px;display:block"></canvas>' +
+    '<div class="field"><label>PRESET WLED (GUARDAR / CARREGAR)</label>' +
+    '<div class="row2" style="grid-template-columns:1fr auto;gap:6px;align-items:center">' +
+    '<select id="led-pr"><option value="0">Nenhum</option></select>' +
+    '<button type="button" class="btn" data-led-savepreset="1">Guardar aqui</button></div></div>' +
     '<div class="field"><label>SEGMENTO</label><select id="led-seg"><option value="-1">Todos os segmentos</option></select></div>' +
     '<div class="field hide" id="led-segpw-box"><button type="button" class="btn" id="led-segpw" data-led-segpw="1"></button></div>' +
-    '<div class="field"><label>COR</label><input type="color" id="led-co" value="#ffa03c"></div>' +
+    '<div class="row2" style="grid-template-columns:1fr 1fr 1fr;gap:8px">' +
+    '<div class="field"><label>COR 1</label><input type="color" id="led-co" value="#ffa03c"></div>' +
+    '<div class="field"><label>COR 2 (FUNDO)</label><input type="color" id="led-c2" value="#000000"></div>' +
+    '<div class="field"><label>COR 3 (REALCE)</label><input type="color" id="led-c3" value="#ffffff"></div></div>' +
+    '<div class="field"><label>PALETE DE CORES (WLED)</label><select id="led-pal">' +
+    LED_PALETTES.map((p, idx) => '<option value="' + idx + '">' + esc(p) + "</option>").join("") + "</select>" +
+    '<div id="led-pal-preview" style="height:8px;border-radius:4px;margin-top:6px;border:1px solid rgba(128,128,128,.25)"></div></div>' +
+    '<div class="field"><label>PADRÃO DINÂMICO</label><select id="led-pat"><option value="Nenhum">Nenhum (Manual)</option></select></div>' +
     '<div class="field"><label>BRILHO <span id="led-bv"></span></label><input type="range" id="led-br" min="1" max="255"></div>' +
-    '<div class="field"><label>EFEITO</label><select id="led-fx">' +
+    '<div class="field"><label>EFEITO (31 WLED)</label><select id="led-fx">' +
     LED_EFFECTS.map((e) => '<option value="' + e[0] + '">' + e[1] + "</option>").join("") + "</select></div>" +
     '<div class="row2"><div class="field"><label>VELOCIDADE</label><input type="range" id="led-sp" min="0" max="255"></div>' +
     '<div class="field"><label>INTENSIDADE</label><input type="range" id="led-it" min="0" max="255"></div></div>' +
+    '<div class="row2" style="margin-bottom:10px">' +
+    '<label class="f-check"><input type="checkbox" id="led-rev"> Inverter direção</label>' +
+    '<label class="f-check"><input type="checkbox" id="led-mir"> Espelho simétrico</label></div>' +
+    '<div class="row2" style="grid-template-columns:1fr 1fr 1fr;gap:8px">' +
+    '<div class="field"><label>GROUPING</label><input type="number" id="led-grp" min="1" max="16" value="1"></div>' +
+    '<div class="field"><label>SPACING</label><input type="number" id="led-spc" min="0" max="15" value="0"></div>' +
+    '<div class="field"><label>OFFSET</label><input type="number" id="led-off" min="-300" max="300" value="0"></div></div>' +
+    '<div class="field"><label>TEMPORIZADOR NIGHTLIGHT (MINUTOS)</label>' +
+    '<div class="row2" style="grid-template-columns:1fr auto;gap:6px;align-items:center">' +
+    '<input type="number" id="led-nlmin" min="1" max="120" value="15">' +
+    '<button type="button" class="btn" id="led-nlbtn" data-led-nl="1">Ativar Temporizador</button></div></div>' +
+    '<div class="field"><label>ARRANQUE AUTOMÁTICO (BOOT PRESET)</label><select id="led-bp"><option value="0">Último estado</option></select></div>' +
+    '<div class="field"><label>PERSONALIZAR PALETE (SLOTS CUSTOM — 3 CORES)</label>' +
+    '<div class="row2" style="grid-template-columns:auto 1fr 1fr 1fr auto;gap:6px;align-items:center">' +
+    '<select id="led-cslot" style="padding:8px 6px">' +
+    Array.from({ length: LED_CUSTOM_COUNT }, (_, i) => '<option value="' + i + '">Custom ' + (i + 1) + '</option>').join("") + '</select>' +
+    '<input type="color" id="led-c1a" value="#97d700"><input type="color" id="led-c1b" value="#00d2ff"><input type="color" id="led-c1c" value="#1e293b">' +
+    '<button type="button" class="btn" data-led-savepal="1">Aplicar</button></div></div>' +
     '<div class="field"><label>NÚMERO DE LEDS</label><input type="number" id="led-nl" min="1" max="600"></div>' +
     '<div class="row2"><div class="field"><label>TRANSIÇÃO (ms)</label><input type="number" id="led-tr" min="0" max="3000" step="50"></div>' +
     '<div class="field"><label>LIMITE DA FONTE (A)</label><input type="number" id="led-lm" min="0" max="20" step="0.1" placeholder="0 = sem limite"></div></div>' +
@@ -1109,20 +1481,44 @@ function ledOpenModal() {
     '<div class="field"><button type="button" class="btn" data-led-test="1">Testar fita (vermelho, verde, azul)</button></div>' +
     '<div class="note" id="led-info"></div><div class="note err" id="led-msg"></div></div>';
   document.body.appendChild(bg);
-  ledSig = ""; // a fresh, empty panel: force the picker and segment list to be drawn
+  ledSig = "";
+  if (!ledPeekRaf) ledPeekRaf = requestAnimationFrame(ledPeekTick);
   if (ledState) ledFill(ledState); else ledGet();
 }
-
 function ledCloseModal() {
   const m = $("led-modal");
   if (m) m.remove();
+  if (ledPeekRaf) { cancelAnimationFrame(ledPeekRaf); ledPeekRaf = 0; }
   ledSig = "";
 }
-
 document.addEventListener("click", (ev) => {
   if (ev.target.closest("[data-led-cog]")) { ledOpenModal(); return; }
   if (ev.target.closest("[data-led-close]") || ev.target.id === "led-modal") { ledCloseModal(); return; }
   if (ev.target.closest("[data-led-test]")) { ledSend({ test: true }, true); return; }
+  if (ev.target.closest("[data-led-savepreset]")) {
+    const cur = $("led-pr") ? (+$("led-pr").value || 1) : 1;
+    const slot = cur >= 1 && cur <= 8 ? cur : 1;
+    ledSend({ savePreset: slot }, true);
+    return;
+  }
+  if (ev.target.closest("[data-led-nl]")) {
+    const active = ledState && ledState.nightlight && ledState.nightlight.on;
+    const mins = $("led-nlmin") ? (+$("led-nlmin").value || 15) : 15;
+    ledSend({ nightlight: { on: !active, min: mins } }, true);
+    return;
+  }
+  if (ev.target.closest("[data-led-savepal]")) {
+    const slot = $("led-cslot") ? (+$("led-cslot").value || 0) : 0;
+    const palId = LED_CUSTOM_START + slot;
+    const a = ledRgb($("led-c1a").value), b = ledRgb($("led-c1b").value), c = ledRgb($("led-c1c").value);
+    const gA = $("led-c1a").value, gB = $("led-c1b").value, gC = $("led-c1c").value;
+    LED_PALETTE_GRADIENTS[palId] = gA + " 0%, " + gB + " 50%, " + gC + " 100%";
+    delete LED_PAL_CACHE[palId];
+    ledSend({ state: "ON", customPalette: { slot: slot, stops: [{ pos: 0, ...a }, { pos: 128, ...b }, { pos: 255, ...c }] }, palette: palId }, true);
+    if ($("led-pal")) $("led-pal").value = palId;
+    ledUpdatePalettePreview(palId);
+    return;
+  }
   if (ev.target.closest("[data-led-segpw]")) {
     const t = ledTarget();
     if (t >= 0) ledSend({ seg: t, state: ledState.segs[t].on ? "OFF" : "ON" }, true);
@@ -1132,7 +1528,7 @@ document.addEventListener("click", (ev) => {
   if (segDel) {
     const list = ledState.segs.map((g) => ({ start: g.start, stop: g.stop }));
     const i = +segDel.dataset.ledSegdel;
-    if (i > 0) list[i - 1].stop = list[i].stop; else list[1].start = list[0].start; // the neighbour takes the LEDs
+    if (i > 0) list[i - 1].stop = list[i].stop; else list[1].start = list[0].start;
     list.splice(i, 1);
     ledSeg = -1;
     ledSendSegments(list);
@@ -1141,7 +1537,7 @@ document.addEventListener("click", (ev) => {
   if (ev.target.closest("[data-led-segadd]")) {
     const list = ledState.segs.map((g) => ({ start: g.start, stop: g.stop }));
     if (list.length >= 8) { $("led-msg").textContent = "No máximo 8 segmentos."; return; }
-    let k = 0; // divide o segmento maior ao meio
+    let k = 0;
     list.forEach((g, i) => { if (g.stop - g.start > list[k].stop - list[k].start) k = i; });
     const g = list[k];
     if (g.stop - g.start < 1) { $("led-msg").textContent = "Já não há LEDs para dividir."; return; }
@@ -1157,6 +1553,8 @@ document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") ledClose
 document.addEventListener("input", (ev) => {
   const id = ev.target.id;
   if (id === "led-co") ledSendT({ state: "ON", color: ledRgb(ev.target.value) });
+  else if (id === "led-c2") ledSendT({ color2: ledRgb(ev.target.value) });
+  else if (id === "led-c3") ledSendT({ color3: ledRgb(ev.target.value) });
   else if (id === "led-br") { $("led-bv").textContent = ev.target.value; ledSendT({ brightness: +ev.target.value }); }
   else if (id === "led-sp") ledSendT({ speed: +ev.target.value });
   else if (id === "led-it") ledSendT({ intensity: +ev.target.value });
@@ -1177,6 +1575,19 @@ document.addEventListener("change", (ev) => {
   }
   const id = ev.target.id;
   if (id === "led-fx") ledSendT({ state: "ON", effect: ev.target.value }, true);
+  else if (id === "led-pal") {
+    const vw = ledState && ledState.segs ? ledView() : {};
+    ledUpdatePalettePreview(ev.target.value, vw.color, vw.color2, vw.color3);
+    ledSendT({ state: "ON", palette: +ev.target.value }, true);
+  }
+  else if (id === "led-pr") { const s = +ev.target.value; if (s > 0) ledSend({ preset: s }, true); }
+  else if (id === "led-bp") ledSend({ bootPreset: +ev.target.value }, true);
+  else if (id === "led-pat") ledSend({ state: "ON", pattern: ev.target.value }, true);
+  else if (id === "led-rev") ledSendT({ reverse: ev.target.checked }, true);
+  else if (id === "led-mir") ledSendT({ mirror: ev.target.checked }, true);
+  else if (id === "led-grp") ledSendT({ grouping: Math.max(1, Math.min(16, +ev.target.value || 1)) }, true);
+  else if (id === "led-spc") ledSendT({ spacing: Math.max(0, Math.min(15, +ev.target.value || 0)) }, true);
+  else if (id === "led-off") ledSendT({ offset: Math.max(-300, Math.min(300, +ev.target.value || 0)) }, true);
   else if (id === "led-nl") ledSend({ leds: +ev.target.value }, true);
   else if (id === "led-ord") ledSend({ colorOrder: +ev.target.value }, true);
   else if (id === "led-gm") ledSend({ gamma: +ev.target.value }, true);
@@ -1190,9 +1601,683 @@ setInterval(() => {
   if (typeof config !== "undefined" && config && config.ledStrip && !document.hidden &&
       Date.now() - ledBusy > 1500) ledGet();
 }, 3000);
+/* ---------------- Aquecimento Central (Caldeira) ---------------- */
+var boilerState = null;
+var boilerBusy = 0;
+var boilerTimer = null;
+var boilerSyncTimer = null;
+var boilerOn = false;
 
-/* Energy meters report a dozen fields; a one-line summary would throw away
-   everything that matters, so they get a card of their own. */
+const BOILER_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+  '<path d="M12 2c.5 3.5-2.5 5-2.5 8 0 1.8 1.2 3 2.5 3s2.5-1.2 2.5-3c0-1.4-.6-2.5-1.2-3.5 2.5 1.4 4.2 4 4.2 6.8a5.5 5.5 0 1 1-11 0C6.5 9.8 8.8 5.2 12 2Z"/></svg>';
+
+function boilerFmtT(v) {
+  return (v == null || isNaN(Number(v))) ? "--.-C" : Number(v).toFixed(1) + "C";
+}
+
+function boilerTileSubtitle(s) {
+  if (!s) return boilerOn ? "a carregar estado..." : "desligada";
+  const parts = [];
+  if (s.tempWater != null) parts.push("Água " + Number(s.tempWater).toFixed(1) + "°");
+  else parts.push("Água --.-°");
+  if (s.tempReturn != null) parts.push("Ret " + Number(s.tempReturn).toFixed(1) + "°");
+  if (s.on) {
+    parts.push("Bomba " + (s.pump ? "ON" : "OFF"));
+    parts.push("Res " + (s.heater ? "ON" : "OFF"));
+  } else {
+    parts.push("Standby");
+  }
+  return parts.join(" · ");
+}
+
+function boilerTile() {
+  const b = config.boiler;
+  if (!b) return "";
+  const s = boilerState;
+  const on = s ? !!s.on : false;
+  boilerOn = on;
+  const meta = s
+    ? Number(s.totalKw || 0).toFixed(2) + " kW · " + Number(s.kwhTotal || 0).toFixed(2) + " kWh · 1W GPIO" + b.dallas
+    : "Bomba GPIO" + b.pump + " · Resist GPIO" + b.heater + " · 1W GPIO" + b.dallas;
+  return '<div class="tile-wrap"><button type="button" class="tile tap' + (on ? " on" : "") +
+    '" data-boiler-toggle="1" aria-pressed="' + on + '" aria-label="' + tileAction(on) + " " + esc(b.name) + '">' +
+    '<span class="tile-top">' + BOILER_ICON + "</span><b>" + esc(b.name) + "</b>" +
+    '<span class="tile-sub" id="bl-tile-sub">' + esc(boilerTileSubtitle(s)) + "</span>" +
+    '<span class="tile-pins" id="bl-tile-pins">' + esc(meta) + "</span></button>" +
+    '<button type="button" class="cog" data-boiler-cog="1" title="Configurar Caldeira" aria-label="Configurar ' +
+    esc(b.name) + '">' + COG + "</button></div>";
+}
+
+function boilerSync() {
+  if (!config.boiler) { boilerCloseModal(); boilerState = null; return; }
+  if (!boilerState) boilerGet();
+}
+
+function boilerTileUpdate() {
+  const t = document.querySelector("[data-boiler-toggle]");
+  if (!t) return;
+  t.classList.toggle("on", boilerOn);
+  t.setAttribute("aria-pressed", String(boilerOn));
+  const sub = $("bl-tile-sub");
+  if (sub) sub.textContent = boilerTileSubtitle(boilerState);
+  const pins = $("bl-tile-pins");
+  if (pins && boilerState && config.boiler) {
+    pins.textContent = Number(boilerState.totalKw || 0).toFixed(2) + " kW · " +
+      Number(boilerState.kwhTotal || 0).toFixed(2) + " kWh · 1W GPIO" + config.boiler.dallas;
+  }
+}
+
+function boilerLcdLines(s) {
+  const pad20 = (t) => String(t).slice(0, 20).padEnd(20, " ");
+  const menu = s.menu || 0;
+  if (menu === 0) {
+    const tw = boilerFmtT(s.tempWater), tr = boilerFmtT(s.tempReturn), ts = boilerFmtT(s.roomTemp);
+    const l3 = s.on
+      ? "Bomba:" + (s.pump ? "ON " : "OFF") + " Resist:" + (s.heater ? "ON " : "OFF")
+      : "SISTEMA: STANDBY";
+    return [
+      pad20("   MENU PRINCIPAL"),
+      pad20("Agua:" + tw + " Ret:" + tr),
+      pad20("Sala:" + ts + " Set:" + Number(s.spRoom ?? 21).toFixed(1) + "C"),
+      pad20(l3),
+    ];
+  }
+  const titles = [
+    "",
+    "Setpoint Resistencia",
+    "Setpoint Bomba",
+    "Setpoint Sala",
+    "Diferencial Resist.",
+    "Diferencial Bomba",
+    "Diferencial Sala",
+  ];
+  const vals = [
+    "",
+    Number(s.spHeater ?? 50).toFixed(0) + " C",
+    Number(s.spPump ?? 30).toFixed(0) + " C",
+    Number(s.spRoom ?? 21).toFixed(1) + " C",
+    Number(s.diffHeater ?? 3).toFixed(0) + " C",
+    Number(s.diffPump ?? 3).toFixed(0) + " C",
+    Number(s.diffRoom ?? 0.5).toFixed(1) + " C",
+  ];
+  return [
+    pad20("    CONFIGURACAO"),
+    pad20(titles[menu] || ""),
+    pad20("Valor: " + (vals[menu] || "")),
+    pad20("Botoes: [-]  [+]"),
+  ];
+}
+
+function boilerFill(s) {
+  if (!$("boiler-modal") || !s) return;
+  const lcd = $("bl-lcd");
+  if (lcd) lcd.textContent = boilerLcdLines(s).join("\n");
+  const pw = $("bl-pw-btn");
+  if (pw) {
+    pw.textContent = s.on ? "Sistema LIGADO (Desligar)" : "Sistema em STANDBY (Ligar)";
+    pw.className = "btn " + (s.on ? "p" : "");
+  }
+  const pb = $("bl-pump-badge");
+  if (pb) { pb.textContent = s.pump ? "Bomba LIGADA" : "Bomba Desligada"; pb.className = "feature-badge " + (s.pump ? "kind-actuator" : ""); }
+  const hb = $("bl-heat-badge");
+  if (hb) { hb.textContent = s.heater ? "Resistência LIGADA" : "Resistência Desligada"; hb.className = "feature-badge " + (s.heater ? "kind-cover" : ""); }
+  if ($("bl-tw")) $("bl-tw").textContent = s.tempWater != null ? Number(s.tempWater).toFixed(1) + " °C" : "Erro / Desligada";
+  if ($("bl-tr")) $("bl-tr").textContent = s.tempReturn != null ? Number(s.tempReturn).toFixed(1) + " °C" : "Erro / Desligada";
+  if ($("bl-ts")) $("bl-ts").textContent = Number(s.roomTemp ?? 20).toFixed(1) + " °C";
+  if ($("bl-pwr")) $("bl-pwr").textContent = Number(s.totalKw || 0).toFixed(2) + " kW (" + (s.heaterWatts || 0) + "W + " + (s.pumpWatts || 0) + "W)";
+  if ($("bl-kwh")) $("bl-kwh").textContent = "Res: " + Number(s.kwhHeater || 0).toFixed(3) + " kWh · Bomba: " +
+    Number(s.kwhPump || 0).toFixed(3) + " kWh · Total: " + Number(s.kwhTotal || 0).toFixed(3) + " kWh";
+
+  const bindNum = (id, lblId, val, dec, unit) => {
+    const el = $(id), lb = $(lblId);
+    if (el && document.activeElement !== el) el.value = val;
+    if (lb) lb.textContent = Number(val).toFixed(dec) + unit;
+  };
+  bindNum("bl-spH", "bl-spHv", s.spHeater ?? 50, 0, " °C");
+  bindNum("bl-dH", "bl-dHv", s.diffHeater ?? 3, 0, " °C");
+  bindNum("bl-spP", "bl-spPv", s.spPump ?? 30, 0, " °C");
+  bindNum("bl-dP", "bl-dPv", s.diffPump ?? 3, 0, " °C");
+  bindNum("bl-spR", "bl-spRv", s.spRoom ?? 21, 1, " °C");
+  bindNum("bl-dR", "bl-dRv", s.diffRoom ?? 0.5, 1, " °C");
+  if ($("bl-rt") && document.activeElement !== $("bl-rt")) $("bl-rt").value = Number(s.roomTemp ?? 20).toFixed(1);
+  if ($("bl-lcd-st")) {
+    $("bl-lcd-st").textContent = s.lcdOk
+      ? "LCD 20×4 detetado em 0x" + ((config.boiler && config.boiler.lcdAddr) ? config.boiler.lcdAddr.toString(16).toUpperCase() : "27")
+      : "LCD I2C não detetado (ou sem ligação no barramento)";
+  }
+  if ($("bl-espnow-st")) {
+    const macTxt = s.ownMac ? ("MAC Caldeira: " + s.ownMac + " · Canal " + (s.wifiChannel || 0)) : "";
+    const rxTxt = (s.espNowRxAgoSec != null && s.espNowRxAgoSec >= 0)
+      ? (" · ESP-NOW Sala OK há " + s.espNowRxAgoSec + "s (" + (s.espNowSenderMac || "") + ")")
+      : " · A aguardar Termostato ESP-NOW";
+    $("bl-espnow-st").textContent = macTxt + rxTxt;
+  }
+  if ($("bl-msg")) $("bl-msg").textContent = "";
+}
+
+function boilerApplyOptimistic(o) {
+  if (!boilerState) boilerState = Object.assign({ on: boilerOn, spHeater: 50, spPump: 30, spRoom: 21, diffHeater: 3, diffPump: 3, diffRoom: 0.5, roomTemp: 20 }, config.boiler || {});
+  if (o.state !== undefined) { boilerOn = o.state === "ON"; boilerState.on = boilerOn; }
+  if (o.on !== undefined) { boilerOn = !!o.on; boilerState.on = boilerOn; }
+  ["spHeater", "spPump", "spRoom", "diffHeater", "diffPump", "diffRoom", "roomTemp"].forEach((k) => {
+    if (o[k] !== undefined) boilerState[k] = Number(o[k]);
+  });
+  if (o.resetEnergy) { boilerState.kwhHeater = 0; boilerState.kwhPump = 0; boilerState.kwhTotal = 0; }
+  boilerTileUpdate();
+  boilerFill(boilerState);
+}
+
+function boilerShow(s, all, force) {
+  if (!s) return;
+  if (force || Date.now() - boilerBusy > 1200) {
+    boilerState = s;
+    boilerOn = !!s.on;
+  } else if (boilerState) {
+    boilerState.probes = s.probes;
+    boilerState.lcdOk = s.lcdOk;
+    boilerState.romW = s.romW;
+    boilerState.romR = s.romR;
+  }
+  boilerTileUpdate();
+  if (all) boilerFill(boilerState);
+  boilerUpdateProbeSelects();
+}
+
+async function boilerGet() {
+  const reqAt = Date.now();
+  try {
+    const s = await api("/boilerstate");
+    if (boilerBusy > reqAt) return;
+    boilerShow(s, Date.now() - boilerBusy > 1500, false);
+  } catch (e) {
+    if ($("bl-msg")) $("bl-msg").textContent = "Sem resposta do controlador da caldeira.";
+  }
+}
+
+function boilerSend(o, now) {
+  clearTimeout(boilerTimer);
+  clearTimeout(boilerSyncTimer);
+  boilerBusy = Date.now();
+  boilerApplyOptimistic(o);
+  const go = async () => {
+    boilerBusy = Date.now();
+    try {
+      boilerShow(await api("/boiler/set", { method: "POST", body: JSON.stringify(o) }), false, false);
+      boilerSyncTimer = setTimeout(() => { boilerBusy = 0; boilerGet(); }, 250);
+    } catch (e) {
+      boilerBusy = 0;
+      boilerGet();
+      if ($("bl-msg")) $("bl-msg").textContent = "Não foi possível enviar o comando para a caldeira.";
+    }
+  };
+  if (now) go(); else boilerTimer = setTimeout(go, 90);
+}
+
+function boilerOpenModal() {
+  if ($("boiler-modal") || !config.boiler) return;
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.id = "boiler-modal";
+  bg.innerHTML =
+    '<div class="modal" role="dialog" aria-modal="true" aria-label="' + esc(config.boiler.name) + '">' +
+    '<div class="modal-head"><b>' + esc(config.boiler.name) + ' · Aquecimento Central</b>' +
+    '<button type="button" class="modal-x" data-boiler-close="1" aria-label="Fechar">×</button></div>' +
+    '<pre id="bl-lcd" style="margin:0 0 10px;padding:10px 12px;border-radius:8px;background:#0a2a1e;color:#7ef9c0;border:2px solid #1b4d3e;font:600 13px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto">   MENU PRINCIPAL\nAgua:--.-C Ret:--.-C\nSala:--.-C Set:21.0C\nSISTEMA: STANDBY</pre>' +
+    '<div class="note" id="bl-lcd-st" style="margin:0 0 4px"></div>' +
+    '<div class="note" id="bl-espnow-st" style="margin:0 0 10px;font-family:ui-monospace,monospace"></div>' +
+    '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px">' +
+      '<button type="button" class="btn" id="bl-pw-btn" data-boiler-toggle="1">Ligar / Desligar</button>' +
+      '<span class="feature-badge" id="bl-pump-badge">Bomba —</span>' +
+      '<span class="feature-badge" id="bl-heat-badge">Resistência —</span>' +
+    '</div>' +
+    '<div class="row2" style="grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px">' +
+      '<div class="card" style="padding:10px"><div class="sub" style="margin:0 0 2px">ÁGUA CALDEIRA</div><b id="bl-tw">—</b></div>' +
+      '<div class="card" style="padding:10px"><div class="sub" style="margin:0 0 2px">ÁGUA RETORNO</div><b id="bl-tr">—</b></div>' +
+      '<div class="card" style="padding:10px"><div class="sub" style="margin:0 0 2px">SALA</div><b id="bl-ts">—</b></div>' +
+    '</div>' +
+    '<div class="card" style="padding:10px 12px;margin-bottom:12px">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">' +
+        '<div><div class="sub" style="margin:0">POTÊNCIA & ENERGIA HOJE</div>' +
+        '<div style="font-size:13px;font-weight:600" id="bl-pwr">0.00 kW</div>' +
+        '<div class="note" id="bl-kwh" style="margin:2px 0 0"></div></div>' +
+        '<button type="button" class="btn d" data-boiler-reset="1">Zerar Energia Hoje</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="row2">' +
+      '<div class="field"><label>SETPOINT RESISTÊNCIA <span id="bl-spHv"></span></label><input type="range" id="bl-spH" min="40" max="60" step="1"></div>' +
+      '<div class="field"><label>DIFERENCIAL RESISTÊNCIA <span id="bl-dHv"></span></label><input type="range" id="bl-dH" min="1" max="10" step="1"></div>' +
+    '</div>' +
+    '<div class="row2">' +
+      '<div class="field"><label>SETPOINT BOMBA <span id="bl-spPv"></span></label><input type="range" id="bl-spP" min="20" max="60" step="1"></div>' +
+      '<div class="field"><label>DIFERENCIAL BOMBA <span id="bl-dPv"></span></label><input type="range" id="bl-dP" min="1" max="10" step="1"></div>' +
+    '</div>' +
+    '<div class="row2">' +
+      '<div class="field"><label>SETPOINT SALA <span id="bl-spRv"></span></label><input type="range" id="bl-spR" min="16" max="30" step="0.5"></div>' +
+      '<div class="field"><label>DIFERENCIAL SALA <span id="bl-dRv"></span></label><input type="range" id="bl-dR" min="0.2" max="3.0" step="0.1"></div>' +
+    '</div>' +
+    '<div class="field"><label>TEMPERATURA DA SALA (°C · MQTT / MANUAL)</label>' +
+    '<input type="number" id="bl-rt" min="0" max="50" step="0.1" value="20.0"></div>' +
+    '<div class="note err" id="bl-msg"></div></div>';
+  document.body.appendChild(bg);
+  if (boilerState) boilerFill(boilerState); else boilerGet();
+}
+
+function boilerCloseModal() {
+  const m = $("boiler-modal");
+  if (m) m.remove();
+}
+
+function boilerPinSelect(id, label, pinList, current, owner, allowNone) {
+  let opts = allowNone ? '<option value="-1"' + (current < 0 || current === 255 ? " selected" : "") + ">Desativado</option>" : "";
+  opts += pinList.map((p) =>
+    '<option value="' + p + '"' + (p === current ? " selected" : "") + ">GPIO" + p +
+    (owner[p] ? " · ocupado (" + esc(owner[p]) + ")" : "") + "</option>").join("");
+  return '<div class="field"><label>' + label + '</label><select id="' + id + '" data-bl-pin="1">' + opts + "</select></div>";
+}
+
+function boilerI2cPinList() {
+  const base = (config.usablePins || []).slice();
+  [32, 33].forEach((p) => { if (base.indexOf(p) < 0) base.push(p); });
+  return base.sort((a, b) => a - b);
+}
+
+function boilerBtnPinList() {
+  return (config.usablePins || []).concat(config.inputOnlyPins || []).sort((a, b) => a - b);
+}
+
+function boilerProbeOptions(selectedRom) {
+  const seen = {};
+  const list = [];
+  if (boilerState && Array.isArray(boilerState.probes)) {
+    boilerState.probes.forEach((p) => {
+      if (!p.rom || seen[p.rom]) return;
+      seen[p.rom] = true;
+      const t = p.temp != null ? Number(p.temp).toFixed(1) + " °C" : "erro";
+      list.push({ rom: p.rom, label: p.rom + " (" + t + ")" });
+    });
+  }
+  if (selectedRom && !seen[selectedRom]) {
+    list.push({ rom: selectedRom, label: selectedRom + " (guardada)" });
+  }
+  let html = '<option value="">Automático (primeira disponível)</option>';
+  html += list.map((x) =>
+    '<option value="' + esc(x.rom) + '"' + (x.rom === selectedRom ? " selected" : "") + ">" + esc(x.label) + "</option>").join("");
+  return html;
+}
+
+function boilerUpdateProbeSelects() {
+  const w = $("bl-hw-romW"), r = $("bl-hw-romR"), info = $("bl-probes-info");
+  if (!w && !r && !info) return;
+  const curW = w ? w.value : ((config.boiler && config.boiler.romW) || "");
+  const curR = r ? r.value : ((config.boiler && config.boiler.romR) || "");
+  if (w) w.innerHTML = boilerProbeOptions(curW);
+  if (r) r.innerHTML = boilerProbeOptions(curR);
+  if (info && boilerState && Array.isArray(boilerState.probes)) {
+    info.textContent = boilerState.probes.length
+      ? boilerState.probes.length + " sonda(s) detetada(s): " + boilerState.probes.map((p) => p.rom + " (" + (p.temp != null ? Number(p.temp).toFixed(1) + "°C" : "NaN") + ")").join(" · ")
+      : "Nenhuma sonda DS18B20 detetada ainda no pino 1-Wire.";
+  }
+}
+
+function boilerCheckPinForm() {
+  const warn = $("bl-hw-warn");
+  if (!warn || !config.boiler) return;
+  const fields = [
+    ["bl-hw-sda", "SDA LCD"], ["bl-hw-scl", "SCL LCD"], ["bl-hw-dallas", "1-Wire DS18B20"],
+    ["bl-hw-pump", "Bomba"], ["bl-hw-heater", "Resistência"],
+    ["bl-hw-btnMenu", "Botão Menu"], ["bl-hw-btnPlus", "Botão +"],
+    ["bl-hw-btnMinus", "Botão -"], ["bl-hw-btnPower", "Botão ON/OFF"],
+  ];
+  const owner = pinOwners("__boiler__");
+  const seen = {};
+  const msgs = [];
+  fields.forEach(([id, lbl], idx) => {
+    const el = $(id);
+    if (!el) return;
+    const v = parseInt(el.value, 10);
+    if (isNaN(v) || v < 0 || v === 255) return;
+    if (seen[v]) msgs.push("GPIO" + v + " repetido em " + seen[v] + " e " + lbl);
+    seen[v] = lbl;
+    if (owner[v] && !(idx < 2 && (v === 32 || v === 33))) {
+      msgs.push("GPIO" + v + " (" + lbl + ") ocupado por " + owner[v]);
+    }
+  });
+  warn.className = "note" + (msgs.length ? " err" : " hide");
+  warn.textContent = msgs.join(" · ");
+}
+
+function boilerCard(idxNum) {
+  const b = config.boiler;
+  if (!b) return "";
+  const owner = pinOwners("__boiler__");
+  const i2cPins = boilerI2cPinList();
+  const outPins = (config.usablePins || []).slice().sort((a, b2) => a - b2);
+  const btnPins = boilerBtnPinList();
+  return '<div class="card feature-card" id="fc-boiler">' +
+    '<div class="feature-card-head"><span class="feature-index">FUNÇÃO ' + idxNum + '</span>' +
+    '<div class="feature-badges"><span class="feature-badge kind-actuator">TERMOSTATO</span>' +
+    '<span class="feature-badge kind-driver">Aquecimento Central</span></div></div>' +
+    '<div class="row2">' +
+      '<div class="field"><label>NOME</label><input id="bl-hw-name" maxlength="23" value="' + esc(b.name || "Caldeira") + '"></div>' +
+      '<div class="field"><label>ENDEREÇO I2C LCD 20×4</label><select id="bl-hw-addr">' +
+        '<option value="39"' + ((b.lcdAddr || 39) === 39 ? " selected" : "") + '>0x27 (PCF8574 padrão)</option>' +
+        '<option value="63"' + (b.lcdAddr === 63 ? " selected" : "") + '>0x3F (PCF8574A)</option>' +
+      '</select></div>' +
+    '</div>' +
+    '<div class="row2">' +
+      boilerPinSelect("bl-hw-sda", "LCD SDA (I2C)", i2cPins, b.sda, owner, false) +
+      boilerPinSelect("bl-hw-scl", "LCD SCL (I2C)", i2cPins, b.scl, owner, false) +
+    '</div>' +
+    '<div class="row2" style="grid-template-columns:1fr 1fr 1fr;gap:8px">' +
+      boilerPinSelect("bl-hw-dallas", "SONDAS DS18B20 (1-WIRE)", outPins, b.dallas, owner, false) +
+      boilerPinSelect("bl-hw-pump", "RELÉ BOMBA", outPins, b.pump, owner, false) +
+      boilerPinSelect("bl-hw-heater", "RELÉ RESISTÊNCIA", outPins, b.heater, owner, false) +
+    '</div>' +
+    '<div class="row2">' +
+      boilerPinSelect("bl-hw-btnMenu", "BOTÃO MENU", btnPins, b.btnMenu, owner, true) +
+      boilerPinSelect("bl-hw-btnPlus", "BOTÃO MAIS (+)", btnPins, b.btnPlus, owner, true) +
+    '</div>' +
+    '<div class="row2">' +
+      boilerPinSelect("bl-hw-btnMinus", "BOTÃO MENOS (-)", btnPins, b.btnMinus, owner, true) +
+      boilerPinSelect("bl-hw-btnPower", "BOTÃO ON/OFF", btnPins, b.btnPower, owner, true) +
+    '</div>' +
+    '<div class="row2">' +
+      '<div class="field"><label>POTÊNCIA RESISTÊNCIA (W)</label><input type="number" id="bl-hw-hw" min="0" max="30000" value="' + (b.heaterWatts ?? 6500) + '"></div>' +
+      '<div class="field"><label>POTÊNCIA BOMBA (W)</label><input type="number" id="bl-hw-pw" min="0" max="5000" value="' + (b.pumpWatts ?? 70) + '"></div>' +
+    '</div>' +
+    '<div class="field"><label>SONDAS 18B20 NO BARRAMENTO (ENDEREÇO ROM)</label>' +
+      '<div class="row2">' +
+        '<div class="field"><label>SONDA ÁGUA (CALDEIRA)</label><select id="bl-hw-romW">' + boilerProbeOptions(b.romW || "") + '</select></div>' +
+        '<div class="field"><label>SONDA RETORNO</label><select id="bl-hw-romR">' + boilerProbeOptions(b.romR || "") + '</select></div>' +
+      '</div>' +
+      '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' +
+        '<button type="button" class="btn" data-boiler-scan="1">Detetar sondas DS18B20</button>' +
+        '<span class="note" id="bl-probes-info" style="margin:0"></span>' +
+      '</div>' +
+    '</div>' +
+    '<div class="note hide" id="bl-hw-warn"></div>' +
+    '<div class="feature-card-actions" style="display:flex;gap:8px;flex-wrap:wrap">' +
+      '<button type="button" class="btn p" data-boiler-savehw="1">Aplicar pinos e sondas</button>' +
+      '<button type="button" class="btn d" data-boiler-del="1">Remover função</button>' +
+    '</div></div>';
+}
+
+document.addEventListener("click", (ev) => {
+  if (ev.target.closest("[data-boiler-cog]")) { boilerOpenModal(); return; }
+  if (ev.target.closest("[data-boiler-close]") || ev.target.id === "boiler-modal") { boilerCloseModal(); return; }
+  if (ev.target.closest("[data-boiler-toggle]")) { boilerSend({ state: boilerOn ? "OFF" : "ON" }, true); return; }
+  const brst = ev.target.closest("[data-boiler-reset]");
+  if (brst) {
+    if (!armed(brst, "Zerar contadores?")) return;
+    boilerSend({ resetEnergy: true }, true);
+    return;
+  }
+  const bscan = ev.target.closest("[data-boiler-scan]");
+  if (bscan) {
+    if ($("bl-probes-info")) $("bl-probes-info").textContent = "A ler barramento 1-Wire...";
+    api("/boiler/scan", { method: "POST" })
+      .then(() => setTimeout(() => api("/boilerstate").then((s) => { boilerShow(s, true, true); toast("Leitura 1-Wire concluída", "ok"); }).catch(() => {}), 1100))
+      .catch(() => toast("Não foi possível ler o barramento 1-Wire", "err"));
+    return;
+  }
+  const bsave = ev.target.closest("[data-boiler-savehw]");
+  if (bsave) {
+    const body = {
+      name: ($("bl-hw-name").value || "Caldeira").trim(),
+      lcdAddr: parseInt($("bl-hw-addr").value, 10) || 39,
+      sda: parseInt($("bl-hw-sda").value, 10),
+      scl: parseInt($("bl-hw-scl").value, 10),
+      dallas: parseInt($("bl-hw-dallas").value, 10),
+      pump: parseInt($("bl-hw-pump").value, 10),
+      heater: parseInt($("bl-hw-heater").value, 10),
+      btnMenu: parseInt($("bl-hw-btnMenu").value, 10),
+      btnPlus: parseInt($("bl-hw-btnPlus").value, 10),
+      btnMinus: parseInt($("bl-hw-btnMinus").value, 10),
+      btnPower: parseInt($("bl-hw-btnPower").value, 10),
+      heaterWatts: parseInt($("bl-hw-hw").value, 10) || 6500,
+      pumpWatts: parseInt($("bl-hw-pw").value, 10) || 70,
+      romW: $("bl-hw-romW").value || "",
+      romR: $("bl-hw-romR").value || "",
+    };
+    api("/boiler/pins", { method: "POST", body: JSON.stringify(body) })
+      .then((c) => {
+        config = c;
+        renderOverview(); renderPinout(); renderFeatures(); fillNewFeatureForm(); wireFeatureEvents();
+        boilerGet();
+        toast("Pinos e sondas da caldeira aplicados", "ok");
+      })
+      .catch((e) => toast(featureError(e), "err"));
+    return;
+  }
+  const bdel = ev.target.closest("[data-boiler-del]");
+  if (bdel) {
+    if (!armed(bdel, "Confirmar?")) return;
+    api("/boiler/remove", { method: "POST" })
+      .then(() => api("/config"))
+      .then((c) => {
+        config = c;
+        boilerCloseModal();
+        renderOverview(); renderPinout(); renderFeatures(); fillNewFeatureForm(); wireFeatureEvents();
+        toast("Aquecimento central removido", "ok");
+      })
+      .catch(() => toast("Não foi possível remover a caldeira", "err"));
+  }
+});
+
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") boilerCloseModal(); });
+
+document.addEventListener("input", (ev) => {
+  const id = ev.target.id;
+  if (id === "bl-spH") { $("bl-spHv").textContent = ev.target.value + " °C"; boilerSend({ spHeater: +ev.target.value }); }
+  else if (id === "bl-dH") { $("bl-dHv").textContent = ev.target.value + " °C"; boilerSend({ diffHeater: +ev.target.value }); }
+  else if (id === "bl-spP") { $("bl-spPv").textContent = ev.target.value + " °C"; boilerSend({ spPump: +ev.target.value }); }
+  else if (id === "bl-dP") { $("bl-dPv").textContent = ev.target.value + " °C"; boilerSend({ diffPump: +ev.target.value }); }
+  else if (id === "bl-spR") { $("bl-spRv").textContent = Number(ev.target.value).toFixed(1) + " °C"; boilerSend({ spRoom: +ev.target.value }); }
+  else if (id === "bl-dR") { $("bl-dRv").textContent = Number(ev.target.value).toFixed(1) + " °C"; boilerSend({ diffRoom: +ev.target.value }); }
+});
+
+document.addEventListener("change", (ev) => {
+  if (ev.target.id === "bl-rt") { boilerSend({ roomTemp: +ev.target.value }, true); return; }
+  if (ev.target.dataset && ev.target.dataset.blPin) { boilerCheckPinForm(); }
+});
+
+setInterval(() => {
+  if (typeof config !== "undefined" && config && config.boiler && !document.hidden &&
+      Date.now() - boilerBusy > 1500) boilerGet();
+}, 3000);
+/* ---------------- Ligação ESP-NOW para SHT4x Auto-Detetado -> Aquecimento Central ---------------- */
+var thermostatState = null;
+var thermostatBusy = 0;
+var thermostatTimer = null;
+
+function isThermostatMode() {
+  return typeof config !== "undefined" && config && config.boilerSupport === true &&
+    Number(config.templateId) === 10 &&
+    (config.features || []).some((f) => f.driver === "SHT4X");
+}
+
+function thBadgeHtml(s) {
+  if (!isThermostatMode()) return "";
+  const status = !s
+    ? "ESP-NOW a aguardar estado..."
+    : (s.boilerOnline
+        ? ("ESP-NOW Caldeira OK (" + (s.lastBoilerMac || s.targetMac) + ") · Bomba " +
+            (s.boilerPump ? "ON" : "OFF") + " · Água " + (s.boilerWaterTemp != null ? Number(s.boilerWaterTemp).toFixed(1) + "°C" : "--"))
+        : (s.lastTxAgoSec >= 0 ? "ESP-NOW TX há " + s.lastTxAgoSec + "s · à espera da Caldeira" : "ESP-NOW ativo · Caldeira"));
+  return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px solid rgba(128,128,128,.2)">' +
+    '<span class="note" id="th-card-link" style="margin:0;font-size:11px">' + esc(status) + '</span>' +
+    '<button type="button" class="btn" data-th-open="1" style="padding:5px 10px;font-size:11px">ESP-NOW Caldeira</button></div>';
+}
+
+function thermostatSync() {
+  if (!isThermostatMode()) { thermostatCloseModal(); thermostatState = null; return; }
+  if (!thermostatState) thermostatGet();
+}
+
+function thermostatFill(s) {
+  if (!s) return;
+  const linkCard = $("th-card-link");
+  if (linkCard) {
+    linkCard.textContent = s.boilerOnline
+      ? ("ESP-NOW Caldeira OK (" + (s.lastBoilerMac || s.targetMac) + ") · Bomba " +
+          (s.boilerPump ? "ON" : "OFF") + " · Água " + (s.boilerWaterTemp != null ? Number(s.boilerWaterTemp).toFixed(1) + "°C" : "--"))
+      : (s.lastTxAgoSec >= 0 ? "ESP-NOW TX há " + s.lastTxAgoSec + "s · à espera da Caldeira" : "ESP-NOW ativo · Caldeira");
+  }
+  if (!$("th-modal")) return;
+  if ($("th-temp")) $("th-temp").textContent = s.temperature != null ? Number(s.temperature).toFixed(1) + " °C" : "Erro SHT4x";
+  if ($("th-hum")) $("th-hum").textContent = s.humidity != null ? Number(s.humidity).toFixed(1) + " %" : "—";
+  if ($("th-mac")) $("th-mac").textContent = (s.ownMac || "—") + " · Canal " + (s.wifiChannel || 0);
+  if ($("th-link")) {
+    $("th-link").textContent = s.boilerOnline
+      ? "Ligado à Caldeira (" + (s.lastBoilerMac || s.targetMac) + ") · ACK há " + s.lastAckAgoSec + "s · " +
+        (s.boilerOn ? ("Caldeira ON · Bomba " + (s.boilerPump ? "ON" : "OFF") + " · Res " + (s.boilerHeater ? "ON" : "OFF")) : "Caldeira STANDBY")
+      : (s.lastTxAgoSec >= 0 ? "Enviado há " + s.lastTxAgoSec + "s (" + s.txCount + " pct) · à espera de ACK da Caldeira" : "A aguardar envio ESP-NOW");
+  }
+  const macEl = $("th-tmac");
+  if (macEl && document.activeElement !== macEl) macEl.value = s.targetMac || "FF:FF:FF:FF:FF:FF";
+  const chEl = $("th-ch");
+  if (chEl && document.activeElement !== chEl) chEl.value = s.channel || 0;
+  const ivEl = $("th-iv");
+  if (ivEl && document.activeElement !== ivEl) ivEl.value = s.sendIntervalSec ?? 10;
+  const offEl = $("th-off");
+  if (offEl && document.activeElement !== offEl) offEl.value = Number(s.tempOffset ?? 0).toFixed(1);
+  const spEl = $("th-sp"), spLbl = $("th-spv");
+  if (spEl && document.activeElement !== spEl) spEl.value = s.spRoom ?? 21;
+  if (spLbl) spLbl.textContent = Number(s.spRoom ?? 21).toFixed(1) + " °C";
+  if ($("th-syncsp")) $("th-syncsp").checked = !!s.syncSetpoint;
+  const lockBtn = $("th-lockmac");
+  if (lockBtn) {
+    const canLock = s.lastBoilerMac && s.broadcast;
+    lockBtn.classList.toggle("hide", !canLock);
+    if (canLock) lockBtn.dataset.mac = s.lastBoilerMac;
+  }
+}
+
+async function thermostatGet() {
+  const reqAt = Date.now();
+  try {
+    const s = await api("/thermostatstate");
+    if (thermostatBusy > reqAt) return;
+    thermostatState = s;
+    thermostatFill(s);
+  } catch (e) {
+    if ($("th-msg")) $("th-msg").textContent = "Sem resposta do serviço ESP-NOW.";
+  }
+}
+
+function thermostatSend(o, now) {
+  clearTimeout(thermostatTimer);
+  thermostatBusy = Date.now();
+  const go = async () => {
+    thermostatBusy = Date.now();
+    try {
+      const s = await api("/thermostat/set", { method: "POST", body: JSON.stringify(o) });
+      thermostatState = s;
+      thermostatFill(s);
+    } catch (e) {
+      if ($("th-msg")) $("th-msg").textContent = "Não foi possível atualizar a ligação ESP-NOW.";
+    } finally {
+      setTimeout(() => { thermostatBusy = 0; }, 400);
+    }
+  };
+  if (now) go(); else thermostatTimer = setTimeout(go, 120);
+}
+
+function thermostatOpenModal() {
+  if ($("th-modal")) return;
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.id = "th-modal";
+  bg.innerHTML =
+    '<div class="modal" role="dialog" aria-modal="true" aria-label="ESP-NOW Termostato">' +
+    '<div class="modal-head"><b>SHT4x ⇄ Aquecimento Central (ESP-NOW)</b>' +
+    '<button type="button" class="modal-x" data-th-close="1" aria-label="Fechar">×</button></div>' +
+    '<div class="row2" style="margin-bottom:10px">' +
+      '<div class="card" style="padding:12px"><div class="sub" style="margin:0 0 4px">TEMPERATURA SALA (SHT4x)</div><b style="font-size:22px" id="th-temp">—</b></div>' +
+      '<div class="card" style="padding:12px"><div class="sub" style="margin:0 0 4px">HUMIDADE RELATIVA</div><b style="font-size:22px" id="th-hum">—</b></div>' +
+    '</div>' +
+    '<div class="card" style="padding:10px 12px;margin-bottom:10px">' +
+      '<div class="sub" style="margin:0 0 2px">MAC DESTE ESP32 & CANAL WI-FI</div>' +
+      '<div style="font:600 12px/1.4 ui-monospace,monospace" id="th-mac">—</div>' +
+      '<div class="sub" style="margin:8px 0 2px">ESTADO DA LIGAÇÃO COM A CALDEIRA</div>' +
+      '<div class="note" id="th-link" style="margin:0">—</div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' +
+        '<button type="button" class="btn p" data-th-sendnow="1">Enviar Temperatura Agora</button>' +
+        '<button type="button" class="btn hide" id="th-lockmac" data-th-lockmac="1">Fixar MAC da Caldeira (Unicast)</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="row2">' +
+      '<div class="field"><label>MAC DA CALDEIRA</label><input id="th-tmac" maxlength="17" value="FF:FF:FF:FF:FF:FF" placeholder="FF:FF:FF:FF:FF:FF"></div>' +
+      '<div class="field"><label>CANAL WI-FI ESP-NOW</label><select id="th-ch">' +
+        '<option value="0">Automático (canal Wi-Fi)</option>' +
+        [1,2,3,4,5,6,7,8,9,10,11,12,13].map((c) => '<option value="' + c + '">Canal ' + c + '</option>').join("") +
+      '</select></div>' +
+    '</div>' +
+    '<div class="row2">' +
+      '<div class="field"><label>INTERVALO DE ENVIO (s)</label><input type="number" id="th-iv" min="2" max="300" value="10"></div>' +
+      '<div class="field"><label>OFFSET CALIBRAÇÃO (°C)</label><input type="number" id="th-off" min="-5" max="5" step="0.1" value="0.0"></div>' +
+    '</div>' +
+    '<div class="field"><label>SETPOINT SALA <span id="th-spv">21.0 °C</span></label>' +
+    '<input type="range" id="th-sp" min="16" max="30" step="0.5" value="21.0"></div>' +
+    '<label class="f-check" style="margin-bottom:8px"><input type="checkbox" id="th-syncsp"> Enviar também este Setpoint Sala para a Caldeira via ESP-NOW</label>' +
+    '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px">' +
+      '<button type="button" class="btn p" data-th-save="1">Guardar Ligação ESP-NOW</button>' +
+    '</div>' +
+    '<div class="note err" id="th-msg"></div></div>';
+  document.body.appendChild(bg);
+  if (thermostatState) thermostatFill(thermostatState); else thermostatGet();
+}
+
+function thermostatCloseModal() {
+  const m = $("th-modal");
+  if (m) m.remove();
+}
+
+document.addEventListener("click", (ev) => {
+  if (ev.target.closest("[data-th-open]")) { thermostatOpenModal(); return; }
+  if (ev.target.closest("[data-th-close]") || ev.target.id === "th-modal") { thermostatCloseModal(); return; }
+  if (ev.target.closest("[data-th-sendnow]")) {
+    api("/thermostat/send", { method: "POST" })
+      .then((s) => { thermostatState = s; thermostatFill(s); toast("Temperatura enviada para a Caldeira via ESP-NOW", "ok"); })
+      .catch(() => toast("Não foi possível enviar via ESP-NOW", "err"));
+    return;
+  }
+  const lockBtn = ev.target.closest("[data-th-lockmac]");
+  if (lockBtn && lockBtn.dataset.mac) {
+    thermostatSend({ targetMac: lockBtn.dataset.mac }, true);
+    toast("MAC da Caldeira fixado (" + lockBtn.dataset.mac + ")", "ok");
+    return;
+  }
+  if (ev.target.closest("[data-th-save]")) {
+    thermostatSend({
+      targetMac: ($("th-tmac").value || "FF:FF:FF:FF:FF:FF").trim(),
+      channel: parseInt($("th-ch").value, 10) || 0,
+      sendIntervalSec: parseInt($("th-iv").value, 10) || 10,
+      tempOffset: parseFloat($("th-off").value) || 0,
+      syncSetpoint: $("th-syncsp").checked,
+      spRoom: parseFloat($("th-sp").value) || 21,
+    }, true);
+    toast("Ligação ESP-NOW guardada", "ok");
+  }
+});
+
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") thermostatCloseModal(); });
+
+document.addEventListener("input", (ev) => {
+  if (ev.target.id === "th-sp") {
+    if ($("th-spv")) $("th-spv").textContent = Number(ev.target.value).toFixed(1) + " °C";
+    thermostatSend({ spRoom: +ev.target.value });
+  }
+});
+
+document.addEventListener("change", (ev) => {
+  if (ev.target.id === "th-syncsp") { thermostatSend({ syncSetpoint: ev.target.checked }, true); }
+});
+
+setInterval(() => {
+  if (typeof config !== "undefined" && config && isThermostatMode() && !document.hidden &&
+      Date.now() - thermostatBusy > 1500) thermostatGet();
+}, 3000);
 const ENERGY_DRIVERS = ["HAN_MODBUS", "HAN_MODBUS_8N2", "PZEM_004T_V03", "PZEM_004T_V01"];
 const isEnergy = (f) => ENERGY_DRIVERS.indexOf(f.driver) >= 0;
 
@@ -1329,7 +2414,8 @@ function sensorText(state, driver) {
   if (o.humidity != null) bits.push(Math.round(o.humidity) + "%");
   if (o.power != null) bits.push(Math.round(o.power) + "W");
   if (o.distance != null) bits.push(Math.round(o.distance) + " cm");
-  if (o.illuminance != null) bits.push(Math.round(o.illuminance) + " lx");
+  const luxVal = o.illuminance != null ? o.illuminance : o.lux;
+  if (luxVal != null && isFinite(Number(luxVal))) bits.push((Math.round(Number(luxVal) * 100) / 100) + " lx");
   if (o.liters != null) {
     // Cubic metres are how a water bill and the meter's own dial read; litres are
     // what the last three digits say. Show both rather than making anyone divide.
@@ -1436,7 +2522,8 @@ function climateCard(f, shouldRecord) {
     '<div class="climate-values" id="sv-' + esc(f.id) + '">' + (temperature || humidity || "—") + '</div>' +
     collecting + temperatureGraph + humidityGraph +
     '<div class="climate-caption">' + scope + (samples.length ? " · " + samples.length +
-      (samples.length === 1 ? " leitura" : " leituras") : "") + "</div></div>";
+      (samples.length === 1 ? " leitura" : " leituras") : "") + "</div>" +
+    (f.driver === "SHT4X" && typeof thBadgeHtml === "function" ? thBadgeHtml(thermostatState) : "") + "</div>";
 }
 
 function renderPinout() {
@@ -1446,6 +2533,17 @@ function renderPinout() {
   for (const f of config.features || []) {
     for (const o of f.outputs || []) used[o] = { n: f.name, k: "out" };
     for (const i of f.inputs || []) used[i] = { n: f.name, k: "in" };
+  }
+  if (config.ledStrip && config.ledStrip.pin != null) used[config.ledStrip.pin] = { n: config.ledStrip.name, k: "out" };
+  if (config.boiler) {
+    const b = config.boiler, bn = b.name || "Caldeira";
+    if (b.pump >= 0) used[b.pump] = { n: bn + " (Bomba)", k: "out" };
+    if (b.heater >= 0) used[b.heater] = { n: bn + " (Resistência)", k: "out" };
+    if (b.dallas >= 0) used[b.dallas] = { n: bn + " (DS18B20)", k: "in" };
+    if (b.btnMenu >= 0) used[b.btnMenu] = { n: bn + " (Menu)", k: "in" };
+    if (b.btnPlus >= 0) used[b.btnPlus] = { n: bn + " (+)", k: "in" };
+    if (b.btnMinus >= 0) used[b.btnMinus] = { n: bn + " (-)", k: "in" };
+    if (b.btnPower >= 0) used[b.btnPower] = { n: bn + " (ON/OFF)", k: "in" };
   }
   const all = usable.concat(inputOnly).sort((a, b) => a - b);
   const half = Math.ceil(all.length / 2);
@@ -1463,26 +2561,41 @@ function renderPinout() {
   $("pin-right").innerHTML = draw(all.slice(half), true);
   $("pin-board").textContent = config.backupVariant || config.mcu || "—";
   $("pin-mcu").textContent = (usable.length + inputOnly.length) + " pinos";
-  $("tpl-btns").innerHTML = TEMPLATES.map((t) =>
+  $("tpl-btns").innerHTML = TEMPLATES.filter((t) => (typeof config !== "undefined" && config && config.boilerSupport === true) || (t.v !== 9 && t.v !== 10)).map((t) =>
     '<button class="btn" data-tpl="' + t.v + '">' + esc(t.n) + "</button>").join("");
 }
 
 /* Which feature drives a given pin, ignoring the one being edited. Every pin
    stays on the menu — an occupied one is named, not hidden, so it is obvious
    what has to be freed first. */
-function pinOwners(selfId) {
+const I2C_SHARED_DRIVERS = ["SHT4X", "LTR303", "TMF882X", "LDC1612"];
+const isI2cShared = (f) => !!(f && I2C_SHARED_DRIVERS.indexOf(String(f.driver || "")) >= 0);
+function pinOwners(selfId, selfIsI2c) {
   const owner = {};
   for (const o of config.features || []) {
     if (o.id === selfId) continue;
+    if (selfIsI2c && isI2cShared(o)) continue;
     for (const p of o.outputs || []) owner[p] = o.name;
     for (const p of o.inputs || []) owner[p] = o.name;
   }
   if (config.ledStrip && config.ledStrip.pin != null) owner[config.ledStrip.pin] = config.ledStrip.name;
+  if (config.boiler && selfId !== "__boiler__") {
+    const b = config.boiler, bn = b.name || "Caldeira";
+    [b.dallas, b.pump, b.heater, b.btnMenu, b.btnPlus, b.btnMinus, b.btnPower].forEach((p) => { if (p >= 0 && p !== 255) owner[p] = bn; });
+    if (b.sda >= 0 && b.sda !== 32) owner[b.sda] = bn;
+    if (b.scl >= 0 && b.scl !== 33) owner[b.scl] = bn;
+  }
   return owner;
 }
 
 function pinSelect(f, fi, kind, slot, current, owner) {
-  const opts = (config.usablePins || []).map((p) =>
+  const pins = (config.usablePins || []).slice();
+  if (current != null && current >= 0 && pins.indexOf(current) < 0) pins.push(current);
+  if (isI2cShared(f)) {
+    (f.inputs || []).forEach((p) => { if (p != null && p >= 0 && pins.indexOf(p) < 0) pins.push(p); });
+  }
+  pins.sort((a, b) => a - b);
+  const opts = pins.map((p) =>
     '<option value="' + p + '"' + (p === current ? " selected" : "") + ">GPIO" + p +
     (owner[p] ? " · ocupado (" + esc(owner[p]) + ")" : "") + "</option>").join("");
   return '<select data-pin="' + kind + '" data-i="' + fi + '" data-k="' + slot + '">' + opts + "</select>";
@@ -1494,7 +2607,7 @@ function pinEditor(f, i) {
   const outs = f.outputs || [];
   const ins = f.inputs || [];
   if (!outs.length && !ins.length) return "";
-  const owner = pinOwners(f.id);
+  const owner = pinOwners(f.id, isI2cShared(f));
   const block = (label, kind, pins) => !pins.length ? "" :
     '<div class="field"><label>' + label + "</label>" +
     '<div class="row2" style="grid-template-columns:repeat(' + Math.min(pins.length, 3) + ',1fr)">' +
@@ -1545,7 +2658,9 @@ function featureKind(f) {
 function renderFeatures() {
   const feats = config.features || [];
   const led = config.ledStrip || null;
-  const total = feats.length + (led ? 1 : 0);
+  const hasBoiler = !!config.boiler;
+  const total = feats.length + (led ? 1 : 0) + (hasBoiler ? 1 : 0);
+  const bCard = (hasBoiler && typeof boilerCard === "function") ? boilerCard(total - (led ? 1 : 0)) : "";
   $("feat-count").textContent = total + (total === 1 ? " função" : " funções");
   const ledCard = !led ? "" :
     '<div class="card feature-card">' +
@@ -1562,7 +2677,7 @@ function renderFeatures() {
     '<p class="note" style="margin:0 2px 10px">Liga e desliga-se no mosaico da Visão geral; a rodinha desse mosaico abre a cor, o brilho e os efeitos. ' +
     'Para mudar o pino, remove a função e cria-a de novo.</p>' +
     '<div class="feature-card-actions"><button class="btn d" data-led-del="1">Remover função</button></div></div>';
-  $("feat-list").innerHTML = (feats.length || led) ? feats.map((f, i) => {
+  $("feat-list").innerHTML = (feats.length || led || hasBoiler) ? feats.map((f, i) => {
     const cover = isCover(f);
     const kind = featureKind(f);
     const hasState = hasBinaryFunctionState(f);
@@ -1611,7 +2726,7 @@ function renderFeatures() {
         '<input type="number" min="0" max="255" data-f="member" data-i="' + i + '" value="' + (f.member || 0) + '">' +
         "</div></div>" : "") +
       '<div class="feature-card-actions"><button class="btn d" data-del="' + esc(f.id) + '">Remover função</button></div></div>';
-  }).join("") + ledCard : '<div class="note">Ainda não há funções configuradas.</div>';
+  }).join("") + bCard + ledCard : '<div class="note">Ainda não há funções configuradas.</div>';
 }
 
 function renderDiag() {
@@ -1724,7 +2839,7 @@ function openFirmwareSettings() {
 function fillNewFeatureForm() {
   const sel = $("nf-driver");
   // The strip is offered only by firmwares that carry it; the ESP8266 has no memory for it.
-  const drivers = DRIVERS.filter((g) => config.ledSupport === true || !g.items.some((d) => d.v === 200));
+  const drivers = DRIVERS.filter((g) => (config.ledSupport === true || !g.items.some((d) => d.v === 200)) && (config.boilerSupport === true || !g.items.some((d) => d.v === 201)));
   sel.innerHTML = drivers.map((g) => '<optgroup label="' + esc(g.g) + '">' +
     g.items.map((d) => '<option value="' + d.v + '">' + esc(d.n) + "</option>").join("") + "</optgroup>").join("");
   // Every usable pin is listed; an occupied one names its owner instead of
@@ -1806,6 +2921,7 @@ async function addFeature() {
   msg.className = "note"; msg.textContent = "A criar…";
   const body = { name: name, driver: driver, input1: p1 };
   if (p2 !== undefined) body.input2 = p2;
+  if (driver === 201) { body.dallas = p1; body.pump = p2; }
   if (driver === 200) {
     const n = parseInt($("nf-leds").value, 10);
     if (!(n >= 1 && n <= 600)) { msg.className = "note err"; msg.textContent = "O número de LEDs tem de ser entre 1 e 600."; return; }

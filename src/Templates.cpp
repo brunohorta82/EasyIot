@@ -4,6 +4,9 @@
 #include "Sensors.h"
 #include "ConfigOnofre.h"
 #include "Irrigation.h"
+#ifdef ESP32
+#include "Boiler.h"
+#endif
 #include <algorithm>
 extern ConfigOnofre config;
 
@@ -41,6 +44,10 @@ bool setActuatorName(Actuator &actuator, const String &name)
 
 void clearLiveFeatureGraphSafely()
 {
+#ifdef ESP32
+    if (boilerIsCreated())
+        boilerRemove();
+#endif
     // init() selects its first template with an empty graph. Do not touch GPIOs
     // in that path; teardown is only for replacing already-live features.
     if (config.actuatores.empty() && config.sensors.empty())
@@ -68,6 +75,9 @@ void clearLiveFeatureGraphSafely()
     }
     for (auto &sensor : config.sensors)
         sensor.deactivateForConfigUpdate();
+#ifdef ESP32
+    boilerRemove();
+#endif
 }
 } // namespace
 
@@ -453,8 +463,13 @@ bool templateSelect(enum Template _template)
 {
     if (config.templateId != Template::NO_TEMPLATE)
         return false;
+#ifdef ESP32
+    if (_template < Template::NO_TEMPLATE || _template > Template::THERMOSTAT)
+        return false;
+#else
     if (_template < Template::NO_TEMPLATE || _template > Template::TOF_DISTANCE)
         return false;
+#endif
 #ifdef DEBUG_ONOFRE
     Log.info("%s Template selected: %d" CR, tags::webserver, _template);
 #endif
@@ -520,6 +535,14 @@ bool templateSelect(enum Template _template)
 #endif
 #endif
         break;
+#ifdef ESP32
+    case Template::BOILER:
+        boilerCreateDefault();
+        break;
+    case Template::THERMOSTAT:
+        prepareSHT4X(Discovery::I2C_SHT4X_ADDRESS);
+        break;
+#endif
     default:
         return false;
     }

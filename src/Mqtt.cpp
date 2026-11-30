@@ -10,6 +10,9 @@
 #include "HomeAssistantMqttDiscovery.h"
 #include "WebServer.h"
 #include "LedStrip.h"
+#ifdef ESP32
+#include "Boiler.h"
+#endif
 extern ConfigOnofre config;
 static WiFiClient espClient;
 static PubSubClient mqttClient(espClient);
@@ -53,6 +56,12 @@ void callbackMqtt(char *topic, byte *payload, unsigned int length)
     {
         // consumed by the LED strip
     }
+#ifdef ESP32
+    else if (boilerHandleMqtt(topic, payload_as_string))
+    {
+        // consumed by the boiler controller
+    }
+#endif
     else
     {
         const ConfigUpdateResult result =
@@ -96,6 +105,9 @@ boolean reconnect()
         // Where the Home Assistant buttons and the zone-count number send to.
         subscribeOnMqtt(config.irrigationWriteTopic);
         ledStripSubscribe();
+#ifdef ESP32
+        boilerSubscribe();
+#endif
         initHomeAssistantDiscovery();
     }
 

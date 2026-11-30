@@ -7,6 +7,10 @@
 #include "Mqtt.h"
 #include "Persistence.h"
 #include "LedStrip.h"
+#ifdef ESP32
+#include "Boiler.h"
+#include "RoomThermostat.h"
+#endif
 #include <esp-knx-ip.h>
 #include "LittleFS.h"
 #ifdef ESP32
@@ -346,6 +350,10 @@ void setup()
   setupMQTT(false);
   ledStripSetup();
 #ifdef ESP32
+  boilerSetup();
+  thermostatSetup();
+#endif
+#ifdef ESP32
 // Priority 100 is above configMAX_PRIORITIES, so FreeRTOS clamped it to the top of
 // the range — putting sensor polling above the WiFi and TCP/IP tasks, which then
 // only ran when this one happened to yield. Sensor reads are background work; keep
@@ -375,6 +383,10 @@ void loop()
     loopMqtt();
     config.loopActuators();
     ledStripLoop();
+#ifdef ESP32
+    boilerLoop();
+    thermostatLoop();
+#endif
 #ifdef ESP8266
     config.loopSensors();
     config.serviceDeferredI2cDiscovery();

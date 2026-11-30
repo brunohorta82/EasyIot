@@ -3,6 +3,9 @@
 #include "ConfigOnofre.h"
 #include "Irrigation.h"
 #include "LedStrip.h"
+#ifdef ESP32
+#include "Boiler.h"
+#endif
 extern ConfigOnofre config;
 
 bool homeAssistantOnline(String topic, String payload)
@@ -678,6 +681,9 @@ void initHomeAssistantDiscovery()
   createHaIrrigation();
   publishIrrigationHomeAssistantState();
   ledStripDiscovery();
+#ifdef ESP32
+  boilerDiscovery();
+#endif
 }
 
 namespace
