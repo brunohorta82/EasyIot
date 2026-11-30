@@ -912,11 +912,7 @@ function renderOverview() {
 }
 
 
-/* ---------------- LED strip ----------------
-   The strip is not one of the firmware's actuators: it keeps its own state at /ledstate (GET)
-   and takes commands at /led/set (POST). It shows up as a tile under Accessories that switches
-   like the lights; the cog opens a panel with colour, brightness, effect, speed, intensity and
-   the LED count. */
+/* ---------------- LED strip (WLED Full Edition: Palettes, 3-Colors, Geometry, Presets, Nightlight, Peek) ---------------- */
 const LED_EFFECTS = [
   ["Static", "Fixo"], ["Blink", "Piscar"], ["Breathe", "Respirar"], ["Rainbow", "Arco-íris"],
   ["Color Wipe", "Varrimento"], ["Chase", "Perseguição"], ["Scan", "Scanner"],
@@ -925,26 +921,277 @@ const LED_EFFECTS = [
   ["Running Lights", "Luzes em movimento"], ["Sparkle", "Faíscas"], ["Plasma", "Plasma"],
   ["Confetti", "Confetti"], ["Lightning", "Relâmpago"], ["Candle", "Vela"], ["Police", "Polícia"],
   ["Heartbeat", "Batimento"], ["Juggle", "Malabarismo"], ["Gradient", "Gradiente"], ["Noise", "Nuvens"],
-]; // the names (first value) must match led::kEffectNames in include/LedEffects.h
+  ["Sinelon", "Sinelon"], ["Bouncing Balls", "Bolas Saltitantes"], ["Fireworks", "Fogo de Artifício"],
+  ["Pacifica", "Pacifica"], ["Colorwaves", "Ondas de Cor"], ["TwinkleFox", "TwinkleFox"], ["TwinkleCat", "TwinkleCat"],
+];
+const LED_PALETTES = ["Default (Cor Única)","Rainbow","Party","Ocean","Forest","Lava","Cloud","Heat","Sunset","Aurora","Cyberpunk","Pastel","Sakura","Fire & Ice","Breeze","Ice","Autumn","Sherbet","Riviera","Beach","Splash","Analogous","Red & Blue","Yelblu","Orangery","C9","Candy","Tiamat","April","Jul","Grintage","Rewhi","Tertiary","Matrix","Synthwave","Gold","Magenta","Emerald","Volcano","Deep Space","Halloween","Christmas","Custom 1","Custom 2","Custom 3","Custom 4","Duo (Cor 1+2)","Tri (Cor 1+2+3)","Gradiente Cor 1"];
+const LED_PALETTE_GRADIENTS = ["#ffa03c 0%, #ffa03c 100%","#ff0000 0%, #ffff00 16%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 84%, #ff0000 100%","#5500ab 0%, #b5006e 20%, #ff5500 40%, #ffd000 60%, #ff006a 80%, #5500ab 100%","#001233 0%, #0353a4 29%, #00b4d8 61%, #90e0ef 84%, #caf0f8 100%","#081c15 0%, #1b4332 29%, #2d6a4f 61%, #52b788 84%, #b7e4c7 100%","#000000 0%, #7f0000 25%, #e62400 55%, #ff7700 82%, #ffff88 100%","#4a90e2 0%, #a3cef1 33%, #ffffff 67%, #70a9e6 100%","#000000 0%, #b30000 33%, #ff8800 69%, #ffff40 92%, #ffffff 100%","#2b0b3f 0%, #901f5b 27%, #e85d04 57%, #faa307 84%, #ffdf7a 100%","#041f2b 0%, #00875a 25%, #38ef7d 55%, #00d2ff 80%, #7b2cbf 100%","#00f5d4 0%, #00bbf9 33%, #9b5de5 67%, #f15bb5 100%","#ffadad 0%, #ffd6a5 25%, #caffbf 50%, #9bf6ff 75%, #bdb2ff 100%","#590d22 0%, #c9184a 31%, #ff758f 67%, #fff0f3 100%","#ff3800 0%, #ffaa00 33%, #ffffff 50%, #00d4ff 69%, #0033cc 100%","#064e3b 0%, #10b981 37%, #97d700 73%, #ecfccb 100%","#0f172a 0%, #1d4ed8 33%, #38bdf8 69%, #f0f9ff 100%","#451a03 0%, #b45309 33%, #ea580c 67%, #facc15 100%","#ff595e 0%, #ffca3a 33%, #8ac926 67%, #1982c4 100%","#003865 0%, #0081a7 25%, #00afb9 55%, #fdfcdc 80%, #fed9b7 100%","#fff8dc 0%, #fde68a 25%, #38bdf8 53%, #0284c7 78%, #1d4ed8 100%","#075985 0%, #0ea5e9 27%, #38bdf8 57%, #bae6fd 82%, #ffffff 100%","#1d4ed8 0%, #7c3aed 25%, #db2777 50%, #e11d48 75%, #1d4ed8 100%","#ff0000 0%, #7f007f 25%, #0000ff 50%, #7f007f 75%, #ff0000 100%","#ffff00 0%, #88cc44 25%, #0088cc 50%, #001f7f 75%, #ffff00 100%","#7c2d12 0%, #ea580c 27%, #f97316 55%, #fbbf24 80%, #fef08a 100%","#ef4444 0%, #22c55e 25%, #3b82f6 50%, #f59e0b 75%, #ef4444 100%","#ff4d6d 0%, #ff8fa3 25%, #fff0f3 50%, #a5f3fc 75%, #38bdf8 100%","#220044 0%, #0066cc 25%, #00e5ff 50%, #ff66aa 75%, #ffd54f 100%","#0a0e27 0%, #1e3a8a 25%, #4f46e5 50%, #a855f7 75%, #38bdf8 100%","#7f1d1d 0%, #dc2626 25%, #15803d 50%, #16a34a 75%, #facc15 100%","#264653 0%, #2a9d8f 25%, #e9c46a 50%, #f4a261 75%, #e76f51 100%","#dc2626 0%, #ffffff 25%, #dc2626 50%, #ffffff 75%, #dc2626 100%","#ff0000 0%, #00ff00 33%, #0000ff 67%, #ff0000 100%","#001a00 0%, #006600 29%, #00cc33 59%, #66ff66 84%, #ccffcc 100%","#10002b 0%, #7b2cbf 25%, #ff007f 50%, #ff9e00 75%, #00f5d4 100%","#422006 0%, #a16207 27%, #eab308 57%, #fde047 82%, #fef9c3 100%","#2e0249 0%, #7b1fa2 27%, #d500f9 55%, #ff4081 80%, #ffc1e3 100%","#022c22 0%, #065f46 27%, #10b981 57%, #6ee7b7 82%, #d1fae5 100%","#111827 0%, #7f1d1d 25%, #ef4444 55%, #f97316 80%, #fde047 100%","#030712 0%, #1e1b4b 25%, #4338ca 53%, #7e22ce 78%, #ec4899 100%","#1f092d 0%, #6b21a8 27%, #ea580c 57%, #f97316 82%, #84cc16 100%","#991b1b 0%, #ef4444 25%, #ffffff 50%, #22c55e 75%, #166534 100%","#97d700 0%, #00d2ff 50%, #1e293b 100%","#ff6b35 0%, #f7c59f 50%, #2ec4b6 100%","#ec4899 0%, #8b5cf6 50%, #06b6d4 100%","#f59e0b 0%, #ef4444 50%, #450a0a 100%","#ffa03c 0%, #1e3a8a 50%, #ffa03c 100%","#ffa03c 0%, #1e3a8a 50%, #ffffff 100%","#ffa03c 0%, #33200c 50%, #ffa03c 100%"];
+const LED_CUSTOM_START = 42;
+const LED_CUSTOM_COUNT = 4;
+const LED_DYN_START = 46;
 const LED_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">' +
   '<rect x="2" y="8.5" width="20" height="7" rx="3.5"/><circle cx="7" cy="12" r=".9" fill="currentColor"/>' +
   '<circle cx="12" cy="12" r=".9" fill="currentColor"/><circle cx="17" cy="12" r=".9" fill="currentColor"/></svg>';
-let ledState = null, ledBusy = 0, ledTimer = null, ledOn = false, ledSeg = -1, ledSig = "";
+let ledState = null, ledBusy = 0, ledTimer = null, ledSyncTimer = null, ledOn = false, ledSeg = -1, ledSig = "", ledPeekRaf = 0;
+const LED_NON_COLOR_FX = ["Rainbow", "Fire", "Color Cycle", "Theater Rainbow", "Plasma", "Confetti", "Police", "Juggle", "Bouncing Balls", "Fireworks", "Pacifica", "Colorwaves"];
 const ledHex = (c) => "#" + [c.r, c.g, c.b].map((x) => (x | 0).toString(16).padStart(2, "0")).join("");
 const ledRgb = (h) => ({ r: parseInt(h.substr(1, 2), 16), g: parseInt(h.substr(3, 2), 16), b: parseInt(h.substr(5, 2), 16) });
-
-// -1 = every segment; otherwise the index of the one picked in the panel.
 function ledTarget() {
   return ledState && ledState.segs && ledSeg >= 0 && ledSeg < ledState.segs.length ? ledSeg : -1;
 }
-
-// Values the controls show: the chosen segment's, or the first one's under "All".
 function ledView() {
   const t = ledTarget(), s = ledState, g = s.segs[t >= 0 ? t : 0];
-  return { color: g.color, brightness: t >= 0 ? g.brightness : s.brightness, effect: g.effect,
-           speed: g.speed, intensity: g.intensity, on: t >= 0 ? g.on : s.on };
+  return {
+    color: g.color, color2: g.color2 || { r: 0, g: 0, b: 0 }, color3: g.color3 || { r: 255, g: 255, b: 255 },
+    brightness: t >= 0 ? g.brightness : s.brightness, effect: g.effect,
+    palette: g.paletteId || 0, reverse: !!g.reverse, mirror: !!g.mirror,
+    grouping: g.grouping || 1, spacing: g.spacing || 0, offset: g.offset || 0,
+    speed: g.speed, intensity: g.intensity, on: t >= 0 ? g.on : s.on
+  };
 }
-
+function ledUpdatePalettePreview(palIdx, col, col2, col3) {
+  const bar = $("led-pal-preview");
+  if (!bar) return;
+  const idx = +palIdx;
+  if (idx === 0) {
+    bar.style.background = col ? ledHex(col) : "#ffa03c";
+  } else if (idx >= LED_DYN_START) {
+    const h1 = col ? ledHex(col) : "#ffa03c", h2 = col2 ? ledHex(col2) : "#000000", h3 = col3 ? ledHex(col3) : "#ffffff";
+    const di = idx - LED_DYN_START;
+    if (di === 0) bar.style.background = "linear-gradient(90deg," + h1 + " 0%," + h2 + " 50%," + h1 + " 100%)";
+    else if (di === 1) bar.style.background = "linear-gradient(90deg," + h1 + " 0%," + h2 + " 33%," + h3 + " 66%," + h1 + " 100%)";
+    else bar.style.background = "linear-gradient(90deg," + h1 + " 0%,#22160a 50%," + h1 + " 100%)";
+  } else {
+    const grad = LED_PALETTE_GRADIENTS[idx];
+    bar.style.background = grad ? "linear-gradient(90deg, " + grad + ")" : "#ffa03c";
+  }
+}
+const LED_PAL_CACHE = {};
+function ledParseStops(idx) {
+  if (LED_PAL_CACHE[idx]) return LED_PAL_CACHE[idx];
+  const raw = LED_PALETTE_GRADIENTS[idx] || "";
+  const out = [];
+  raw.split(",").forEach((part) => {
+    const m = part.trim().match(/#([0-9a-f]{6})s+(d+)%/i);
+    if (m) {
+      const n = parseInt(m[1], 16);
+      out.push({ t: parseInt(m[2], 10) / 100, r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 });
+    }
+  });
+  out.sort((a, b) => a.t - b.t);
+  LED_PAL_CACHE[idx] = out;
+  return out;
+}
+function ledBlend(a, b, t) {
+  const k = t < 0 ? 0 : t > 1 ? 1 : t;
+  return { r: a.r + (b.r - a.r) * k, g: a.g + (b.g - a.g) * k, b: a.b + (b.b - a.b) * k };
+}
+function ledScale(c, f) {
+  const k = f < 0 ? 0 : f > 1 ? 1 : f;
+  return { r: c.r * k, g: c.g * k, b: c.b * k };
+}
+function ledAddSat(a, b) {
+  return { r: Math.min(255, a.r + b.r), g: Math.min(255, a.g + b.g), b: Math.min(255, a.b + b.b) };
+}
+function ledHsv(h, s, v) {
+  const hh = h - Math.floor(h), i = Math.floor(hh * 6), f = hh * 6 - i;
+  const p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+  let r = 0, g = 0, b = 0;
+  switch (i % 6) {
+    case 0: r = v; g = t; b = p; break; case 1: r = q; g = v; b = p; break;
+    case 2: r = p; g = v; b = t; break; case 3: r = p; g = q; b = v; break;
+    case 4: r = t; g = p; b = v; break; default: r = v; g = p; b = q; break;
+  }
+  return { r: r * 255, g: g * 255, b: b * 255 };
+}
+function ledHash(n) {
+  let x = ((n << 13) ^ n) | 0;
+  x = (Math.imul(x, Math.imul(x, 15731) + 789221) + 1376312589) | 0;
+  return (x & 0x7fffffff) / 2147483648;
+}
+function ledPalSample(palIdx, t, c1, c2, c3) {
+  if (!palIdx || palIdx <= 0) return c1;
+  let w = t - Math.floor(t);
+  if (w < 0) w += 1;
+  if (palIdx >= LED_DYN_START) {
+    const di = palIdx - LED_DYN_START;
+    if (di === 0) return w < 0.5 ? ledBlend(c1, c2, w * 2) : ledBlend(c2, c1, (w - 0.5) * 2);
+    if (di === 1) {
+      if (w < 0.3333) return ledBlend(c1, c2, w * 3);
+      if (w < 0.6666) return ledBlend(c2, c3, (w - 0.3333) * 3);
+      return ledBlend(c3, c1, (w - 0.6666) * 3);
+    }
+    const dim = ledScale(c1, 0.18);
+    return w < 0.5 ? ledBlend(c1, dim, w * 2) : ledBlend(dim, c1, (w - 0.5) * 2);
+  }
+  const st = ledParseStops(palIdx);
+  if (!st.length) return c1;
+  if (w <= st[0].t || st.length === 1) return st[0];
+  if (w >= st[st.length - 1].t) return st[st.length - 1];
+  for (let i = 0; i < st.length - 1; i++) {
+    if (w >= st[i].t && w <= st[i + 1].t) {
+      return ledBlend(st[i], st[i + 1], (w - st[i].t) / Math.max(0.001, st[i + 1].t - st[i].t));
+    }
+  }
+  return st[st.length - 1];
+}
+function ledPeekTick(now) {
+  const cv = $("led-peek");
+  if (!cv) { ledPeekRaf = 0; return; }
+  const ctx = cv.getContext("2d");
+  const w = cv.width, h = cv.height;
+  ctx.fillStyle = "#0b0e14";
+  ctx.fillRect(0, 0, w, h);
+  if (ledState && ledState.on) {
+    const v = ledView();
+    if (v.on) {
+      const physN = Math.min(60, Math.max(12, ledState.leds || 30));
+      const cell = w / physN;
+      const rate = 0.1 + ((v.speed || 0) / 255) * 3.9;
+      const ph = (now / 1000) * rate;
+      const fr = ph - Math.floor(ph);
+      const bri = Math.max(0.15, (v.brightness || 255) / 255);
+      const grp = Math.max(1, v.grouping || 1), spc = Math.max(0, v.spacing || 0), str = grp + spc;
+      const vn = Math.max(1, Math.ceil(physN / str));
+      const c1 = v.color || { r: 255, g: 160, b: 60 }, c2 = v.color2 || { r: 0, g: 0, b: 0 }, c3 = v.color3 || { r: 255, g: 255, b: 255 };
+      const pal = v.palette || 0, fx = v.effect || "Static", inten = v.intensity ?? 128;
+      const pc = (t) => ledPalSample(pal, t, c1, c2, c3);
+      const vpx = new Array(vn);
+      for (let i = 0; i < vn; i++) {
+        const u = vn > 1 ? i / (vn - 1) : 0;
+        let col = c1;
+        if (fx === "Static") {
+          col = pal === 0 ? c1 : pc(u);
+        } else if (fx === "Blink") {
+          col = fr < 0.5 ? pc(u) : c2;
+        } else if (fx === "Breathe") {
+          col = ledBlend(c2, pc(ph * 0.15 + i / (vn * 2)), (Math.sin(ph * 6.283) + 1) * 0.5);
+        } else if (fx === "Rainbow") {
+          const t = (i / vn) * (1 + Math.floor(inten / 64)) + fr;
+          col = pal === 0 ? ledHsv(t, 1, 1) : pc(t);
+        } else if (fx === "Color Wipe") {
+          const p = fr * 2, lit = Math.round((p < 1 ? p : 2 - p) * vn);
+          col = i < lit ? pc(i / vn) : c2;
+        } else if (fx === "Chase") {
+          const gap = Math.max(2, 6 - Math.floor(inten / 52)), off = Math.floor(ph * 8);
+          col = (i + off) % gap === 0 ? pc(i / vn + fr * 0.5) : c2;
+        } else if (fx === "Scan") {
+          const t = ((ph * 0.5) % 1) * 2, p = t < 1 ? t : 2 - t, sz = 1 + (inten / 255) * (vn / 6 + 2);
+          col = ledBlend(c2, pc(p), 1 - Math.abs(i - p * (vn - 1)) / sz);
+        } else if (fx === "Twinkle" || fx === "TwinkleFox" || fx === "TwinkleCat") {
+          const dens = fx === "Twinkle" ? (0.2 + 0.6 * (inten / 255)) : (0.22 + 0.72 * (inten / 255));
+          const hk = ledHash(i * 131 + 29);
+          if (hk > dens) col = c2;
+          else {
+            const fq = 0.55 + ledHash(i * 47 + 11) * 1.1, po = ledHash(i * 71 + 23);
+            const tu = (ph * fq + po) % 1;
+            const amp = fx === "TwinkleCat"
+              ? (tu < 0.12 ? tu / 0.12 : Math.pow(1 - (tu - 0.12) / 0.88, 2.4))
+              : Math.max(0, Math.pow(Math.sin(6.283 * tu), 3));
+            const base = pal === 0 ? c1 : pc((fx === "TwinkleCat" ? fr * 0.35 : 0) + ledHash(i * 19 + 5));
+            col = ledBlend(c2, base, amp);
+          }
+        } else if (fx === "Fire") {
+          const fl = 0.4 + 0.6 * Math.abs(Math.sin(ph * 5.3 + i * 0.7)) * Math.max(0.15, 1 - u * 0.85);
+          const hn = Math.min(1, fl * (0.6 + 0.4 * (inten / 255)));
+          col = pal === 0 ? { r: Math.min(255, hn * 380), g: Math.max(0, (hn - 0.35) * 320), b: Math.max(0, (hn - 0.75) * 400) } : ledScale(pc(hn), hn * 1.35);
+        } else if (fx === "Meteor") {
+          const head = (ph * 4) % (vn + 6), dist = head - i;
+          const tail = dist >= 0 && dist < 8 ? Math.pow(1 - dist / 8, 1.8) : 0;
+          col = ledScale(pc(i / vn), tail);
+        } else if (fx === "Strobe") {
+          col = (ph * 4) % 1 < (0.05 + 0.3 * (inten / 255)) ? pc(ph * 0.5) : c2;
+        } else if (fx === "Color Cycle") {
+          col = pal === 0 ? ledHsv(fr, 1, 1) : pc(fr);
+        } else if (fx === "Theater Rainbow") {
+          const off = Math.floor(ph * 6), t = fr + i / vn;
+          col = (i + off) % 3 === 0 ? (pal === 0 ? ledHsv(t, 1, 1) : pc(t)) : c2;
+        } else if (fx === "Running Lights") {
+          const wv = 1 + Math.floor(inten / 64);
+          col = ledBlend(c2, pc(i / vn + fr * 0.3), (Math.sin(6.283 * ((wv * i) / vn - ph)) + 1) * 0.5);
+        } else if (fx === "Sparkle") {
+          const sp = ((Math.floor(ph * 18) * 37 + i * 17) % 19) === 0 ? 1 : 0;
+          col = ledBlend(ledScale(pc(i / vn), 0.22), c3, sp);
+        } else if (fx === "Plasma") {
+          const t = ph * 6.283, spr = 0.15 + 0.35 * (inten / 255);
+          const pv = (Math.sin(i * 0.15 + t) + Math.sin(i * 0.07 - t * 1.3) + Math.sin(i * 0.11 + t * 0.7)) / 3;
+          col = pal === 0 ? ledHsv(0.6 + pv * spr, 1, 1) : pc(0.5 + pv * spr * 1.6 + fr * 0.25);
+        } else if (fx === "Confetti" || fx === "Fireworks") {
+          const tick = Math.floor(ph * 8), h1 = ledHash(i * 31 + tick * 97);
+          const on = h1 > (0.78 - 0.3 * (inten / 255));
+          col = on ? (pal === 0 ? ledHsv(ledHash(i + tick * 13), 1, 1) : pc(ledHash(i + tick * 13))) : c2;
+        } else if (fx === "Lightning") {
+          const tick = Math.floor(ph * 10), trig = ledHash(tick * 13) > 0.86;
+          col = trig && i > vn * 0.2 && i < vn * 0.75 ? pc(0.85) : c2;
+        } else if (fx === "Candle") {
+          const fl = 0.65 + 0.35 * Math.sin(ph * 9 + i * 0.9) * Math.cos(ph * 4.3);
+          col = ledScale(pc(0.5 + (i / vn) * 0.3), fl);
+        } else if (fx === "Police") {
+          const f = (ph * 2) % 1, left = f < 0.5, on = ((f * 6) % 1) < 0.6, lh = i < vn / 2;
+          col = on && lh === left ? (left ? { r: 255, g: 0, b: 0 } : { r: 0, g: 0, b: 255 }) : { r: 0, g: 0, b: 0 };
+        } else if (fx === "Heartbeat") {
+          const f = (ph * 0.5) % 1, a = (f - 0.12) / 0.05, b = (f - 0.32) / 0.06;
+          col = ledBlend(c2, pc(i / vn), Math.min(1, Math.exp(-a * a) + 0.6 * Math.exp(-b * b)));
+        } else if (fx === "Juggle") {
+          col = { r: 0, g: 0, b: 0 };
+          const dots = 3 + Math.floor(inten / 64);
+          for (let k = 0; k < dots; k++) {
+            const pos = Math.round(((Math.sin(6.283 * ph * (0.35 + 0.21 * k) + k * 1.3) + 1) * 0.5) * (vn - 1));
+            if (pos === i) col = ledAddSat(col, pal === 0 ? ledHsv(k / dots, 1, 1) : pc(k / dots));
+          }
+        } else if (fx === "Gradient") {
+          const wv = 0.5 - 0.5 * Math.cos(6.283 * (i / vn + fr));
+          col = pal === 0 ? ledBlend(c1, ledScale(c1, 0.25), wv) : pc(wv);
+        } else if (fx === "Noise") {
+          const nv = 0.5 + 0.5 * Math.sin(i * (0.15 + 0.25 * (inten / 255)) + ph * 3) * Math.cos(i * 0.13 - ph * 1.7);
+          col = pal === 0 ? ledScale(c1, nv) : pc(nv);
+        } else if (fx === "Sinelon") {
+          const pos = ((Math.sin(ph * 3.1416) + 1) * 0.5) * (vn - 1);
+          const d = Math.abs(i - pos);
+          col = d < 3 ? ledScale(pc(fr), Math.max(0, 1 - d / 3)) : c2;
+        } else if (fx === "Bouncing Balls") {
+          col = c2;
+          const balls = 1 + Math.floor((inten / 255) * 4);
+          for (let b = 0; b < balls; b++) {
+            const bf = (ph * (0.65 + 0.14 * b) + b * 0.27) % 1, bu = 1 - Math.abs(2 * bf - 1);
+            const idx = Math.round((1 - (1 - bu) * (1 - bu)) * (vn - 1));
+            if (idx === i) col = ledAddSat(col, pal === 0 ? ledHsv(b / balls, 1, 1) : pc(balls > 1 ? b / (balls - 1) : 0));
+          }
+        } else if (fx === "Pacifica") {
+          const t = ph * 1.4, sf = 0.6 + (inten / 255) * 1.2;
+          const crest = Math.pow(((Math.sin(i * 0.18 + t * 1.1) + 1) * 0.225) + ((Math.sin(i * 0.29 - t * 0.85 * sf) + 1) * 0.175) + ((Math.sin(i * 0.43 + t * 1.7) + 1) * 0.1), 1.5);
+          col = pal === 0 ? ledBlend({ r: 2, g: 16, b: 48 }, { r: 165, g: 245, b: 255 }, crest) : pc(crest);
+        } else if (fx === "Colorwaves") {
+          const wv = 1.5 + (inten / 255) * 3.5;
+          const t = 0.5 + 0.32 * Math.sin(u * 6.283 * wv + ph * 2.2) + 0.18 * Math.sin(u * 6.283 * wv * 0.6 - ph * 1.3) + fr;
+          col = pal === 0 ? ledHsv(t, 0.9, 1) : pc(t);
+        } else {
+          col = pal === 0 ? c1 : pc(u);
+        }
+        vpx[i] = col;
+      }
+      if (v.mirror && vn > 1) {
+        const half = Math.floor((vn + 1) / 2);
+        for (let i = 0; i < half; i++) vpx[vn - 1 - i] = vpx[i];
+      }
+      if (v.reverse && vn > 1) vpx.reverse();
+      const ppx = new Array(physN);
+      for (let i = 0; i < physN; i++) {
+        const vi = Math.floor(i / str), pg = i % str;
+        ppx[i] = pg < grp && vi < vn ? vpx[vi] : c2;
+      }
+      let off = ((v.offset || 0) % physN + physN) % physN;
+      for (let i = 0; i < physN; i++) {
+        const src = ppx[(i - off + physN) % physN];
+        ctx.fillStyle = "rgb(" + Math.round(src.r * bri) + "," + Math.round(src.g * bri) + "," + Math.round(src.b * bri) + ")";
+        ctx.beginPath();
+        ctx.arc((i + 0.5) * cell, h / 2, Math.max(2, cell * 0.36), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  ledPeekRaf = requestAnimationFrame(ledPeekTick);
+}
 function ledTile() {
   const led = config.ledStrip;
   if (!led) return "";
@@ -959,13 +1206,10 @@ function ledTile() {
     '<button type="button" class="cog" data-led-cog="1" title="Configurar" aria-label="Configurar ' +
     esc(led.name) + '">' + COG + "</button></div>";
 }
-
-// Called from renderOverview: reads the state once, and closes the panel if the strip is gone.
 function ledSync() {
   if (!config.ledStrip) { ledCloseModal(); ledState = null; return; }
   if (!ledState) ledGet();
 }
-
 function ledTileUpdate() {
   const t = document.querySelector("[data-led-toggle]");
   if (!t) return;
@@ -975,17 +1219,14 @@ function ledTileUpdate() {
   const meta = t.querySelector(".tile-pins");
   if (meta && ledState) meta.textContent = "GPIO" + ledState.pin + " · " + ledState.leds + " LEDs";
 }
-
 function ledPower(on) {
   ledOn = on;
   if (ledState) ledState.on = on;
   ledTileUpdate();
 }
-
 function ledFill(s) {
   if (!$("led-modal") || !s.segs) return;
   if (ledSeg >= s.segs.length) ledSeg = -1;
-  // segment picker and editor: rebuilt only when the layout changes, so focus is not stolen
   const sig = s.segs.map((g) => g.start + "-" + g.stop).join(",") + "|" + s.leds + "|" + ledSeg;
   if (sig !== ledSig || !$("led-segs").children.length) {
     ledSig = sig;
@@ -1001,8 +1242,53 @@ function ledFill(s) {
   }
   const v = ledView();
   $("led-co").value = ledHex(v.color);
+  if ($("led-c2")) $("led-c2").value = ledHex(v.color2);
+  if ($("led-c3")) $("led-c3").value = ledHex(v.color3);
   $("led-br").value = v.brightness; $("led-bv").textContent = v.brightness;
   $("led-fx").value = v.effect;
+  if (s.customPalettes && Array.isArray(s.customPalettes)) {
+    s.customPalettes.forEach((stops, slot) => {
+      if (Array.isArray(stops) && stops.length >= 2) {
+        LED_PALETTE_GRADIENTS[LED_CUSTOM_START + slot] = stops
+          .map((st) => ledHex(st) + " " + Math.round(((st.pos || 0) / 255) * 100) + "%")
+          .join(", ");
+        delete LED_PAL_CACHE[LED_CUSTOM_START + slot];
+      }
+    });
+  }
+  if ($("led-pal")) {
+    $("led-pal").value = v.palette;
+    ledUpdatePalettePreview(v.palette, v.color, v.color2, v.color3);
+  }
+  if ($("led-pr") && s.presets) {
+    $("led-pr").innerHTML = '<option value="0">Nenhum</option>' +
+      s.presets.map((p) => '<option value="' + p.slot + '">' + p.slot + ": " + esc(p.name) + (p.occ ? "" : " (vazio)") + "</option>").join("");
+    $("led-pr").value = s.preset || 0;
+  }
+  if ($("led-bp") && s.presets) {
+    $("led-bp").innerHTML = '<option value="0">Último estado</option>' +
+      s.presets.map((p) => '<option value="' + p.slot + '">Preset ' + p.slot + ": " + esc(p.name) + "</option>").join("");
+    $("led-bp").value = s.bootPreset || 0;
+  }
+  if ($("led-pat") && s.patterns) {
+    const curOpts = $("led-pat").options.length;
+    if (curOpts !== s.patterns.length + 1) {
+      $("led-pat").innerHTML = '<option value="Nenhum">Nenhum (Manual)</option>' +
+        s.patterns.map((p) => '<option value="' + esc(p) + '">' + esc(p) + "</option>").join("");
+    }
+    $("led-pat").value = s.pattern || "Nenhum";
+  }
+  if ($("led-rev")) $("led-rev").checked = v.reverse;
+  if ($("led-mir")) $("led-mir").checked = v.mirror;
+  if ($("led-grp") && document.activeElement !== $("led-grp")) $("led-grp").value = v.grouping;
+  if ($("led-spc") && document.activeElement !== $("led-spc")) $("led-spc").value = v.spacing;
+  if ($("led-off") && document.activeElement !== $("led-off")) $("led-off").value = v.offset;
+  if ($("led-nlmin") && s.nightlight && document.activeElement !== $("led-nlmin")) $("led-nlmin").value = s.nightlight.min || 15;
+  if ($("led-nlbtn") && s.nightlight) {
+    $("led-nlbtn").textContent = s.nightlight.on
+      ? "Parar (" + Math.ceil((s.nightlight.remSec || 0) / 60) + "m)"
+      : "Ativar Temporizador";
+  }
   $("led-sp").value = v.speed; $("led-it").value = v.intensity;
   if (document.activeElement !== $("led-nl")) $("led-nl").value = s.leds;
   if (document.activeElement !== $("led-tr")) $("led-tr").value = s.transition;
@@ -1022,48 +1308,100 @@ function ledFill(s) {
   $("led-info").textContent = "GPIO" + s.pin + " · " + s.leds + " LEDs · " + s.segs.length + (s.segs.length === 1 ? " segmento" : " segmentos");
   $("led-msg").textContent = "";
 }
-
-function ledShow(s, all) {
-  // The POST answers with the state from before the command was applied, so for a moment
-  // afterwards what the user just asked for is what wins.
-  if (Date.now() - ledBusy > 1200) { ledState = s; ledOn = !!s.on; } else if (ledState) { ledState.pin = s.pin; ledState.leds = s.leds; }
+function ledApplyOptimistic(o) {
+  if (o.state !== undefined && o.seg === undefined) ledPower(o.state === "ON");
+  if (!ledState) return;
+  if (o.brightness !== undefined && o.seg === undefined) ledState.brightness = o.brightness;
+  if (o.leds !== undefined) ledState.leds = o.leds;
+  if (o.pattern !== undefined) ledState.pattern = o.pattern;
+  if (o.preset !== undefined) ledState.preset = o.preset;
+  if (o.bootPreset !== undefined) ledState.bootPreset = o.bootPreset;
+  if (o.transition !== undefined) ledState.transition = o.transition;
+  if (o.limit !== undefined) ledState.limit = o.limit;
+  if (o.maPerLed !== undefined) ledState.maPerLed = o.maPerLed;
+  if (o.colorOrder !== undefined) ledState.colorOrder = o.colorOrder;
+  if (o.gamma !== undefined) ledState.gamma = o.gamma;
+  if (o.cal !== undefined) ledState.cal = o.cal;
+  if (Array.isArray(ledState.segs)) {
+    const from = o.seg !== undefined ? o.seg : 0;
+    const to = o.seg !== undefined ? o.seg : ledState.segs.length - 1;
+    const bareColor = o.color !== undefined && o.palette === undefined && o.effect === undefined &&
+      o.color2 === undefined && o.color3 === undefined;
+    for (let i = from; i <= to; i++) {
+      const g = ledState.segs[i];
+      if (!g) continue;
+      if (o.seg !== undefined && o.state !== undefined) {
+        g.on = o.state === "ON";
+        if ($("led-segpw") && ledTarget() === i) {
+          $("led-segpw").textContent = g.on ? "Desligar este segmento" : "Ligar este segmento";
+        }
+      }
+      if (o.seg !== undefined && o.brightness !== undefined) g.brightness = o.brightness;
+      if (o.color !== undefined) g.color = o.color;
+      if (o.color2 !== undefined) g.color2 = o.color2;
+      if (o.color3 !== undefined) g.color3 = o.color3;
+      if (o.speed !== undefined) g.speed = o.speed;
+      if (o.intensity !== undefined) g.intensity = o.intensity;
+      if (o.reverse !== undefined) g.reverse = !!o.reverse;
+      if (o.mirror !== undefined) g.mirror = !!o.mirror;
+      if (o.grouping !== undefined) g.grouping = o.grouping;
+      if (o.spacing !== undefined) g.spacing = o.spacing;
+      if (o.offset !== undefined) g.offset = o.offset;
+      if (o.effect !== undefined) g.effect = o.effect;
+      if (o.palette !== undefined) g.paletteId = +o.palette;
+      if (bareColor) {
+        if (g.paletteId > 0 && g.paletteId < LED_DYN_START) g.paletteId = 0;
+        if (LED_NON_COLOR_FX.indexOf(g.effect) >= 0) g.effect = "Static";
+      }
+    }
+    if (ledState.segs[0]) {
+      ledState.color = ledState.segs[0].color;
+      ledState.effect = ledState.segs[0].effect;
+      ledState.paletteId = ledState.segs[0].paletteId;
+    }
+  }
+  ledTileUpdate();
+}
+function ledShow(s, all, force) {
+  if (force || Date.now() - ledBusy > 1200) { ledState = s; ledOn = !!s.on; } else if (ledState) { ledState.pin = s.pin; ledState.leds = s.leds; }
   ledTileUpdate();
   if (all) ledFill(s);
 }
-
 async function ledGet() {
-  try { ledShow(await api("/ledstate"), Date.now() - ledBusy > 1500); }
+  const reqAt = Date.now();
+  try {
+    const s = await api("/ledstate");
+    if (ledBusy > reqAt) return;
+    ledShow(s, Date.now() - ledBusy > 1500, false);
+  }
   catch (e) { const m = $("led-msg"); if (m) m.textContent = "Sem resposta da fita."; }
 }
-
 function ledSend(o, now) {
   clearTimeout(ledTimer);
+  clearTimeout(ledSyncTimer);
   ledBusy = Date.now();
-  if (o.state && o.seg === undefined) ledPower(o.state === "ON");
+  ledApplyOptimistic(o);
   const go = async () => {
+    ledBusy = Date.now();
     try {
-      ledShow(await api("/led/set", { method: "POST", body: JSON.stringify(o) }), false);
-      if (o.segments || o.leds !== undefined || o.limit !== undefined || o.maPerLed !== undefined) setTimeout(() => { ledBusy = 0; ledGet(); }, 350);
+      ledShow(await api("/led/set", { method: "POST", body: JSON.stringify(o) }), false, false);
+      ledSyncTimer = setTimeout(() => { ledBusy = 0; ledGet(); }, 250);
     }
     catch (e) {
+      ledBusy = 0;
+      ledGet();
       const m = $("led-msg");
       if (m) m.textContent = e && e.status === 409 ? "A fita ainda está a arrancar — tenta daqui a uns segundos." : "Não foi possível comandar a fita.";
     }
   };
   if (now) go(); else ledTimer = setTimeout(go, 90);
 }
-
-// Appearance commands (colour, brightness, effect...) go to the chosen segment, or to all.
 function ledSendT(o, now) {
   const t = ledTarget();
   if (t >= 0) o.seg = t;
   ledSend(o, now);
 }
-
-// Read the segment layout from the fields and send it to the device.
-function ledSendSegments(list) {
-  ledSend({ segments: list }, true);
-}
+function ledSendSegments(list) { ledSend({ segments: list }, true); }
 function ledSegList() {
   const out = [];
   document.querySelectorAll("#led-segs [data-led-seg]").forEach((el) => {
@@ -1073,7 +1411,6 @@ function ledSegList() {
   });
   return out;
 }
-
 function ledOpenModal() {
   if ($("led-modal") || !config.ledStrip) return;
   const bg = document.createElement("div");
@@ -1083,14 +1420,44 @@ function ledOpenModal() {
     '<div class="modal" role="dialog" aria-modal="true" aria-label="' + esc(config.ledStrip.name) + '">' +
     '<div class="modal-head"><b>' + esc(config.ledStrip.name) + '</b>' +
     '<button type="button" class="modal-x" data-led-close="1" aria-label="Fechar">×</button></div>' +
+    '<canvas id="led-peek" width="380" height="26" style="width:100%;height:26px;border-radius:8px;border:1px solid rgba(128,128,128,.25);margin-bottom:10px;display:block"></canvas>' +
+    '<div class="field"><label>PRESET WLED (GUARDAR / CARREGAR)</label>' +
+    '<div class="row2" style="grid-template-columns:1fr auto;gap:6px;align-items:center">' +
+    '<select id="led-pr"><option value="0">Nenhum</option></select>' +
+    '<button type="button" class="btn" data-led-savepreset="1">Guardar aqui</button></div></div>' +
     '<div class="field"><label>SEGMENTO</label><select id="led-seg"><option value="-1">Todos os segmentos</option></select></div>' +
     '<div class="field hide" id="led-segpw-box"><button type="button" class="btn" id="led-segpw" data-led-segpw="1"></button></div>' +
-    '<div class="field"><label>COR</label><input type="color" id="led-co" value="#ffa03c"></div>' +
+    '<div class="row2" style="grid-template-columns:1fr 1fr 1fr;gap:8px">' +
+    '<div class="field"><label>COR 1</label><input type="color" id="led-co" value="#ffa03c"></div>' +
+    '<div class="field"><label>COR 2 (FUNDO)</label><input type="color" id="led-c2" value="#000000"></div>' +
+    '<div class="field"><label>COR 3 (REALCE)</label><input type="color" id="led-c3" value="#ffffff"></div></div>' +
+    '<div class="field"><label>PALETE DE CORES (WLED)</label><select id="led-pal">' +
+    LED_PALETTES.map((p, idx) => '<option value="' + idx + '">' + esc(p) + "</option>").join("") + "</select>" +
+    '<div id="led-pal-preview" style="height:8px;border-radius:4px;margin-top:6px;border:1px solid rgba(128,128,128,.25)"></div></div>' +
+    '<div class="field"><label>PADRÃO DINÂMICO</label><select id="led-pat"><option value="Nenhum">Nenhum (Manual)</option></select></div>' +
     '<div class="field"><label>BRILHO <span id="led-bv"></span></label><input type="range" id="led-br" min="1" max="255"></div>' +
-    '<div class="field"><label>EFEITO</label><select id="led-fx">' +
+    '<div class="field"><label>EFEITO (31 WLED)</label><select id="led-fx">' +
     LED_EFFECTS.map((e) => '<option value="' + e[0] + '">' + e[1] + "</option>").join("") + "</select></div>" +
     '<div class="row2"><div class="field"><label>VELOCIDADE</label><input type="range" id="led-sp" min="0" max="255"></div>' +
     '<div class="field"><label>INTENSIDADE</label><input type="range" id="led-it" min="0" max="255"></div></div>' +
+    '<div class="row2" style="margin-bottom:10px">' +
+    '<label class="f-check"><input type="checkbox" id="led-rev"> Inverter direção</label>' +
+    '<label class="f-check"><input type="checkbox" id="led-mir"> Espelho simétrico</label></div>' +
+    '<div class="row2" style="grid-template-columns:1fr 1fr 1fr;gap:8px">' +
+    '<div class="field"><label>GROUPING</label><input type="number" id="led-grp" min="1" max="16" value="1"></div>' +
+    '<div class="field"><label>SPACING</label><input type="number" id="led-spc" min="0" max="15" value="0"></div>' +
+    '<div class="field"><label>OFFSET</label><input type="number" id="led-off" min="-300" max="300" value="0"></div></div>' +
+    '<div class="field"><label>TEMPORIZADOR NIGHTLIGHT (MINUTOS)</label>' +
+    '<div class="row2" style="grid-template-columns:1fr auto;gap:6px;align-items:center">' +
+    '<input type="number" id="led-nlmin" min="1" max="120" value="15">' +
+    '<button type="button" class="btn" id="led-nlbtn" data-led-nl="1">Ativar Temporizador</button></div></div>' +
+    '<div class="field"><label>ARRANQUE AUTOMÁTICO (BOOT PRESET)</label><select id="led-bp"><option value="0">Último estado</option></select></div>' +
+    '<div class="field"><label>PERSONALIZAR PALETE (SLOTS CUSTOM — 3 CORES)</label>' +
+    '<div class="row2" style="grid-template-columns:auto 1fr 1fr 1fr auto;gap:6px;align-items:center">' +
+    '<select id="led-cslot" style="padding:8px 6px">' +
+    Array.from({ length: LED_CUSTOM_COUNT }, (_, i) => '<option value="' + i + '">Custom ' + (i + 1) + '</option>').join("") + '</select>' +
+    '<input type="color" id="led-c1a" value="#97d700"><input type="color" id="led-c1b" value="#00d2ff"><input type="color" id="led-c1c" value="#1e293b">' +
+    '<button type="button" class="btn" data-led-savepal="1">Aplicar</button></div></div>' +
     '<div class="field"><label>NÚMERO DE LEDS</label><input type="number" id="led-nl" min="1" max="600"></div>' +
     '<div class="row2"><div class="field"><label>TRANSIÇÃO (ms)</label><input type="number" id="led-tr" min="0" max="3000" step="50"></div>' +
     '<div class="field"><label>LIMITE DA FONTE (A)</label><input type="number" id="led-lm" min="0" max="20" step="0.1" placeholder="0 = sem limite"></div></div>' +
@@ -1109,20 +1476,44 @@ function ledOpenModal() {
     '<div class="field"><button type="button" class="btn" data-led-test="1">Testar fita (vermelho, verde, azul)</button></div>' +
     '<div class="note" id="led-info"></div><div class="note err" id="led-msg"></div></div>';
   document.body.appendChild(bg);
-  ledSig = ""; // a fresh, empty panel: force the picker and segment list to be drawn
+  ledSig = "";
+  if (!ledPeekRaf) ledPeekRaf = requestAnimationFrame(ledPeekTick);
   if (ledState) ledFill(ledState); else ledGet();
 }
-
 function ledCloseModal() {
   const m = $("led-modal");
   if (m) m.remove();
+  if (ledPeekRaf) { cancelAnimationFrame(ledPeekRaf); ledPeekRaf = 0; }
   ledSig = "";
 }
-
 document.addEventListener("click", (ev) => {
   if (ev.target.closest("[data-led-cog]")) { ledOpenModal(); return; }
   if (ev.target.closest("[data-led-close]") || ev.target.id === "led-modal") { ledCloseModal(); return; }
   if (ev.target.closest("[data-led-test]")) { ledSend({ test: true }, true); return; }
+  if (ev.target.closest("[data-led-savepreset]")) {
+    const cur = $("led-pr") ? (+$("led-pr").value || 1) : 1;
+    const slot = cur >= 1 && cur <= 8 ? cur : 1;
+    ledSend({ savePreset: slot }, true);
+    return;
+  }
+  if (ev.target.closest("[data-led-nl]")) {
+    const active = ledState && ledState.nightlight && ledState.nightlight.on;
+    const mins = $("led-nlmin") ? (+$("led-nlmin").value || 15) : 15;
+    ledSend({ nightlight: { on: !active, min: mins } }, true);
+    return;
+  }
+  if (ev.target.closest("[data-led-savepal]")) {
+    const slot = $("led-cslot") ? (+$("led-cslot").value || 0) : 0;
+    const palId = LED_CUSTOM_START + slot;
+    const a = ledRgb($("led-c1a").value), b = ledRgb($("led-c1b").value), c = ledRgb($("led-c1c").value);
+    const gA = $("led-c1a").value, gB = $("led-c1b").value, gC = $("led-c1c").value;
+    LED_PALETTE_GRADIENTS[palId] = gA + " 0%, " + gB + " 50%, " + gC + " 100%";
+    delete LED_PAL_CACHE[palId];
+    ledSend({ state: "ON", customPalette: { slot: slot, stops: [{ pos: 0, ...a }, { pos: 128, ...b }, { pos: 255, ...c }] }, palette: palId }, true);
+    if ($("led-pal")) $("led-pal").value = palId;
+    ledUpdatePalettePreview(palId);
+    return;
+  }
   if (ev.target.closest("[data-led-segpw]")) {
     const t = ledTarget();
     if (t >= 0) ledSend({ seg: t, state: ledState.segs[t].on ? "OFF" : "ON" }, true);
@@ -1132,7 +1523,7 @@ document.addEventListener("click", (ev) => {
   if (segDel) {
     const list = ledState.segs.map((g) => ({ start: g.start, stop: g.stop }));
     const i = +segDel.dataset.ledSegdel;
-    if (i > 0) list[i - 1].stop = list[i].stop; else list[1].start = list[0].start; // the neighbour takes the LEDs
+    if (i > 0) list[i - 1].stop = list[i].stop; else list[1].start = list[0].start;
     list.splice(i, 1);
     ledSeg = -1;
     ledSendSegments(list);
@@ -1141,7 +1532,7 @@ document.addEventListener("click", (ev) => {
   if (ev.target.closest("[data-led-segadd]")) {
     const list = ledState.segs.map((g) => ({ start: g.start, stop: g.stop }));
     if (list.length >= 8) { $("led-msg").textContent = "No máximo 8 segmentos."; return; }
-    let k = 0; // divide o segmento maior ao meio
+    let k = 0;
     list.forEach((g, i) => { if (g.stop - g.start > list[k].stop - list[k].start) k = i; });
     const g = list[k];
     if (g.stop - g.start < 1) { $("led-msg").textContent = "Já não há LEDs para dividir."; return; }
@@ -1157,6 +1548,8 @@ document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") ledClose
 document.addEventListener("input", (ev) => {
   const id = ev.target.id;
   if (id === "led-co") ledSendT({ state: "ON", color: ledRgb(ev.target.value) });
+  else if (id === "led-c2") ledSendT({ color2: ledRgb(ev.target.value) });
+  else if (id === "led-c3") ledSendT({ color3: ledRgb(ev.target.value) });
   else if (id === "led-br") { $("led-bv").textContent = ev.target.value; ledSendT({ brightness: +ev.target.value }); }
   else if (id === "led-sp") ledSendT({ speed: +ev.target.value });
   else if (id === "led-it") ledSendT({ intensity: +ev.target.value });
@@ -1177,6 +1570,19 @@ document.addEventListener("change", (ev) => {
   }
   const id = ev.target.id;
   if (id === "led-fx") ledSendT({ state: "ON", effect: ev.target.value }, true);
+  else if (id === "led-pal") {
+    const vw = ledState && ledState.segs ? ledView() : {};
+    ledUpdatePalettePreview(ev.target.value, vw.color, vw.color2, vw.color3);
+    ledSendT({ state: "ON", palette: +ev.target.value }, true);
+  }
+  else if (id === "led-pr") { const s = +ev.target.value; if (s > 0) ledSend({ preset: s }, true); }
+  else if (id === "led-bp") ledSend({ bootPreset: +ev.target.value }, true);
+  else if (id === "led-pat") ledSend({ state: "ON", pattern: ev.target.value }, true);
+  else if (id === "led-rev") ledSendT({ reverse: ev.target.checked }, true);
+  else if (id === "led-mir") ledSendT({ mirror: ev.target.checked }, true);
+  else if (id === "led-grp") ledSendT({ grouping: Math.max(1, Math.min(16, +ev.target.value || 1)) }, true);
+  else if (id === "led-spc") ledSendT({ spacing: Math.max(0, Math.min(15, +ev.target.value || 0)) }, true);
+  else if (id === "led-off") ledSendT({ offset: Math.max(-300, Math.min(300, +ev.target.value || 0)) }, true);
   else if (id === "led-nl") ledSend({ leds: +ev.target.value }, true);
   else if (id === "led-ord") ledSend({ colorOrder: +ev.target.value }, true);
   else if (id === "led-gm") ledSend({ gamma: +ev.target.value }, true);
@@ -1190,9 +1596,6 @@ setInterval(() => {
   if (typeof config !== "undefined" && config && config.ledStrip && !document.hidden &&
       Date.now() - ledBusy > 1500) ledGet();
 }, 3000);
-
-/* Energy meters report a dozen fields; a one-line summary would throw away
-   everything that matters, so they get a card of their own. */
 const ENERGY_DRIVERS = ["HAN_MODBUS", "HAN_MODBUS_8N2", "PZEM_004T_V03", "PZEM_004T_V01"];
 const isEnergy = (f) => ENERGY_DRIVERS.indexOf(f.driver) >= 0;
 

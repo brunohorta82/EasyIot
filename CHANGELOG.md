@@ -2,6 +2,37 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- LED strip: WLED-style colour palettes (42 built-in, four custom ones whose
+  colour stops are kept on the device, and duo/tri/gradient palettes built from
+  the strip's own colours). Palettes drive every effect that paints more than
+  one colour.
+- LED strip: second and third colours, used by the palettes and by effects
+  that have a background or a highlight.
+- LED strip: seven new effects (Sinelon, Bouncing Balls, Fireworks, Pacifica,
+  Colorwaves, TwinkleFox, TwinkleCat), added at the end of the list so the
+  index of every existing effect stays the same.
+- LED strip: eight preset slots kept in `/led_presets.json`, with an optional
+  preset applied at boot; dynamic patterns; a nightlight that fades out over a
+  number of minutes; and per-segment reverse, mirror, grouping, spacing and
+  offset.
+
+### Changed
+
+- LED strip controls, in the main panel and on `/led`, keep what was just
+  clicked on screen instead of being overwritten by the queued answer of
+  `/led/set`, and confirm the real state from `/ledstate` about 250 ms later.
+- The saved strip state only gains fields: a strip saved by an older version
+  loads with the new settings at their defaults.
+
+### Fixed
+
+- A colour fade on the strip stopped one step short of the requested colour
+  (red to blue ended at 12/0/242), because the last step was not redrawn.
+
 ## [9.236] - 2026-11-24
 
 ### Fixed
