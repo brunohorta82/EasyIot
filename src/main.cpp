@@ -7,7 +7,7 @@
 #include "Mqtt.h"
 #include "Persistence.h"
 #include "LedStrip.h"
-#if defined(ESP32) && defined(BOILER)
+#if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "Boiler.h"
 #include "RoomThermostat.h"
 #endif
@@ -349,7 +349,7 @@ void setup()
 #endif
   setupMQTT(false);
   ledStripSetup();
-#if defined(ESP32) && defined(BOILER)
+#if defined(ESP32) && defined(BOILER_SUPPORT)
   boilerSetup();
   thermostatSetup();
 #endif
@@ -383,7 +383,7 @@ void loop()
     loopMqtt();
     config.loopActuators();
     ledStripLoop();
-#if defined(ESP32) && defined(BOILER)
+#if defined(ESP32) && defined(BOILER_SUPPORT)
     boilerLoop();
     thermostatLoop();
 #endif

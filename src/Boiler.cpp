@@ -1,5 +1,5 @@
 #include "Boiler.h"
-#if defined(ESP32) && defined(BOILER)
+#if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "ConfigOnofre.h"
 #include "Constants.h"
 #include "DeviceClock.h"

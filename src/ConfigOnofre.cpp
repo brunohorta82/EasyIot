@@ -1526,7 +1526,7 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
   JsonVariantConst dhcpValue = submitted["dhcp"];
   JsonVariantConst featuresValue = submitted["features"];
   if (!templateValue.is<unsigned int>() ||
-#if defined(ESP32) && defined(BOILER)
+#if defined(ESP32) && defined(BOILER_SUPPORT)
       templateValue.as<unsigned int>() > static_cast<unsigned int>(Template::THERMOSTAT) ||
 #else
       templateValue.as<unsigned int>() > static_cast<unsigned int>(Template::TOF_DISTANCE) ||
@@ -2277,7 +2277,7 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
       usable.add(pin);
     ledStripConfigJson(root); // the LED strip feature, when one exists
     root["ledSupport"] = ledStripSupported(); // the panel offers the strip only when the firmware carries it
-#if defined(ESP32) && defined(BOILER)
+#if defined(ESP32) && defined(BOILER_SUPPORT)
     boilerConfigJson(root);
     root["boilerSupport"] = true;
 #else

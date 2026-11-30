@@ -1,7 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
-#if defined(ESP32) && defined(BOILER)
+#if defined(ESP32) && defined(BOILER_SUPPORT)
 #include <ArduinoJson.h>
 
 void thermostatSetup();

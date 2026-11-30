@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#if defined(ESP32) && defined(BOILER)
+#if defined(ESP32) && defined(BOILER_SUPPORT)
 constexpr uint32_t kEspNowPacketMagic = 0x45494F54UL; // 'EIOT'
 constexpr uint8_t kEspNowPacketVersion = 1;
 constexpr uint8_t kEspNowMsgRoomTelemetry = 1;

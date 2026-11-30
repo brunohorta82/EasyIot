@@ -1,6 +1,6 @@
 #pragma once
 #include "LedStrip.h"
-#if defined(ESP32) && defined(BOILER)
+#if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "Boiler.h"
 #endif
 #include "Constants.h"
@@ -261,7 +261,7 @@ public:
     }
     if (ledStripUsesPin(pin))
       return true;
-#if defined(ESP32) && defined(BOILER)
+#if defined(ESP32) && defined(BOILER_SUPPORT)
     if (boilerUsesPin(pin))
       return true;
 #endif
