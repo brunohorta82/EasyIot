@@ -2,11 +2,61 @@
 
 All notable changes to this project are documented in this file.
 
-## [9.237] - 2026-11-29
+## [9.238] - 2026-11-30
 
 ### Added
 
-- Firmware unificado Caldeira (Aquecimento Central) + Termostato Ambiente SHT4x via ESP-NOW, paletes WLED e leitura LTR303 em lux.
+- LED strip: the state sent to the cloud now carries the second and third
+  colours (`c2`, `c3` as `[r,g,b]`), the active preset slot (`ps`, 0 = none)
+  and the name of each of the eight slots (`presets`, "" for a free one), so
+  the apps can show and pick palettes and presets. When the message would not
+  fit the MQTT packet, the slot names are dropped first, then the segments.
+
+### Para testers
+
+- **Fita LED nas apps**: com a próxima versão das apps, a fita passa a ter lá
+  as paletas, a 2.ª e 3.ª cor e as 8 predefinições (tocar aplica, tocar e
+  manter guarda). Atualizem a fita para esta versão.
+
+## [9.237] - 2026-11-30
+
+### Added
+
+- LED strip: WLED-style colour palettes (42 built-in, four custom ones whose
+  colour stops are kept on the device, and duo/tri/gradient palettes built from
+  the strip's own colours). Palettes drive every effect that paints more than
+  one colour.
+- LED strip: second and third colours, used by the palettes and by effects
+  that have a background or a highlight.
+- LED strip: seven new effects (Sinelon, Bouncing Balls, Fireworks, Pacifica,
+  Colorwaves, TwinkleFox, TwinkleCat), added at the end of the list so the
+  index of every existing effect stays the same.
+- LED strip: eight preset slots kept in `/led_presets.json`, with an optional
+  preset applied at boot; dynamic patterns; a nightlight that fades out over a
+  number of minutes; and per-segment reverse, mirror, grouping, spacing and
+  offset.
+
+### Changed
+
+- LED strip controls, in the main panel and on `/led`, keep what was just
+  clicked on screen instead of being overwritten by the queued answer of
+  `/led/set`, and confirm the real state from `/ledstate` about 250 ms later.
+- The saved strip state only gains fields: a strip saved by an older version
+  loads with the new settings at their defaults.
+
+### Fixed
+
+- A colour fade on the strip stopped one step short of the requested colour
+  (red to blue ended at 12/0/242), because the last step was not redrawn.
+
+### Para testers
+
+- **Fita LED com paletas e predefinições**: na página da fita há agora
+  paletas de cores ao estilo WLED (incluindo 4 personalizadas), uma 2.ª e
+  3.ª cor, 7 efeitos novos, 8 predefinições que podem ser gravadas e uma
+  delas aplicada ao arrancar, padrões dinâmicos e luz de presença que apaga
+  devagar. Os controlos já não «saltam» para trás quando se mexe neles.
+- A configuração da fita que já existe mantém-se depois de atualizar.
 
 ## [9.236] - 2026-11-24
 
