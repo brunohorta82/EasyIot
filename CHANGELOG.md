@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [9.237] - 2026-11-30
 
 ### Added
 
@@ -32,6 +32,15 @@ All notable changes to this project are documented in this file.
 
 - A colour fade on the strip stopped one step short of the requested colour
   (red to blue ended at 12/0/242), because the last step was not redrawn.
+
+### Para testers
+
+- **Fita LED com paletas e predefinições**: na página da fita há agora
+  paletas de cores ao estilo WLED (incluindo 4 personalizadas), uma 2.ª e
+  3.ª cor, 7 efeitos novos, 8 predefinições que podem ser gravadas e uma
+  delas aplicada ao arrancar, padrões dinâmicos e luz de presença que apaga
+  devagar. Os controlos já não «saltam» para trás quando se mexe neles.
+- A configuração da fita que já existe mantém-se depois de atualizar.
 
 ## [9.236] - 2026-11-24
 
