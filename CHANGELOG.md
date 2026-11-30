@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented in this file.
 
+## [9.238] - 2026-11-30
+
+### Added
+
+- LED strip: the state sent to the cloud now carries the second and third
+  colours (`c2`, `c3` as `[r,g,b]`), the active preset slot (`ps`, 0 = none)
+  and the name of each of the eight slots (`presets`, "" for a free one), so
+  the apps can show and pick palettes and presets. When the message would not
+  fit the MQTT packet, the slot names are dropped first, then the segments.
+
+### Para testers
+
+- **Fita LED nas apps**: com a próxima versão das apps, a fita passa a ter lá
+  as paletas, a 2.ª e 3.ª cor e as 8 predefinições (tocar aplica, tocar e
+  manter guarda). Atualizem a fita para esta versão.
+
 ## [9.237] - 2026-11-30
 
 ### Added
