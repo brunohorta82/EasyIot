@@ -1663,7 +1663,10 @@ void Sensor::loop()
       {
         c = pzem.current(ip);
         p = pzem.power(ip);
-        e = pzem.energy(ip);
+        // The v1.0 module counts energy in Wh; everything downstream (the panel, Home
+        // Assistant, the cloud) reads kWh, as the v3.0 library already gives it. A home
+        // meter at 6682 kWh used to show as 6682501 kWh.
+        e = pzem.energy(ip) / 1000.0f;
         obj["voltage"] = v;
         obj["current"] = c;
         obj["power"] = p;
