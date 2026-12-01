@@ -69,7 +69,13 @@ namespace
         float diffPump = 10.0f;
         float diffRoom = 0.2f;
         bool masterOn = false;
-        float roomTemp = 20.0f;
+        // A live reading, not a setting: unknown until a source sends it, never saved
+        // to flash, and forgotten when no source has sent it for kRoomStaleMs.
+        float roomTemp = NAN;
+        // The thermostat this boiler listens to. The first one heard after pairing is
+        // cleared is kept; packets from any other sender are ignored.
+        bool espNowPaired = false;
+        uint8_t espNowPairedMac[6] = {0, 0, 0, 0, 0, 0};
         uint32_t secHeaterToday = 0;
         uint32_t secPumpToday = 0;
     } cfg;
@@ -122,6 +128,11 @@ namespace
     EspNowRoomPacket espNowRxPktStaging;
     uint8_t espNowRxMacStaging[6] = {0};
     unsigned long lastEspNowRxMs = 0;
+    // When any source (thermostat, panel, MQTT) last gave the room temperature.
+    unsigned long lastRoomUpdateMs = 0;
+    constexpr unsigned long kRoomStaleMs = 10UL * 60UL * 1000UL;
+    uint32_t espNowRejectedCount = 0;
+    uint8_t lastRejectedMac[6] = {0};
     uint32_t espNowRxCount = 0;
     uint8_t lastEspNowSenderMac[6] = {0};
     float lastEspNowRoomHum = NAN;
@@ -427,9 +438,11 @@ namespace
                 heaterOn = false;
 
             // Pump control (strict Rule 1 OFF / Rule 2 ON from ESPHome YAML)
+            // Without a room reading there is no demand to answer: the pump stops rather
+            // than keep acting on the last temperature it was told.
             const bool pumpShouldOff =
                 (tempWater < (cfg.spPump - cfg.diffPump)) ||
-                (!isnan(cfg.roomTemp) && cfg.roomTemp >= cfg.spRoom);
+                isnan(cfg.roomTemp) || cfg.roomTemp >= cfg.spRoom;
             if (pumpShouldOff)
             {
                 pumpOn = false;
@@ -689,7 +702,12 @@ namespace
         doc["dP"] = cfg.diffPump;
         doc["dR"] = cfg.diffRoom;
         doc["on"] = cfg.masterOn;
-        doc["rt"] = cfg.roomTemp;
+        if (cfg.espNowPaired)
+        {
+            char pm[20];
+            espNowFormatMac(cfg.espNowPairedMac, pm, sizeof(pm));
+            doc["pm"] = pm;
+        }
         doc["secH"] = cfg.secHeaterToday;
         doc["secP"] = cfg.secPumpToday;
 
@@ -749,7 +767,8 @@ namespace
         cfg.diffPump = constrain((float)(doc["dP"] | 3.0f), 1.0f, 10.0f);
         cfg.diffRoom = constrain((float)(doc["dR"] | 0.5f), 0.2f, 3.0f);
         cfg.masterOn = doc["on"] | false;
-        cfg.roomTemp = constrain((float)(doc["rt"] | 20.0f), 0.0f, 50.0f);
+        // "rt" (the last room temperature) was saved by earlier builds; it is ignored now.
+        cfg.espNowPaired = doc["pm"].is<const char *>() && espNowParseMac(doc["pm"].as<const char *>(), cfg.espNowPairedMac);
         cfg.secHeaterToday = doc["secH"] | 0u;
         cfg.secPumpToday = doc["secP"] | 0u;
 
@@ -988,6 +1007,16 @@ namespace
         if (doc["roomTemp"].is<float>() || doc["roomTemp"].is<int>())
         {
             cfg.roomTemp = constrain(roundf(doc["roomTemp"].as<float>() * 10.0f) / 10.0f, 0.0f, 50.0f);
+            lastRoomUpdateMs = millis();
+            // A reading, not a setting: re-evaluate and publish without saving to flash.
+            evaluateBoiler();
+            needsPublish = true;
+        }
+        if (doc["espNowUnpair"] | false)
+        {
+            // Forget the thermostat: the next one heard becomes the paired one.
+            cfg.espNowPaired = false;
+            memset(cfg.espNowPairedMac, 0, sizeof(cfg.espNowPairedMac));
             changed = true;
         }
         if (doc["resetEnergy"] | false)
@@ -1058,6 +1087,17 @@ void boilerLoop()
 
     pollButtons(now);
 
+    // A room reading nobody has refreshed in kRoomStaleMs (thermostat off, out of range,
+    // or a value typed in once) stops driving the pump.
+    if (!isnan(cfg.roomTemp) && (now - lastRoomUpdateMs) >= kRoomStaleMs)
+    {
+        cfg.roomTemp = NAN;
+        deviceLog("caldeira: temp sala expirou (sem leitura ha %lu min)", kRoomStaleMs / 60000UL);
+        evaluateBoiler();
+        lcdForceRedraw = true;
+        needsPublish = true;
+    }
+
     if (espNowRxPending)
     {
         EspNowRoomPacket pkt = espNowRxPktStaging;
@@ -1066,7 +1106,28 @@ void boilerLoop()
         __sync_synchronize();
         espNowRxPending = false;
 
-        if (!isnan(pkt.roomTemp) && pkt.roomTemp >= 0.0f && pkt.roomTemp <= 50.0f)
+        bool accepted = true;
+        if (!cfg.espNowPaired)
+        {
+            // Trust on first use: the first thermostat heard is the one this boiler keeps.
+            memcpy(cfg.espNowPairedMac, srcMac, 6);
+            cfg.espNowPaired = true;
+            needsSave = true;
+            lastChangeMs = now;
+            char pm[20];
+            espNowFormatMac(srcMac, pm, sizeof(pm));
+            deviceLog("caldeira: termostato emparelhado %s", pm);
+        }
+        else if (memcmp(cfg.espNowPairedMac, srcMac, 6) != 0)
+        {
+            // Unencrypted ESP-NOW reaches every board in range: without this, any
+            // ESP32 nearby could set the room temperature and the setpoint.
+            accepted = false;
+            espNowRejectedCount++;
+            memcpy(lastRejectedMac, srcMac, 6);
+        }
+
+        if (accepted && !isnan(pkt.roomTemp) && pkt.roomTemp >= 0.0f && pkt.roomTemp <= 50.0f)
         {
             const float newRoom = roundf(pkt.roomTemp * 10.0f) / 10.0f;
             const bool roomChanged = isnan(cfg.roomTemp) || fabsf(newRoom - cfg.roomTemp) >= 0.1f;
@@ -1085,14 +1146,13 @@ void boilerLoop()
                 lastEspNowRoomHum = roundf(pkt.humidity * 10.0f) / 10.0f;
             memcpy(lastEspNowSenderMac, srcMac, 6);
             lastEspNowRxMs = now;
+            lastRoomUpdateMs = now;
             espNowRxCount++;
             evaluateBoiler();
             lcdForceRedraw = true;
             if (roomChanged)
             {
                 needsPublish = true;
-                needsSave = true;
-                lastChangeMs = now;
             }
             char macStr[20];
             espNowFormatMac(srcMac, macStr, sizeof(macStr));
@@ -1235,7 +1295,14 @@ bool boilerHandleMqtt(const char *topic, const char *payload)
         else if (strncmp(key, "dif_sala/", 9) == 0)
             cfg.diffRoom = constrain(roundf(v * 10.0f) / 10.0f, 0.2f, 3.0f);
         else if (strncmp(key, "temp_sala/", 10) == 0)
+        {
+            // A reading, not a setting: act on it and publish, but leave the flash alone.
             cfg.roomTemp = constrain(roundf(v * 10.0f) / 10.0f, 0.0f, 50.0f);
+            lastRoomUpdateMs = millis();
+            evaluateBoiler();
+            publishBoilerState();
+            return true;
+        }
         else
             return false;
 
@@ -1538,7 +1605,27 @@ void boilerStateJson(JsonVariant &root)
         root["tempReturn"] = roundf(tempReturn * 10.0f) / 10.0f;
     else
         root["tempReturn"] = nullptr;
-    root["roomTemp"] = roundf(cfg.roomTemp * 10.0f) / 10.0f;
+    if (!isnan(cfg.roomTemp))
+        root["roomTemp"] = roundf(cfg.roomTemp * 10.0f) / 10.0f;
+    else
+        root["roomTemp"] = nullptr;
+    if (cfg.espNowPaired)
+    {
+        char pm[20];
+        espNowFormatMac(cfg.espNowPairedMac, pm, sizeof(pm));
+        root["espNowPairedMac"] = pm;
+    }
+    else
+    {
+        root["espNowPairedMac"] = "";
+    }
+    root["espNowRejectedCount"] = espNowRejectedCount;
+    if (espNowRejectedCount > 0)
+    {
+        char rm[20];
+        espNowFormatMac(lastRejectedMac, rm, sizeof(rm));
+        root["espNowRejectedMac"] = rm;
+    }
     root["spHeater"] = cfg.spHeater;
     root["spPump"] = cfg.spPump;
     root["spRoom"] = cfg.spRoom;

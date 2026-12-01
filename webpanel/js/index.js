@@ -1723,7 +1723,8 @@ function boilerFill(s) {
   if (hb) { hb.textContent = s.heater ? "Resistência LIGADA" : "Resistência Desligada"; hb.className = "feature-badge " + (s.heater ? "kind-cover" : ""); }
   if ($("bl-tw")) $("bl-tw").textContent = s.tempWater != null ? Number(s.tempWater).toFixed(1) + " °C" : "Erro / Desligada";
   if ($("bl-tr")) $("bl-tr").textContent = s.tempReturn != null ? Number(s.tempReturn).toFixed(1) + " °C" : "Erro / Desligada";
-  if ($("bl-ts")) $("bl-ts").textContent = Number(s.roomTemp ?? 20).toFixed(1) + " °C";
+  // null = no reading from the thermostat, the panel or MQTT in the last 10 minutes
+  if ($("bl-ts")) $("bl-ts").textContent = s.roomTemp == null ? "—" : Number(s.roomTemp).toFixed(1) + " °C";
   if ($("bl-pwr")) $("bl-pwr").textContent = Number(s.totalKw || 0).toFixed(2) + " kW (" + (s.heaterWatts || 0) + "W + " + (s.pumpWatts || 0) + "W)";
   if ($("bl-kwh")) $("bl-kwh").textContent = "Res: " + Number(s.kwhHeater || 0).toFixed(3) + " kWh · Bomba: " +
     Number(s.kwhPump || 0).toFixed(3) + " kWh · Total: " + Number(s.kwhTotal || 0).toFixed(3) + " kWh";
@@ -1739,7 +1740,7 @@ function boilerFill(s) {
   bindNum("bl-dP", "bl-dPv", s.diffPump ?? 3, 0, " °C");
   bindNum("bl-spR", "bl-spRv", s.spRoom ?? 21, 1, " °C");
   bindNum("bl-dR", "bl-dRv", s.diffRoom ?? 0.5, 1, " °C");
-  if ($("bl-rt") && document.activeElement !== $("bl-rt")) $("bl-rt").value = Number(s.roomTemp ?? 20).toFixed(1);
+  if ($("bl-rt") && document.activeElement !== $("bl-rt")) $("bl-rt").value = s.roomTemp == null ? "" : Number(s.roomTemp).toFixed(1);
   if ($("bl-lcd-st")) {
     $("bl-lcd-st").textContent = s.lcdOk
       ? "LCD 20×4 detetado em 0x" + ((config.boiler && config.boiler.lcdAddr) ? config.boiler.lcdAddr.toString(16).toUpperCase() : "27")
@@ -1750,7 +1751,15 @@ function boilerFill(s) {
     const rxTxt = (s.espNowRxAgoSec != null && s.espNowRxAgoSec >= 0)
       ? (" · ESP-NOW Sala OK há " + s.espNowRxAgoSec + "s (" + (s.espNowSenderMac || "") + ")")
       : " · A aguardar Termostato ESP-NOW";
-    $("bl-espnow-st").textContent = macTxt + rxTxt;
+    // Only the paired thermostat is listened to; anything else in range is counted and ignored.
+    const pairTxt = s.espNowPairedMac
+      ? (" · Emparelhado com " + s.espNowPairedMac)
+      : " · Sem termostato emparelhado (o primeiro que falar fica)";
+    const rejTxt = s.espNowRejectedCount > 0
+      ? (" · Ignorados " + s.espNowRejectedCount + " pacotes de " + (s.espNowRejectedMac || "outro equipamento"))
+      : "";
+    $("bl-espnow-st").textContent = macTxt + rxTxt + pairTxt + rejTxt;
+    if ($("bl-unpair")) $("bl-unpair").style.display = s.espNowPairedMac ? "" : "none";
   }
   if ($("bl-msg")) $("bl-msg").textContent = "";
 }
@@ -1824,7 +1833,8 @@ function boilerOpenModal() {
     '<button type="button" class="modal-x" data-boiler-close="1" aria-label="Fechar">×</button></div>' +
     '<pre id="bl-lcd" style="margin:0 0 10px;padding:10px 12px;border-radius:8px;background:#0a2a1e;color:#7ef9c0;border:2px solid #1b4d3e;font:600 13px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto">   MENU PRINCIPAL\nAgua:--.-C Ret:--.-C\nSala:--.-C Set:21.0C\nSISTEMA: STANDBY</pre>' +
     '<div class="note" id="bl-lcd-st" style="margin:0 0 4px"></div>' +
-    '<div class="note" id="bl-espnow-st" style="margin:0 0 10px;font-family:ui-monospace,monospace"></div>' +
+    '<div class="note" id="bl-espnow-st" style="margin:0 0 6px;font-family:ui-monospace,monospace"></div>' +
+    '<button type="button" class="btn" id="bl-unpair" style="display:none;margin:0 0 10px">Esquecer termostato</button>' +
     '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px">' +
       '<button type="button" class="btn" id="bl-pw-btn" data-boiler-toggle="1">Ligar / Desligar</button>' +
       '<span class="feature-badge" id="bl-pump-badge">Bomba —</span>' +
@@ -2074,6 +2084,11 @@ document.addEventListener("input", (ev) => {
   else if (id === "bl-dP") { $("bl-dPv").textContent = ev.target.value + " °C"; boilerSend({ diffPump: +ev.target.value }); }
   else if (id === "bl-spR") { $("bl-spRv").textContent = Number(ev.target.value).toFixed(1) + " °C"; boilerSend({ spRoom: +ev.target.value }); }
   else if (id === "bl-dR") { $("bl-dRv").textContent = Number(ev.target.value).toFixed(1) + " °C"; boilerSend({ diffRoom: +ev.target.value }); }
+});
+
+document.addEventListener("click", (ev) => {
+  // The next thermostat heard over ESP-NOW becomes the paired one.
+  if (ev.target.id === "bl-unpair") boilerSend({ espNowUnpair: true }, true);
 });
 
 document.addEventListener("change", (ev) => {
