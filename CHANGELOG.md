@@ -2,6 +2,45 @@
 
 All notable changes to this project are documented in this file.
 
+## [9.239] - 2026-12-01
+
+### Added
+
+- Boiler (central heating) and Room Thermostat templates, linked over
+  ESP-NOW: the thermostat (SHT4x) sends the room temperature and setpoint,
+  the boiler drives the pump and the heater from its water and return
+  probes, with a 20x4 LCD and buttons. Only on the general ESP32 builds
+  (`-D BOILER_SUPPORT`); the water meters and the irrigation controller
+  have no room for it.
+- LTR303 readings in lux.
+
+### Fixed
+
+- The TOFSense template was refused when chosen (the template upper bound
+  stopped at the water meter).
+- PZEM-004T v1.0: energy is now reported in kWh. The module counts Wh,
+  so a meter at 6682 kWh showed as 6682526 kWh in the panel, Home
+  Assistant and the cloud.
+
+### Security
+
+- The boiler only listens to the thermostat it paired with (the first one
+  heard); anything else in range is ignored. "Esquecer termostato" in the
+  panel pairs again.
+- A room temperature nobody has refreshed in 10 minutes is forgotten and
+  stops driving the pump, and it is no longer written to flash.
+
+### Para testers
+
+- **Caldeira e termóstato (aquecimento central)**: há dois templates novos
+  nos ESP32 (não nos C3/C6): «Caldeira» e «Termostato». O termóstato manda
+  a temperatura da sala à caldeira por ESP-NOW, sem router no meio. A
+  caldeira fica emparelhada com o primeiro termóstato que ouvir; para trocar,
+  usem «Esquecer termostato» no painel da caldeira.
+- **PZEM-004T v1.0**: a energia passa a aparecer em kWh (estava a aparecer
+  em Wh com a unidade errada). O equipamento com o PZEM v1 também já liga
+  à cloud (era a cloud que o recusava, corrigido do lado do servidor).
+
 ## [9.238] - 2026-11-30
 
 ### Added
