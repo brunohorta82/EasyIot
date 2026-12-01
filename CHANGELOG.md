@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Documentation
+
+- Expand the firmware-signing TODO into a phased proposal covering design review,
+  separate ESP8266/ESP32 validation, key custody, fleet migration, and physical
+  serial recovery. Planning only: no signature enforcement or signing keys added.
+
 ## [9.239] - 2026-12-01
 
 ### Added
