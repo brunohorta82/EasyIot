@@ -754,6 +754,11 @@ void levelDisplaySetup()
     SPI.begin(kPinSclk, -1, kPinMosi, kPinCs);
 #if defined(LEVEL_DISPLAY_WT32_SC01)
     tft.init(320, 480, 0, 0, ST7796S_BGR);
+    // Adafruit's ST7796S driver assumes panels that need inverting and swaps the
+    // two commands to suit; this one does not, and came up as a negative (white
+    // background, the green showing as violet). invertDisplay(true) here sends
+    // INVOFF, which is what this glass wants.
+    tft.invertDisplay(true);
 #else
     tft.init(kLayout.width, kLayout.height);
 #endif
