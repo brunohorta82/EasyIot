@@ -10,6 +10,7 @@
 #endif
 
 #include <WiFi.h>
+#include <esp_idf_version.h>
 #include <esp_now.h>
 #include <esp_wifi.h>
 #include <stdio.h>
@@ -21,9 +22,21 @@ bool ready = false;
 LevelPacketHandler handler = nullptr;
 const uint8_t kBroadcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
+// Arduino 3.x (IDF 5) hands over the sender and the signal strength; 2.x only
+// the sender's address, so there the strength is reported as 0, "unknown".
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
 void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len)
 {
-    if (info == nullptr || data == nullptr || handler == nullptr)
+    if (info == nullptr)
+        return;
+    const uint8_t *mac = info->src_addr;
+    const int8_t rssi = info->rx_ctrl != nullptr ? static_cast<int8_t>(info->rx_ctrl->rssi) : 0;
+#else
+void onRecv(const uint8_t *mac, const uint8_t *data, int len)
+{
+    const int8_t rssi = 0;
+#endif
+    if (mac == nullptr || data == nullptr || handler == nullptr)
         return;
     if (len != static_cast<int>(sizeof(EspNowLevelPacket)))
         return;
@@ -33,8 +46,7 @@ void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len)
         pkt.msgType != kLevelLinkMsgTelemetry)
         return;
     pkt.name[sizeof(pkt.name) - 1] = '\0';
-    const int8_t rssi = info->rx_ctrl != nullptr ? static_cast<int8_t>(info->rx_ctrl->rssi) : 0;
-    handler(info->src_addr, pkt, rssi);
+    handler(mac, pkt, rssi);
 }
 } // namespace
 
