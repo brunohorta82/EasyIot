@@ -6,6 +6,7 @@
 #include "LittleFS.h"
 #include <Adafruit_GFX.h>
 #if defined(LEVEL_DISPLAY_WT32_SC01)
+#include "DisplayAssets.h"
 #include <Adafruit_ST7796S.h>
 #else
 #include <Adafruit_ST7789.h>
@@ -300,8 +301,236 @@ void formatAge(char *out, size_t outLen, unsigned long ms)
         snprintf(out, outLen, "%lu h", s / 3600);
 }
 
+#if defined(LEVEL_DISPLAY_WT32_SC01)
+// ---------------------------------------------------------------------------
+// The 480x320 screen, in OnOfre's own look: its logo, its typeface, its green.
+// ---------------------------------------------------------------------------
+constexpr uint16_t kInk = 0x18C3;       // #1b1b1c, the background
+constexpr uint16_t kPanel = 0x2144;     // #262824
+constexpr uint16_t kRule = 0x31A5;      // #33352f
+constexpr uint16_t kOutline = 0x52C9;   // #55594f
+constexpr uint16_t kMuted = 0x9CF2;     // #9a9d93
+constexpr uint16_t kSoft = 0xCE78;      // #c9ccc2
+constexpr uint16_t kLimeLight = 0xC789; // #c5f04a, the water's surface
+
+char wideHeader[40] = "\x01";
+char wideName[24] = "\x01";
+char wideCard1[16] = "\x01";
+char wideCard2[24] = "\x01";
+bool wideStaticDrawn = false;
+
+// The fonts are Latin-1; the text here and the sensor's name are UTF-8.
+void toLatin1(char *out, size_t outLen, const char *in)
+{
+    size_t n = 0;
+    while (in != nullptr && *in != '\0' && n + 1 < outLen)
+    {
+        const unsigned char c = static_cast<unsigned char>(*in++);
+        if (c < 0x80)
+        {
+            out[n++] = static_cast<char>(c);
+        }
+        else if ((c == 0xC2 || c == 0xC3) && (static_cast<unsigned char>(*in) & 0xC0) == 0x80)
+        {
+            const unsigned char d = static_cast<unsigned char>(*in++);
+            out[n++] = static_cast<char>(c == 0xC2 ? d : d + 0x40);
+        }
+        else
+        {
+            // Outside Latin-1: skip the rest of the sequence rather than print noise.
+            while ((static_cast<unsigned char>(*in) & 0xC0) == 0x80)
+                in++;
+        }
+    }
+    out[n] = '\0';
+}
+
+int16_t textWidth(const GFXfont *font, const char *latin1)
+{
+    tft.setFont(font);
+    tft.setTextSize(1);
+    int16_t x1, y1;
+    uint16_t w, h;
+    tft.getTextBounds(latin1, 0, 0, &x1, &y1, &w, &h);
+    return static_cast<int16_t>(w) + x1;
+}
+
+// Draws UTF-8 text with its baseline at y. align: 0 left of x, 1 right-aligned to x.
+int16_t drawText(const GFXfont *font, int16_t x, int16_t y, const char *utf8, uint16_t color, uint8_t align = 0)
+{
+    char text[48];
+    toLatin1(text, sizeof(text), utf8);
+    const int16_t w = textWidth(font, text);
+    tft.setTextColor(color);
+    tft.setCursor(align == 1 ? x - w : x, y);
+    tft.print(text);
+    tft.setFont(nullptr);
+    return w;
+}
+
+void wideStatic()
+{
+    tft.fillScreen(kInk);
+    tft.drawBitmap(20, 13, kLogoMark, kLogoW, kLogoH, kLime);
+    tft.drawBitmap(20, 13, kLogoWord, kLogoW, kLogoH, kWhite);
+    tft.drawFastHLine(0, 56, 480, kRule);
+    // Quarter marks beside the tank.
+    for (int q = 1; q <= 3; q++)
+        tft.fillRect(182, 290 - (194 * q) / 4, q == 2 ? 14 : 8, 2, kMuted);
+    tft.fillRoundRect(214, 222, 118, 76, 12, kPanel);
+    tft.fillRoundRect(344, 222, 114, 76, 12, kPanel);
+    wideStaticDrawn = true;
+}
+
+void wideTank(int pct, bool stale)
+{
+    tft.fillRoundRect(26, 76, 150, 222, 22, pct < 0 ? kRule : kOutline);
+    tft.fillRoundRect(29, 79, 144, 216, 19, kPanel);
+    if (pct <= 0)
+        return;
+    int16_t lh = static_cast<int16_t>(lroundf(194 * pct / 100.0f));
+    if (lh < 8)
+        lh = 8; // one percent is still water: keep it visible
+    const int16_t top = 96 + 194 - lh;
+    const uint16_t water = stale ? kMuted : (pct < 10 ? kRed : (pct < 25 ? kOrange : kLime));
+    tft.fillRoundRect(34, top, 134, lh, lh / 2 < 15 ? lh / 2 : 15, water);
+    if (!stale && pct >= 25 && lh > 14)
+        tft.fillRoundRect(34, top, 134, 6, 3, kLimeLight);
+}
+
+void wideNumber(int pct, bool stale)
+{
+    tft.fillRect(206, 104, 268, 104, kInk);
+    char text[8];
+    if (pct < 0)
+        strlcpy(text, "--", sizeof(text));
+    else
+        snprintf(text, sizeof(text), "%d", pct);
+    const uint16_t ink = (pct < 0 || stale) ? kMuted : kWhite;
+    const int16_t w = drawText(&kFontNumber, 210, 196, text, ink);
+    if (pct >= 0)
+        drawText(&kFontPercent, 210 + w + 10, 196, "%", stale ? kMuted : kLime);
+}
+
+// A card's value: a number in the heavy face and its unit in the small one.
+void wideCardValue(int16_t x, int16_t w, char *drawn, size_t drawnLen, const char *label, const char *value, const char *unit)
+{
+    char key[40];
+    snprintf(key, sizeof(key), "%s|%s|%s", label, value, unit);
+    if (strncmp(key, drawn, drawnLen - 1) == 0)
+        return;
+    strlcpy(drawn, key, drawnLen);
+    tft.fillRoundRect(x, 222, w, 76, 12, kPanel);
+    drawText(&kFontSmall, x + 14, 247, label, kMuted);
+    const int16_t vw = drawText(&kFontValue, x + 14, 284, value, kWhite);
+    drawText(&kFontSmall, x + 14 + vw + 6, 284, unit, kSoft);
+}
+
+void formatAgeParts(char *value, size_t valueLen, const char **unit, unsigned long ms)
+{
+    const unsigned long s = ms / 1000ul;
+    if (s < 60)
+    {
+        snprintf(value, valueLen, "%lu", s);
+        *unit = "s";
+    }
+    else if (s < 3600)
+    {
+        snprintf(value, valueLen, "%lu", s / 60);
+        *unit = "min";
+    }
+    else
+    {
+        snprintf(value, valueLen, "%lu", s / 3600);
+        *unit = "h";
+    }
+}
+
+void renderWide()
+{
+    if (!wideStaticDrawn)
+        wideStatic();
+    const unsigned long now = millis();
+    const bool stale = hasReading && (now - lastRxMs > kStaleAfterMs);
+    const int pct = (hasReading && hasLevel) ? static_cast<int>(lroundf(constrain(levelPct, 0.0f, 100.0f))) : -1;
+
+    if (pct != drawnPct || stale != drawnStale)
+    {
+        wideTank(pct, stale);
+        wideNumber(pct, stale);
+        drawnPct = pct;
+        drawnStale = stale;
+    }
+
+    char ageValue[8] = "--";
+    const char *ageUnit = "";
+    if (hasReading)
+        formatAgeParts(ageValue, sizeof(ageValue), &ageUnit, now - lastRxMs);
+
+    // Top right: how the reading is arriving, and whether it still is.
+    char header[40];
+    uint16_t dot = kMuted;
+    if (!hasReading)
+        strlcpy(header, paired ? "à espera do sensor" : "à procura de um sensor", sizeof(header));
+    else if (stale)
+    {
+        snprintf(header, sizeof(header), "sem sinal há %s %s", ageValue, ageUnit);
+        dot = kOrange;
+    }
+    else
+    {
+        strlcpy(header, "ESP-NOW", sizeof(header));
+        dot = kLime;
+    }
+    if (strcmp(header, wideHeader) != 0)
+    {
+        strlcpy(wideHeader, header, sizeof(wideHeader));
+        tft.fillRect(200, 12, 280, 34, kInk);
+        char latin[40];
+        toLatin1(latin, sizeof(latin), header);
+        const int16_t w = textWidth(&kFontSmall, latin);
+        drawText(&kFontSmall, 462, 35, header, stale ? kOrange : kSoft, 1);
+        tft.fillCircle(462 - w - 12, 30, 5, dot);
+    }
+
+    const char *name = sensorName[0] != '\0' ? sensorName : "Tanque";
+    if (strcmp(name, wideName) != 0)
+    {
+        strlcpy(wideName, name, sizeof(wideName));
+        tft.fillRect(206, 72, 268, 30, kInk);
+        drawText(&kFontText, 214, 94, name, kSoft);
+    }
+
+    char distance[12] = "--";
+    if (hasReading && hasDistance)
+    {
+        snprintf(distance, sizeof(distance), "%.1f", distanceCm);
+        for (char *c = distance; *c != '\0'; c++)
+            if (*c == '.')
+                *c = ','; // Portuguese decimal comma
+    }
+    wideCardValue(214, 118, wideCard1, sizeof(wideCard1), "Até à água", distance, hasReading && hasDistance ? "cm" : "");
+
+    // The signal strength where the radio reports it; otherwise the reading's age.
+    if (hasReading && !stale && lastRssi != 0)
+    {
+        char rssi[8];
+        snprintf(rssi, sizeof(rssi), "%d", lastRssi);
+        wideCardValue(344, 114, wideCard2, sizeof(wideCard2), "Sinal", rssi, "dBm");
+    }
+    else
+    {
+        wideCardValue(344, 114, wideCard2, sizeof(wideCard2), "Última leitura", ageValue, ageUnit);
+    }
+}
+#endif
+
 void render()
 {
+#if defined(LEVEL_DISPLAY_WT32_SC01)
+    renderWide();
+    return;
+#endif
     const unsigned long now = millis();
     const bool stale = hasReading && (now - lastRxMs > kStaleAfterMs);
     const int pct = (hasReading && hasLevel) ? static_cast<int>(lroundf(constrain(levelPct, 0.0f, 100.0f))) : -1;
@@ -354,7 +583,11 @@ void accept(const EspNowLevelPacket &pkt, int8_t rssi)
     hasDistance = (pkt.flags & kLevelFlagHasDistance) != 0 && !isnan(pkt.distanceCm);
     distanceCm = hasDistance ? pkt.distanceCm : 0;
     lastRssi = rssi;
+#if defined(LEVEL_DISPLAY_WT32_SC01)
+    strlcpy(sensorName, pkt.name, sizeof(sensorName)); // UTF-8; this screen has the accents
+#else
     copyAscii(sensorName, sizeof(sensorName), pkt.name);
+#endif
     lastRxMs = millis();
 }
 
