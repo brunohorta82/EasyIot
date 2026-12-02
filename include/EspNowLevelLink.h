@@ -29,7 +29,7 @@ struct __attribute__((packed)) EspNowLevelPacket
     uint8_t version;
     uint8_t msgType;
     uint8_t flags;
-    uint8_t reserved;
+    uint8_t channel; // the Wi-Fi channel the sender is on, 0 if it does not know
     float levelPct;   // 0..100
     float distanceCm; // sensor to surface
     uint16_t seq;

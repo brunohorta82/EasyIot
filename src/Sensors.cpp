@@ -1,4 +1,5 @@
 #include "Sensors.h"
+#include "EspNowLevelLink.h"
 #include "DeviceLog.h"
 #include <algorithm> // std::min, used to bound the HAN clock read
 #include "HomeAssistantMqttDiscovery.h"
@@ -1594,6 +1595,10 @@ void Sensor::loop()
       JsonDocument doc;
       JsonObject obj = doc.to<JsonObject>();
       state.clear();
+#ifdef LEVEL_ESPNOW_TX
+      EspNowLevelPacket levelPkt;
+      memset(&levelPkt, 0, sizeof(levelPkt));
+#endif
       // Centimetres: the unit every other distance sensor here publishes and
       // the one the panel prints. One decimal keeps the millimetre the sensor
       // actually resolves instead of rounding it away.
@@ -1601,6 +1606,10 @@ void Sensor::loop()
       {
         const double distanceCm = distanceMm / 10.0;
         obj["distance"] = distanceCm;
+#ifdef LEVEL_ESPNOW_TX
+        levelPkt.flags |= kLevelFlagHasDistance;
+        levelPkt.distanceCm = static_cast<float>(distanceCm);
+#endif
         // Percentage full, once both ends of the tank have been measured. The
         // surface comes closer as the tank fills, so empty is the larger of the
         // two distances. Clamped: a ripple above the full mark or a reading past
@@ -1610,6 +1619,10 @@ void Sensor::loop()
           double pct = (levelEmptyCm - distanceCm) / (levelEmptyCm - levelFullCm) * 100.0;
           pct = pct < 0.0 ? 0.0 : (pct > 100.0 ? 100.0 : pct);
           obj["level"] = round(pct * 10.0) / 10.0;
+#ifdef LEVEL_ESPNOW_TX
+          levelPkt.flags |= kLevelFlagHasLevel;
+          levelPkt.levelPct = static_cast<float>(pct);
+#endif
         }
       }
       // Published for the same reason the water meter publishes its amplitude:
@@ -1622,6 +1635,23 @@ void Sensor::loop()
       serializeJson(doc, state);
       doc.clear();
       notifyState();
+#ifdef LEVEL_ESPNOW_TX
+      {
+        // The same reading, broadcast for a display in radio range: it arrives
+        // with no broker and no internet in between. Sent even when there is no
+        // distance this time, so the display can tell "no reading" from silence.
+        static uint16_t levelSeq = 0;
+        levelPkt.magic = kLevelLinkMagic;
+        levelPkt.version = kLevelLinkVersion;
+        levelPkt.msgType = kLevelLinkMsgTelemetry;
+        levelPkt.seq = levelSeq++;
+        strlcpy(levelPkt.name, name, sizeof(levelPkt.name));
+        // Neighbouring channels overlap, so a display can hear this one channel
+        // off; telling it where we are lets it tune to the right one.
+        levelPkt.channel = static_cast<uint8_t>(WiFi.channel());
+        levelLinkBroadcast(levelPkt);
+      }
+#endif
 #ifdef DEBUG_ONOFRE
       Log.notice("%s tofsense raw=%l status=%d tramas=%l bytes=%l %s " CR,
                  tags::sensors, lastRaw, lastStatus, framesOk, bytesSeen,

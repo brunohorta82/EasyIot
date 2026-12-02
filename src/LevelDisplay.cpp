@@ -10,6 +10,7 @@
 #include <Fonts/FreeSansBold24pt7b.h>
 #include <SPI.h>
 #include <WiFi.h>
+#include <esp_wifi.h>
 #include <math.h>
 #include <string.h>
 
@@ -58,6 +59,11 @@ constexpr int16_t kWall = 4;
 // packet any more: the number on the screen is old and has to look it.
 constexpr unsigned long kStaleAfterMs = 120000ul;
 constexpr unsigned long kUnpairHoldMs = 3000ul;
+// Off the network there is no access point to put this board on the sensor's
+// channel, so it looks for it: one channel at a time, long enough on each to
+// catch a sensor that reports every five seconds.
+constexpr unsigned long kChannelDwellMs = 6500ul;
+constexpr unsigned long kChannelLostMs = 20000ul;
 
 const char *kStateFile = "/leveldisplay.json";
 
@@ -93,6 +99,9 @@ char drawnLine1[24] = "\x01";
 char drawnLine2[28] = "\x01";
 unsigned long lastTickMs = 0;
 unsigned long bootHeldSince = 0;
+uint8_t huntChannel = 0;
+unsigned long lastHopMs = 0;
+unsigned long lastHeardMs = 0; // any packet from our sensor, for the channel hunt
 
 void onPacket(const uint8_t *mac, const EspNowLevelPacket &pkt, int8_t rssi)
 {
@@ -336,7 +345,42 @@ void takePacket()
     {
         return; // somebody else's tank
     }
+    lastHeardMs = millis();
+    // Heard on a neighbouring channel: move to the sender's own, where far fewer
+    // packets are lost. Only off the network; joined to an access point the
+    // channel is not ours to change.
+    if (WiFi.status() != WL_CONNECTED && pkt.channel >= 1 && pkt.channel <= 13 &&
+        pkt.channel != static_cast<uint8_t>(WiFi.channel()))
+    {
+        esp_wifi_set_channel(pkt.channel, WIFI_SECOND_CHAN_NONE);
+        huntChannel = pkt.channel;
+    }
     accept(pkt, rssi);
+#ifdef LEVEL_DISPLAY_SERIAL_TEST
+    Serial.printf("ecra: rx seq=%u nivel=%.1f dist=%.1f rssi=%d canal=%d\n", pkt.seq, pkt.levelPct,
+                  pkt.distanceCm, rssi, WiFi.channel());
+#endif
+}
+
+// Joined to an access point, the radio is on that network's channel and so is a
+// sensor on the same network: nothing to do. Otherwise step through the
+// channels until the sensor is heard, and stay there while it keeps talking.
+void huntForSensor()
+{
+    if (WiFi.status() == WL_CONNECTED || WiFi.getMode() == WIFI_OFF)
+        return;
+    const unsigned long now = millis();
+    if (lastHeardMs != 0 && now - lastHeardMs < kChannelLostMs)
+        return;
+    if (lastHopMs != 0 && now - lastHopMs < kChannelDwellMs)
+        return;
+    huntChannel = static_cast<uint8_t>(huntChannel % 13 + 1);
+    // Refused while the driver is busy scanning or connecting; the next hop tries again.
+    esp_wifi_set_channel(huntChannel, WIFI_SECOND_CHAN_NONE);
+    lastHopMs = now;
+#ifdef LEVEL_DISPLAY_SERIAL_TEST
+    Serial.printf("ecra: a procurar no canal %u\n", huntChannel);
+#endif
 }
 
 void forgetSensor()
@@ -433,8 +477,10 @@ void levelDisplayLoop()
     if (!started)
         return;
     // The radio comes up after setup(), so this keeps trying until it sticks.
-    levelLinkBegin();
+    const bool linkUp = levelLinkBegin();
     takePacket();
+    if (linkUp)
+        huntForSensor();
     watchBootButton();
 #ifdef LEVEL_DISPLAY_SERIAL_TEST
     serialTest();
