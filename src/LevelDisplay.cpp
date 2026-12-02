@@ -16,7 +16,9 @@
 #include <SPI.h>
 #include <WiFi.h>
 #include <esp_wifi.h>
+#include <esp_heap_caps.h>
 #include <math.h>
+#include <new>
 #include <string.h>
 
 // A small board with a screen, showing one tank.
@@ -345,27 +347,59 @@ void toLatin1(char *out, size_t outLen, const char *in)
     out[n] = '\0';
 }
 
-int16_t textWidth(const GFXfont *font, const char *latin1)
+int16_t textWidth(Adafruit_GFX &g, const GFXfont *font, const char *latin1)
 {
-    tft.setFont(font);
-    tft.setTextSize(1);
+    g.setFont(font);
+    g.setTextSize(1);
     int16_t x1, y1;
     uint16_t w, h;
-    tft.getTextBounds(latin1, 0, 0, &x1, &y1, &w, &h);
+    g.getTextBounds(latin1, 0, 0, &x1, &y1, &w, &h);
     return static_cast<int16_t>(w) + x1;
 }
 
 // Draws UTF-8 text with its baseline at y. align: 0 left of x, 1 right-aligned to x.
-int16_t drawText(const GFXfont *font, int16_t x, int16_t y, const char *utf8, uint16_t color, uint8_t align = 0)
+int16_t drawText(Adafruit_GFX &g, const GFXfont *font, int16_t x, int16_t y, const char *utf8, uint16_t color,
+                 uint8_t align = 0)
 {
     char text[48];
     toLatin1(text, sizeof(text), utf8);
-    const int16_t w = textWidth(font, text);
-    tft.setTextColor(color);
-    tft.setCursor(align == 1 ? x - w : x, y);
-    tft.print(text);
-    tft.setFont(nullptr);
+    const int16_t w = textWidth(g, font, text);
+    g.setTextColor(color);
+    g.setCursor(align == 1 ? x - w : x, y);
+    g.print(text);
+    g.setFont(nullptr);
     return w;
+}
+
+int16_t drawText(const GFXfont *font, int16_t x, int16_t y, const char *utf8, uint16_t color, uint8_t align = 0)
+{
+    return drawText(tft, font, x, y, utf8, color, align);
+}
+
+// Clearing a region and drawing into it straight on the glass shows the blank
+// for a moment, and a value that changes every second blinks every second. So a
+// region is drawn off screen and sent to the panel in one go: the old pixels
+// are replaced by the new ones with nothing in between. If the memory is not
+// there, it falls back to drawing in place, blinking but correct.
+template <typename Draw>
+void paintRegion(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t bg, Draw draw)
+{
+    GFXcanvas16 *canvas = new (std::nothrow) GFXcanvas16(w, h);
+    if (canvas != nullptr && canvas->getBuffer() != nullptr)
+    {
+        canvas->fillScreen(bg);
+        draw(*canvas, x, y);
+        tft.drawRGBBitmap(x, y, canvas->getBuffer(), w, h);
+        delete canvas;
+        return;
+    }
+    delete canvas;
+#ifdef LEVEL_DISPLAY_SERIAL_TEST
+    Serial.printf("ecra: sem memoria para %dx%d, maior bloco %u\n", w, h,
+                  static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)));
+#endif
+    tft.fillRect(x, y, w, h, bg);
+    draw(tft, 0, 0);
 }
 
 void wideStatic()
@@ -382,48 +416,101 @@ void wideStatic()
     wideStaticDrawn = true;
 }
 
+// The water, inside a tank drawn once. Its top is flat, so a new level only
+// paints the band between the old surface and the new one; the whole tank is
+// drawn again only when its colour changes or the water is too low for that.
+constexpr int16_t kWaterX = 34;
+constexpr int16_t kWaterW = 134;
+constexpr int16_t kWaterBottom = 290;
+constexpr int16_t kWaterMax = 194;
+constexpr int16_t kWaterRadius = 15;
+constexpr int16_t kSurface = 6;
+int16_t drawnWater = -1; // height of the water on the glass, -1 for a fresh tank
+uint16_t drawnWaterColor = 0;
+bool drawnSurface = false;
+
 void wideTank(int pct, bool stale)
 {
+    int16_t lh = 0;
+    if (pct > 0)
+    {
+        lh = static_cast<int16_t>(lroundf(kWaterMax * pct / 100.0f));
+        if (lh < 8)
+            lh = 8; // one percent is still water: keep it visible
+    }
+    const uint16_t water = stale ? kMuted : (pct < 10 ? kRed : (pct < 25 ? kOrange : kLime));
+    const bool surface = !stale && pct >= 25 && lh > 14;
+
+    const bool canStep = drawnWater >= 0 && water == drawnWaterColor && surface == drawnSurface &&
+                         lh > kWaterRadius && drawnWater > kWaterRadius;
+    if (canStep)
+    {
+        if (lh == drawnWater)
+            return;
+        const int16_t newTop = kWaterBottom - lh;
+        const int16_t oldTop = kWaterBottom - drawnWater;
+        if (lh > drawnWater)
+            tft.fillRect(kWaterX, newTop, kWaterW, oldTop - newTop + (surface ? kSurface : 0), water);
+        else
+            tft.fillRect(kWaterX, oldTop, kWaterW, newTop - oldTop, kPanel);
+        if (surface)
+            tft.fillRect(kWaterX, newTop, kWaterW, kSurface, kLimeLight);
+        drawnWater = lh;
+        return;
+    }
+
     tft.fillRoundRect(26, 76, 150, 222, 22, pct < 0 ? kRule : kOutline);
     tft.fillRoundRect(29, 79, 144, 216, 19, kPanel);
-    if (pct <= 0)
+    drawnWater = lh;
+    drawnWaterColor = water;
+    drawnSurface = surface;
+    if (lh == 0)
         return;
-    int16_t lh = static_cast<int16_t>(lroundf(194 * pct / 100.0f));
-    if (lh < 8)
-        lh = 8; // one percent is still water: keep it visible
-    const int16_t top = 96 + 194 - lh;
-    const uint16_t water = stale ? kMuted : (pct < 10 ? kRed : (pct < 25 ? kOrange : kLime));
-    tft.fillRoundRect(34, top, 134, lh, lh / 2 < 15 ? lh / 2 : 15, water);
-    if (!stale && pct >= 25 && lh > 14)
-        tft.fillRoundRect(34, top, 134, 6, 3, kLimeLight);
+    const int16_t top = kWaterBottom - lh;
+    const int16_t r = lh / 2 < kWaterRadius ? lh / 2 : kWaterRadius;
+    tft.fillRoundRect(kWaterX, top, kWaterW, lh, r, water);
+    if (lh > kWaterRadius)
+        tft.fillRect(kWaterX, top, kWaterW, r, water); // square the top: it is the surface
+    if (surface)
+        tft.fillRect(kWaterX, top, kWaterW, kSurface, kLimeLight);
 }
 
 void wideNumber(int pct, bool stale)
 {
-    tft.fillRect(206, 104, 268, 104, kInk);
     char text[8];
     if (pct < 0)
         strlcpy(text, "--", sizeof(text));
     else
         snprintf(text, sizeof(text), "%d", pct);
     const uint16_t ink = (pct < 0 || stale) ? kMuted : kWhite;
-    const int16_t w = drawText(&kFontNumber, 210, 196, text, ink);
-    if (pct >= 0)
-        drawText(&kFontPercent, 210 + w + 10, 196, "%", stale ? kMuted : kLime);
+    paintRegion(206, 104, 268, 104, kInk, [&](Adafruit_GFX &g, int16_t ox, int16_t oy) {
+        const int16_t w = drawText(g, &kFontNumber, 210 - ox, 196 - oy, text, ink);
+        if (pct >= 0)
+            drawText(g, &kFontPercent, 210 - ox + w + 10, 196 - oy, "%", stale ? kMuted : kLime);
+    });
 }
 
 // A card's value: a number in the heavy face and its unit in the small one.
+// The label changes rarely and is drawn on its own; the value is the part that
+// ticks, so only its strip is repainted.
 void wideCardValue(int16_t x, int16_t w, char *drawn, size_t drawnLen, const char *label, const char *value, const char *unit)
 {
     char key[40];
     snprintf(key, sizeof(key), "%s|%s|%s", label, value, unit);
     if (strncmp(key, drawn, drawnLen - 1) == 0)
         return;
+    const char *bar = strchr(drawn, '|');
+    const size_t oldLabelLen = bar != nullptr ? static_cast<size_t>(bar - drawn) : 0;
+    const bool labelChanged = bar == nullptr || oldLabelLen != strlen(label) || strncmp(drawn, label, oldLabelLen) != 0;
     strlcpy(drawn, key, drawnLen);
-    tft.fillRoundRect(x, 222, w, 76, 12, kPanel);
-    drawText(&kFontSmall, x + 14, 247, label, kMuted);
-    const int16_t vw = drawText(&kFontValue, x + 14, 284, value, kWhite);
-    drawText(&kFontSmall, x + 14 + vw + 6, 284, unit, kSoft);
+    if (labelChanged)
+        paintRegion(x + 8, 230, w - 16, 22, kPanel, [&](Adafruit_GFX &g, int16_t ox, int16_t oy) {
+            drawText(g, &kFontSmall, x + 14 - ox, 247 - oy, label, kMuted);
+        });
+    paintRegion(x + 8, 256, w - 16, 36, kPanel, [&](Adafruit_GFX &g, int16_t ox, int16_t oy) {
+        const int16_t vw = drawText(g, &kFontValue, x + 14 - ox, 284 - oy, value, kWhite);
+        drawText(g, &kFontSmall, x + 14 - ox + vw + 6, 284 - oy, unit, kSoft);
+    });
 }
 
 void formatAgeParts(char *value, size_t valueLen, const char **unit, unsigned long ms)
@@ -485,20 +572,22 @@ void renderWide()
     if (strcmp(header, wideHeader) != 0)
     {
         strlcpy(wideHeader, header, sizeof(wideHeader));
-        tft.fillRect(200, 12, 280, 34, kInk);
         char latin[40];
         toLatin1(latin, sizeof(latin), header);
-        const int16_t w = textWidth(&kFontSmall, latin);
-        drawText(&kFontSmall, 462, 35, header, stale ? kOrange : kSoft, 1);
-        tft.fillCircle(462 - w - 12, 30, 5, dot);
+        const int16_t w = textWidth(tft, &kFontSmall, latin);
+        paintRegion(200, 12, 280, 34, kInk, [&](Adafruit_GFX &g, int16_t ox, int16_t oy) {
+            drawText(g, &kFontSmall, 462 - ox, 35 - oy, header, stale ? kOrange : kSoft, 1);
+            g.fillCircle(462 - w - 12 - ox, 30 - oy, 5, dot);
+        });
     }
 
     const char *name = sensorName[0] != '\0' ? sensorName : "Tanque";
     if (strcmp(name, wideName) != 0)
     {
         strlcpy(wideName, name, sizeof(wideName));
-        tft.fillRect(206, 72, 268, 30, kInk);
-        drawText(&kFontText, 214, 94, name, kSoft);
+        paintRegion(206, 72, 268, 30, kInk, [&](Adafruit_GFX &g, int16_t ox, int16_t oy) {
+            drawText(g, &kFontText, 214 - ox, 94 - oy, name, kSoft);
+        });
     }
 
     char distance[12] = "--";
@@ -735,7 +824,8 @@ void serialTest()
         pkt.distanceCm = cm;
         strlcpy(pkt.name, "TESTE", sizeof(pkt.name));
         accept(pkt, 0);
-        Serial.printf("ecra: teste %.0f %%\n", pct);
+        Serial.printf("ecra: teste %.0f %% (maior bloco livre %u)\n", pct,
+                      static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)));
     }
 }
 #endif
