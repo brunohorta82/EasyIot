@@ -1,0 +1,454 @@
+#include "LevelDisplay.h"
+#if defined(ESP32) && defined(LEVEL_DISPLAY)
+
+#include "DeviceLog.h"
+#include "EspNowLevelLink.h"
+#include "LittleFS.h"
+#include <Adafruit_GFX.h>
+#include <Adafruit_ST7789.h>
+#include <ArduinoJson.h>
+#include <Fonts/FreeSansBold24pt7b.h>
+#include <SPI.h>
+#include <WiFi.h>
+#include <math.h>
+#include <string.h>
+
+// The Waveshare ESP32-C6-LCD-1.47 showing one tank.
+//
+// The level arrives over ESP-NOW from the board that measures it (see
+// EspNowLevelLink.h). The first sensor heard becomes this display's sensor and
+// is remembered across power cuts; any other sensor is ignored from then on, so
+// a neighbour's tank cannot take the screen over. Holding BOOT for three seconds
+// forgets the sensor, and the next one heard is adopted.
+//
+// The panel has no font with accents, so the text on it is plain ASCII.
+
+namespace
+{
+// Fixed by the board: the panel is soldered to these pins.
+constexpr int kPinMosi = 6;
+constexpr int kPinSclk = 7;
+constexpr int kPinCs = 14;
+constexpr int kPinDc = 15;
+constexpr int kPinRst = 21;
+constexpr int kPinBacklight = 22;
+constexpr int kPinBoot = 9;
+
+constexpr int16_t kWidth = 172;
+constexpr int16_t kHeight = 320;
+
+// RGB565.
+constexpr uint16_t kBlack = 0x0000;
+constexpr uint16_t kWhite = 0xFFFF;
+constexpr uint16_t kLime = 0x96A0;   // OnOfre green, #97d700
+constexpr uint16_t kOrange = 0xEAC1; // #e8590c
+constexpr uint16_t kRed = 0xF800;
+constexpr uint16_t kGrey = 0x7BEF;
+constexpr uint16_t kDim = 0x39E7;
+
+// The tank drawing.
+constexpr int16_t kTankX = 36;
+constexpr int16_t kTankY = 44;
+constexpr int16_t kTankW = 100;
+constexpr int16_t kTankH = 172;
+constexpr int16_t kTankR = 14;
+constexpr int16_t kWall = 4;
+
+// A sensor reports every few seconds. Two minutes of silence is not a late
+// packet any more: the number on the screen is old and has to look it.
+constexpr unsigned long kStaleAfterMs = 120000ul;
+constexpr unsigned long kUnpairHoldMs = 3000ul;
+
+const char *kStateFile = "/leveldisplay.json";
+
+Adafruit_ST7789 tft(&SPI, kPinCs, kPinDc, kPinRst);
+bool started = false;
+
+// Written by the Wi-Fi task, read by loop().
+portMUX_TYPE rxMux = portMUX_INITIALIZER_UNLOCKED;
+volatile bool rxPending = false;
+EspNowLevelPacket rxPacket;
+uint8_t rxMac[6] = {0};
+int8_t rxRssi = 0;
+
+bool paired = false;
+uint8_t pairedMac[6] = {0};
+
+// What the screen is showing.
+bool hasReading = false;
+bool hasLevel = false;
+float levelPct = 0;
+bool hasDistance = false;
+float distanceCm = 0;
+int8_t lastRssi = 0;
+char sensorName[20] = "";
+unsigned long lastRxMs = 0;
+
+// What was last drawn, so only what changed is drawn again. A full repaint
+// every second flickers visibly on this panel.
+int drawnPct = -2;
+bool drawnStale = false;
+char drawnName[20] = "\x01";
+char drawnLine1[24] = "\x01";
+char drawnLine2[28] = "\x01";
+unsigned long lastTickMs = 0;
+unsigned long bootHeldSince = 0;
+
+void onPacket(const uint8_t *mac, const EspNowLevelPacket &pkt, int8_t rssi)
+{
+    portENTER_CRITICAL(&rxMux);
+    rxPacket = pkt;
+    memcpy(rxMac, mac, 6);
+    rxRssi = rssi;
+    rxPending = true;
+    portEXIT_CRITICAL(&rxMux);
+}
+
+void savePairing()
+{
+    JsonDocument doc;
+    if (paired)
+    {
+        char mac[18];
+        levelLinkFormatMac(pairedMac, mac, sizeof(mac));
+        doc["pm"] = mac;
+    }
+    File f = LittleFS.open(kStateFile, "w");
+    if (!f)
+        return;
+    serializeJson(doc, f);
+    f.close();
+}
+
+void loadPairing()
+{
+    File f = LittleFS.open(kStateFile, "r");
+    if (!f)
+        return;
+    JsonDocument doc;
+    const DeserializationError err = deserializeJson(doc, f);
+    f.close();
+    if (err)
+        return;
+    paired = doc["pm"].is<const char *>() && levelLinkParseMac(doc["pm"].as<const char *>(), pairedMac);
+}
+
+// Keeps what the built-in font can draw; a name with accents loses them rather
+// than showing as boxes.
+void copyAscii(char *out, size_t outLen, const char *in)
+{
+    size_t n = 0;
+    for (; in != nullptr && *in != '\0' && n + 1 < outLen; in++)
+    {
+        const unsigned char c = static_cast<unsigned char>(*in);
+        if (c >= 0x20 && c < 0x7F)
+            out[n++] = static_cast<char>(c);
+    }
+    out[n] = '\0';
+}
+
+void centered(const char *text, int16_t y, uint8_t size, uint16_t color)
+{
+    tft.setFont(nullptr);
+    tft.setTextSize(size);
+    tft.setTextColor(color);
+    const int16_t w = static_cast<int16_t>(strlen(text)) * 6 * size;
+    tft.setCursor((kWidth - w) / 2, y);
+    tft.print(text);
+}
+
+void drawName()
+{
+    const char *shown = sensorName[0] != '\0' ? sensorName : "TANQUE";
+    if (strcmp(shown, drawnName) == 0)
+        return;
+    strlcpy(drawnName, shown, sizeof(drawnName));
+    tft.fillRect(0, 10, kWidth, 22, kBlack);
+    // Thirteen characters fit at this size; a longer name is cut, not shrunk.
+    char cut[14];
+    strlcpy(cut, shown, sizeof(cut));
+    centered(cut, 14, 2, kWhite);
+}
+
+uint16_t colorFor(int pct, bool stale)
+{
+    if (stale)
+        return kGrey;
+    if (pct < 10)
+        return kRed;
+    if (pct < 25)
+        return kOrange;
+    return kLime;
+}
+
+void drawTank(int pct, bool stale)
+{
+    const int16_t ix = kTankX + kWall + 2;
+    const int16_t iy = kTankY + kWall + 2;
+    const int16_t iw = kTankW - 2 * (kWall + 2);
+    const int16_t ih = kTankH - 2 * (kWall + 2);
+    tft.fillRoundRect(kTankX, kTankY, kTankW, kTankH, kTankR, pct < 0 ? kDim : kWhite);
+    tft.fillRoundRect(kTankX + kWall, kTankY + kWall, kTankW - 2 * kWall, kTankH - 2 * kWall, kTankR - kWall, kBlack);
+    // Quarter marks beside the tank, so "about half" reads without the number.
+    for (int q = 1; q <= 3; q++)
+    {
+        const int16_t y = iy + ih - (ih * q) / 4;
+        tft.drawFastHLine(kTankX + kTankW + 5, y, q == 2 ? 10 : 6, kGrey);
+    }
+    if (pct <= 0)
+        return;
+    int16_t lh = static_cast<int16_t>(lroundf(ih * pct / 100.0f));
+    if (lh < 3)
+        lh = 3; // one percent is still water: keep it visible
+    const int16_t r = lh / 2 < 7 ? lh / 2 : 7;
+    tft.fillRoundRect(ix, iy + ih - lh, iw, lh, r, colorFor(pct, stale));
+}
+
+void drawNumber(int pct, bool stale)
+{
+    tft.fillRect(0, 226, kWidth, 48, kBlack);
+    char text[8];
+    if (pct < 0)
+        strlcpy(text, "--", sizeof(text));
+    else
+        snprintf(text, sizeof(text), "%d%%", pct);
+    tft.setFont(&FreeSansBold24pt7b);
+    tft.setTextSize(1);
+    tft.setTextColor(pct < 0 ? kGrey : (stale ? kGrey : kWhite));
+    int16_t x1, y1;
+    uint16_t w, h;
+    tft.getTextBounds(text, 0, 0, &x1, &y1, &w, &h);
+    tft.setCursor((kWidth - static_cast<int16_t>(w)) / 2 - x1, 268);
+    tft.print(text);
+    tft.setFont(nullptr);
+}
+
+void drawLines(const char *line1, uint16_t color1, const char *line2, uint16_t color2)
+{
+    if (strcmp(line1, drawnLine1) != 0)
+    {
+        strlcpy(drawnLine1, line1, sizeof(drawnLine1));
+        tft.fillRect(0, 278, kWidth, 18, kBlack);
+        centered(line1, 279, 2, color1);
+    }
+    if (strcmp(line2, drawnLine2) != 0)
+    {
+        strlcpy(drawnLine2, line2, sizeof(drawnLine2));
+        tft.fillRect(0, 300, kWidth, 12, kBlack);
+        centered(line2, 302, 1, color2);
+    }
+}
+
+void formatAge(char *out, size_t outLen, unsigned long ms)
+{
+    const unsigned long s = ms / 1000ul;
+    if (s < 60)
+        snprintf(out, outLen, "%lu s", s);
+    else if (s < 3600)
+        snprintf(out, outLen, "%lu min", s / 60);
+    else
+        snprintf(out, outLen, "%lu h", s / 3600);
+}
+
+void render()
+{
+    const unsigned long now = millis();
+    const bool stale = hasReading && (now - lastRxMs > kStaleAfterMs);
+    const int pct = (hasReading && hasLevel) ? static_cast<int>(lroundf(constrain(levelPct, 0.0f, 100.0f))) : -1;
+
+    drawName();
+    if (pct != drawnPct || stale != drawnStale)
+    {
+        drawTank(pct, stale);
+        drawNumber(pct, stale);
+        drawnPct = pct;
+        drawnStale = stale;
+    }
+
+    char line1[24];
+    char line2[28];
+    if (!hasReading)
+    {
+        strlcpy(line1, paired ? "sem sinal" : "a aguardar", sizeof(line1));
+        strlcpy(line2, WiFi.status() == WL_CONNECTED ? "sensor nao ouvido" : "sem Wi-Fi", sizeof(line2));
+        drawLines(line1, kGrey, line2, kGrey);
+        return;
+    }
+    char age[12];
+    formatAge(age, sizeof(age), now - lastRxMs);
+    if (stale)
+    {
+        snprintf(line1, sizeof(line1), "ha %s", age);
+        strlcpy(line2, "sem sinal do sensor", sizeof(line2));
+        drawLines(line1, kOrange, line2, kOrange);
+        return;
+    }
+    if (!hasLevel)
+        strlcpy(line1, "sem escala", sizeof(line1)); // the sensor has no empty/full set
+    else if (hasDistance)
+        snprintf(line1, sizeof(line1), "%.1f cm", distanceCm);
+    else
+        line1[0] = '\0';
+    snprintf(line2, sizeof(line2), "ESP-NOW %d dBm  %s", lastRssi, age);
+    drawLines(line1, kGrey, line2, kGrey);
+}
+
+void accept(const EspNowLevelPacket &pkt, int8_t rssi)
+{
+    hasReading = true;
+    hasLevel = (pkt.flags & kLevelFlagHasLevel) != 0 && !isnan(pkt.levelPct);
+    levelPct = hasLevel ? pkt.levelPct : 0;
+    hasDistance = (pkt.flags & kLevelFlagHasDistance) != 0 && !isnan(pkt.distanceCm);
+    distanceCm = hasDistance ? pkt.distanceCm : 0;
+    lastRssi = rssi;
+    copyAscii(sensorName, sizeof(sensorName), pkt.name);
+    lastRxMs = millis();
+}
+
+void takePacket()
+{
+    EspNowLevelPacket pkt;
+    uint8_t mac[6];
+    int8_t rssi;
+    portENTER_CRITICAL(&rxMux);
+    const bool pending = rxPending;
+    if (pending)
+    {
+        pkt = rxPacket;
+        memcpy(mac, rxMac, 6);
+        rssi = rxRssi;
+        rxPending = false;
+    }
+    portEXIT_CRITICAL(&rxMux);
+    if (!pending)
+        return;
+
+    if (!paired)
+    {
+        memcpy(pairedMac, mac, 6);
+        paired = true;
+        savePairing();
+        char text[18];
+        levelLinkFormatMac(mac, text, sizeof(text));
+        deviceLog("ecra: sensor adotado %s", text);
+    }
+    else if (memcmp(pairedMac, mac, 6) != 0)
+    {
+        return; // somebody else's tank
+    }
+    accept(pkt, rssi);
+}
+
+void forgetSensor()
+{
+    paired = false;
+    memset(pairedMac, 0, sizeof(pairedMac));
+    hasReading = false;
+    sensorName[0] = '\0';
+    savePairing();
+    deviceLog("ecra: sensor esquecido");
+}
+
+void watchBootButton()
+{
+    if (digitalRead(kPinBoot) == HIGH)
+    {
+        bootHeldSince = 0;
+        return;
+    }
+    const unsigned long now = millis();
+    if (bootHeldSince == 0)
+    {
+        bootHeldSince = now;
+        return;
+    }
+    if (paired && now - bootHeldSince >= kUnpairHoldMs)
+    {
+        forgetSensor();
+        bootHeldSince = now; // one forget per hold
+    }
+}
+
+#ifdef LEVEL_DISPLAY_SERIAL_TEST
+// Bench aid: "level 63 34.2" on the serial port draws 63 % and 34.2 cm, so the
+// screen can be checked with no sensor in range. It does not pair with anything.
+void serialTest()
+{
+    static char line[32];
+    static size_t len = 0;
+    while (Serial.available())
+    {
+        const char c = static_cast<char>(Serial.read());
+        if (c != '\n' && c != '\r')
+        {
+            if (len + 1 < sizeof(line))
+                line[len++] = c;
+            continue;
+        }
+        line[len] = '\0';
+        len = 0;
+        float pct = 0, cm = 0;
+        const int got = sscanf(line, "level %f %f", &pct, &cm);
+        if (got < 1)
+            continue;
+        EspNowLevelPacket pkt;
+        memset(&pkt, 0, sizeof(pkt));
+        pkt.flags = kLevelFlagHasLevel | (got == 2 ? kLevelFlagHasDistance : 0);
+        pkt.levelPct = pct;
+        pkt.distanceCm = cm;
+        strlcpy(pkt.name, "TESTE", sizeof(pkt.name));
+        accept(pkt, 0);
+        Serial.printf("ecra: teste %.0f %%\n", pct);
+    }
+}
+#endif
+} // namespace
+
+void levelDisplaySetup()
+{
+#if defined(LEVEL_DISPLAY_SERIAL_TEST) && !defined(DEBUG_ONOFRE)
+    // A release build never opens the serial port; the bench command needs it.
+    Serial.begin(115200);
+#endif
+    pinMode(kPinBoot, INPUT_PULLUP);
+    pinMode(kPinBacklight, OUTPUT);
+    digitalWrite(kPinBacklight, LOW);
+
+    SPI.begin(kPinSclk, -1, kPinMosi, kPinCs);
+    tft.init(kWidth, kHeight);
+    tft.setSPISpeed(40000000);
+    tft.setRotation(0);
+    tft.fillScreen(kBlack);
+    digitalWrite(kPinBacklight, HIGH); // only once there is something to show
+    started = true;
+
+    loadPairing();
+    levelLinkOnPacket(onPacket);
+    render();
+    deviceLog("ecra: pronto%s", paired ? ", sensor conhecido" : ", sem sensor");
+}
+
+void levelDisplayLoop()
+{
+    if (!started)
+        return;
+    // The radio comes up after setup(), so this keeps trying until it sticks.
+    levelLinkBegin();
+    takePacket();
+    watchBootButton();
+#ifdef LEVEL_DISPLAY_SERIAL_TEST
+    serialTest();
+#endif
+    const unsigned long now = millis();
+    if (now - lastTickMs < 1000ul && drawnPct != -2)
+    {
+        // Between ticks only a new reading is worth a redraw.
+        const int pct = (hasReading && hasLevel) ? static_cast<int>(lroundf(constrain(levelPct, 0.0f, 100.0f))) : -1;
+        if (pct == drawnPct)
+            return;
+    }
+    lastTickMs = now;
+    render();
+}
+
+#endif
