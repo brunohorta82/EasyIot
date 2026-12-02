@@ -317,6 +317,14 @@ void setup()
 #define DEBUG_SERIAL_BAUD 115200
 #endif
   Serial.begin(DEBUG_SERIAL_BAUD);
+#if defined(ESP32) && ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+  // On a board whose only port is the native USB, a log line waits for the host
+  // to take it. Plugged into a computer with nothing reading the port, every
+  // line waited out its timeout, and a board that logs a lot did little else:
+  // the bench sensor stopped measuring and looked like a radio fault. A log
+  // nobody is reading is worth nothing, so drop it instead of waiting.
+  Serial.setTxTimeoutMs(0);
+#endif
   Serial.println();
   Log.begin(LOG_LEVEL_VERBOSE, &Serial);
 #endif

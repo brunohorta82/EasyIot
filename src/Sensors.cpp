@@ -1650,6 +1650,10 @@ void Sensor::loop()
         // off; telling it where we are lets it tune to the right one.
         levelPkt.channel = static_cast<uint8_t>(WiFi.channel());
         levelLinkBroadcast(levelPkt);
+#ifdef DEBUG_ONOFRE
+        Log.notice("%s tofsense espnow seq=%d canal=%d rssi=%d" CR, tags::sensors,
+                   static_cast<int>(levelPkt.seq), static_cast<int>(levelPkt.channel), static_cast<int>(WiFi.RSSI()));
+#endif
       }
 #endif
 #ifdef DEBUG_ONOFRE

@@ -63,7 +63,12 @@ constexpr unsigned long kUnpairHoldMs = 3000ul;
 // channel, so it looks for it: one channel at a time, long enough on each to
 // catch a sensor that reports every five seconds.
 constexpr unsigned long kChannelDwellMs = 6500ul;
-constexpr unsigned long kChannelLostMs = 20000ul;
+// A channel that has delivered a few readings is the sensor's, and worth
+// waiting on through a long silence: leaving it costs a minute and a half of
+// the other channels. One that has delivered a single packet is only a lead.
+constexpr unsigned long kChannelLostMs = 180000ul;
+constexpr unsigned long kChannelLeadLostMs = 20000ul;
+constexpr uint8_t kChannelProvenAfter = 3;
 
 const char *kStateFile = "/leveldisplay.json";
 
@@ -100,6 +105,9 @@ char drawnLine2[28] = "\x01";
 unsigned long lastTickMs = 0;
 unsigned long bootHeldSince = 0;
 uint8_t huntChannel = 0;
+uint8_t heardHere = 0;      // packets from our sensor since the last channel change
+uint8_t claimedChannel = 0; // the channel the sensor says it is on...
+uint8_t claimedCount = 0;   // ...and in how many packets in a row
 unsigned long lastHopMs = 0;
 unsigned long lastHeardMs = 0; // any packet from our sensor, for the channel hunt
 
@@ -346,14 +354,28 @@ void takePacket()
         return; // somebody else's tank
     }
     lastHeardMs = millis();
-    // Heard on a neighbouring channel: move to the sender's own, where far fewer
-    // packets are lost. Only off the network; joined to an access point the
-    // channel is not ours to change.
-    if (WiFi.status() != WL_CONNECTED && pkt.channel >= 1 && pkt.channel <= 13 &&
-        pkt.channel != static_cast<uint8_t>(WiFi.channel()))
+    if (heardHere < 255)
+        heardHere++;
+    // Neighbouring channels overlap, so the sensor can be heard one channel off,
+    // with more packets lost. Move to the channel it says it is on -- but only
+    // once two packets in a row agree: a single one can be wrong (seen on the
+    // bench: one packet naming a channel the sensor was not on left the display
+    // listening to nothing). And only off the network; joined to an access
+    // point the channel is not ours to change.
+    if (pkt.channel >= 1 && pkt.channel <= 13)
     {
-        esp_wifi_set_channel(pkt.channel, WIFI_SECOND_CHAN_NONE);
-        huntChannel = pkt.channel;
+        claimedCount = (pkt.channel == claimedChannel) ? static_cast<uint8_t>(claimedCount < 255 ? claimedCount + 1 : 255) : 1;
+        claimedChannel = pkt.channel;
+    }
+#ifdef LEVEL_DISPLAY_SERIAL_TEST
+    Serial.printf("ecra: ouvido no canal %d, sensor diz %u\n", WiFi.channel(), pkt.channel);
+#endif
+    if (WiFi.status() != WL_CONNECTED && claimedCount >= 2 &&
+        claimedChannel != static_cast<uint8_t>(WiFi.channel()))
+    {
+        esp_wifi_set_channel(claimedChannel, WIFI_SECOND_CHAN_NONE);
+        huntChannel = claimedChannel;
+        heardHere = 0;
     }
     accept(pkt, rssi);
 #ifdef LEVEL_DISPLAY_SERIAL_TEST
@@ -370,7 +392,8 @@ void huntForSensor()
     if (WiFi.status() == WL_CONNECTED || WiFi.getMode() == WIFI_OFF)
         return;
     const unsigned long now = millis();
-    if (lastHeardMs != 0 && now - lastHeardMs < kChannelLostMs)
+    const unsigned long patience = heardHere >= kChannelProvenAfter ? kChannelLostMs : kChannelLeadLostMs;
+    if (lastHeardMs != 0 && now - lastHeardMs < patience)
         return;
     if (lastHopMs != 0 && now - lastHopMs < kChannelDwellMs)
         return;
@@ -378,6 +401,7 @@ void huntForSensor()
     // Refused while the driver is busy scanning or connecting; the next hop tries again.
     esp_wifi_set_channel(huntChannel, WIFI_SECOND_CHAN_NONE);
     lastHopMs = now;
+    heardHere = 0;
 #ifdef LEVEL_DISPLAY_SERIAL_TEST
     Serial.printf("ecra: a procurar no canal %u\n", huntChannel);
 #endif
