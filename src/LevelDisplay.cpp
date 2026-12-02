@@ -101,6 +101,9 @@ constexpr unsigned long kChannelDwellMs = 6500ul;
 constexpr unsigned long kChannelLostMs = 180000ul;
 constexpr unsigned long kChannelLeadLostMs = 20000ul;
 constexpr uint8_t kChannelProvenAfter = 3;
+// After a power cut the sensor is almost always where it was: listen there first,
+// long enough for three of its reports, before stepping through the others.
+constexpr unsigned long kSavedChannelDwellMs = 16000ul;
 
 const char *kStateFile = "/leveldisplay.json";
 
@@ -116,6 +119,8 @@ int8_t rxRssi = 0;
 
 bool paired = false;
 uint8_t pairedMac[6] = {0};
+uint8_t savedChannel = 0; // where the sensor was last heard, kept across power cuts
+bool savedChannelTried = false;
 
 // What the screen is showing.
 bool hasReading = false;
@@ -126,6 +131,7 @@ float distanceCm = 0;
 int8_t lastRssi = 0;
 char sensorName[20] = "";
 unsigned long lastRxMs = 0;
+bool readingViaCloud = false; // set by the cloud path, once there is one
 
 // What was last drawn, so only what changed is drawn again. A full repaint
 // every second flickers visibly on this panel.
@@ -162,6 +168,8 @@ void savePairing()
         levelLinkFormatMac(pairedMac, mac, sizeof(mac));
         doc["pm"] = mac;
     }
+    if (savedChannel >= 1 && savedChannel <= 13)
+        doc["ch"] = savedChannel;
     File f = LittleFS.open(kStateFile, "w");
     if (!f)
         return;
@@ -180,6 +188,8 @@ void loadPairing()
     if (err)
         return;
     paired = doc["pm"].is<const char *>() && levelLinkParseMac(doc["pm"].as<const char *>(), pairedMac);
+    const int ch = doc["ch"] | 0;
+    savedChannel = (ch >= 1 && ch <= 13) ? static_cast<uint8_t>(ch) : 0;
 }
 
 // Keeps what the built-in font can draw; a name with accents loses them rather
@@ -566,7 +576,9 @@ void renderWide()
     }
     else
     {
-        strlcpy(header, "ESP-NOW", sizeof(header));
+        // Where the reading came from: LOCAL straight from the sensor over the air,
+        // CLOUDIO through the internet (not wired yet: every reading today is local).
+        strlcpy(header, readingViaCloud ? "CLOUDIO" : "LOCAL", sizeof(header));
         dot = kLime;
     }
     if (strcmp(header, wideHeader) != 0)
@@ -658,9 +670,9 @@ void render()
     else
         line1[0] = '\0';
     if (lastRssi != 0)
-        snprintf(line2, sizeof(line2), "ESP-NOW %d dBm  %s", lastRssi, age);
+        snprintf(line2, sizeof(line2), "%s %d dBm  %s", readingViaCloud ? "CLOUDIO" : "LOCAL", lastRssi, age);
     else
-        snprintf(line2, sizeof(line2), "ESP-NOW  %s", age);
+        snprintf(line2, sizeof(line2), "%s  %s", readingViaCloud ? "CLOUDIO" : "LOCAL", age);
     drawLines(line1, kGrey, line2, kGrey);
 }
 
@@ -735,6 +747,19 @@ void takePacket()
         huntChannel = claimedChannel;
         heardHere = 0;
     }
+    // A channel that keeps delivering is worth remembering. Written only when it
+    // changes, so the flash sees one write per move, not one per reading.
+    const uint8_t here = static_cast<uint8_t>(WiFi.channel());
+    if (WiFi.status() != WL_CONNECTED && heardHere >= kChannelProvenAfter && here >= 1 && here <= 13 &&
+        here != savedChannel)
+    {
+        savedChannel = here;
+        savePairing();
+        deviceLog("ecra: canal do sensor %u guardado", static_cast<unsigned>(here));
+#ifdef LEVEL_DISPLAY_SERIAL_TEST
+        Serial.printf("ecra: canal %u guardado\n", static_cast<unsigned>(here));
+#endif
+    }
     accept(pkt, rssi);
 #ifdef LEVEL_DISPLAY_SERIAL_TEST
     Serial.printf("ecra: rx seq=%u nivel=%.1f dist=%.1f rssi=%d canal=%d\n", pkt.seq, pkt.levelPct,
@@ -750,10 +775,39 @@ void huntForSensor()
     if (WiFi.status() == WL_CONNECTED || WiFi.getMode() == WIFI_OFF)
         return;
     const unsigned long now = millis();
+    // Off the network the radio also serves the set-up access point, and Wi-Fi
+    // scans for its network list leave it on whatever channel they ended on.
+    // Seen on the bench: tuned to the sensor's channel, back on another a moment
+    // later. So put it back, at most once a second.
+    static unsigned long lastAssertMs = 0;
+    if (huntChannel >= 1 && huntChannel <= 13 && WiFi.channel() != huntChannel && now - lastAssertMs >= 1000ul)
+    {
+        lastAssertMs = now;
+        esp_wifi_set_channel(huntChannel, WIFI_SECOND_CHAN_NONE);
+    }
     const unsigned long patience = heardHere >= kChannelProvenAfter ? kChannelLostMs : kChannelLeadLostMs;
     if (lastHeardMs != 0 && now - lastHeardMs < patience)
         return;
-    if (lastHopMs != 0 && now - lastHopMs < kChannelDwellMs)
+    if (!savedChannelTried && savedChannel >= 1 && savedChannel <= 13)
+    {
+        savedChannelTried = true;
+        if (esp_wifi_set_channel(savedChannel, WIFI_SECOND_CHAN_NONE) == ESP_OK)
+        {
+            huntChannel = savedChannel;
+            // Counted as a hop that started later, so this one lasts longer.
+            lastHopMs = now + (kSavedChannelDwellMs - kChannelDwellMs);
+            heardHere = 0;
+#ifdef LEVEL_DISPLAY_SERIAL_TEST
+            Serial.printf("ecra: a comecar no canal guardado %u\n", savedChannel);
+#endif
+            return;
+        }
+        // The driver refuses while it is still starting up. Try the saved
+        // channel again on the next pass rather than start the round without it.
+        savedChannelTried = false;
+        return;
+    }
+    if (lastHopMs != 0 && static_cast<long>(now - lastHopMs) < static_cast<long>(kChannelDwellMs))
         return;
     huntChannel = static_cast<uint8_t>(huntChannel % 13 + 1);
     // Refused while the driver is busy scanning or connecting; the next hop tries again.
@@ -769,6 +823,7 @@ void forgetSensor()
 {
     paired = false;
     memset(pairedMac, 0, sizeof(pairedMac));
+    savedChannel = 0;
     hasReading = false;
     sensorName[0] = '\0';
     savePairing();
@@ -859,6 +914,10 @@ void levelDisplaySetup()
     started = true;
 
     loadPairing();
+#ifdef LEVEL_DISPLAY_SERIAL_TEST
+    Serial.printf("ecra: arranque, sensor %s, canal guardado %u\n", paired ? "conhecido" : "por adotar",
+                  static_cast<unsigned>(savedChannel));
+#endif
     levelLinkOnPacket(onPacket);
     render();
     deviceLog("ecra: pronto%s", paired ? ", sensor conhecido" : ", sem sensor");
