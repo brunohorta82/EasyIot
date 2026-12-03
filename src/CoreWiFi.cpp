@@ -563,7 +563,9 @@ void refreshMDNS()
     MDNS.addServiceTxt("bhonofre", "tcp", "mcu", "ESP32");
 #endif
 #ifdef ESP8266
-    MDNS.addServiceTxt("bhonofre", "tcp", "wifi", "ESP8266");
+    // Was published under "wifi", which added a second "wifi" record and left
+    // ESP8266 boards without an "mcu" one; the apps read both.
+    MDNS.addServiceTxt("bhonofre", "tcp", "mcu", "ESP8266");
 #endif
   }
   else
