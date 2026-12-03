@@ -87,6 +87,7 @@ void clearLiveFeatureGraphSafely()
 }
 } // namespace
 
+#ifndef NO_HAN
 void prepareHAN()
 {
     Sensor sensor;
@@ -99,6 +100,7 @@ void prepareHAN()
     strlcpy(sensor.uniqueId, idStr.c_str(), sizeof(sensor.uniqueId));
     config.sensors.push_back(sensor);
 }
+#endif
 
 void prepareLD2410(String name, unsigned int rx, unsigned int tx)
 {
@@ -584,9 +586,11 @@ bool templateSelect(enum Template _template)
     case Template::GARAGE:
         prepareGarage(I18N::GARAGE, DefaultPins::OUTPUT_ONE, DefaultPins::OUTPUT_TWO, DefaultPins::INPUT_TWO, DefaultPins::INPUT_ONE, GARAGE_PUSH, ActuatorControlType::GPIO_OUTPUT);
         break;
+#ifndef NO_HAN
     case HAN_MODULE:
         prepareHAN();
         break;
+#endif
     case TOF_DISTANCE:
         // Only the rangefinder, for the same reason the water meter is alone:
         // this board measures, it does not switch anything, and an invented

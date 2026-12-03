@@ -9,7 +9,9 @@
 #endif
 #include "ConfigOnofre.h"
 #include "WebServer.h"
+#ifndef NO_KNX
 #include <esp-knx-ip.h>
+#endif
 int retryCount = 0;
 unsigned long connectedOn = 0ul;
 extern ConfigOnofre config;
@@ -197,7 +199,9 @@ void SysProvEvent(arduino_event_t *sys_event)
 #endif
     setupWebPanel();
     startWebserver();
+#ifndef NO_KNX
     knx.start();
+#endif
     config.requestCloudIOSync();
     requestMDNSRefresh();
     break;
@@ -463,7 +467,9 @@ void infoCallback(justwifi_messages_t code, char *parameter)
     setupDeviceClock();
     setupWebPanel();
     startWebserver();
+#ifndef NO_KNX
     knx.start();
+#endif
     config.requestCloudIOSync();
     config.startCloudIOWatchdog();
 #ifdef DEBUG_ONOFRE

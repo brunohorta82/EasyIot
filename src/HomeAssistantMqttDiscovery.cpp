@@ -514,6 +514,7 @@ void addToHomeAssistant(Sensor &s)
     serializeJson(object, objectStr);
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
     break;
+#ifndef NO_HAN
   case HAN:
     object["name"] = "Temperature";
     object["uniq_id"] = "temperature" + chip;
@@ -732,6 +733,7 @@ void addToHomeAssistant(Sensor &s)
     serializeJson(object, objectStr);
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
     break;
+#endif
 #ifdef ESP32
 #ifdef DEYE_BLE_SUPPORT
   case DEYE_BLE: // the same payload as the Wi-Fi reader
@@ -932,6 +934,10 @@ namespace
 
 void createHaIrrigation()
 {
+#ifdef NO_IRRIGATION
+  // This firmware carries no scheduler (see Irrigation.cpp): nothing to describe.
+  return;
+#else
   if (!mqttConnected() || !deviceHasValves())
     return;
 
@@ -1048,6 +1054,7 @@ void createHaIrrigation()
     haDevice(object);
     publishHaConfig("button", uniqueId, doc);
   }
+#endif
 }
 
 void publishIrrigationHomeAssistantState()

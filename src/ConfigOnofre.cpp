@@ -1,12 +1,16 @@
 #include "ConfigOnofre.h"
 #include "CoreWiFi.h"
 #include "Mqtt.h"
+#ifndef NO_KNX
 #include <esp-knx-ip.h>
+#endif
 #include "WebServer.h"
 #include "Templates.h"
 #include "LittleFS.h"
 #include "Wire.h"
+#ifndef NO_OLED_DISPLAY
 #include "Images.hpp"
+#endif
 #include <PZEM004Tv30.h>
 #include "HomeAssistantMqttDiscovery.h"
 #include "CloudIO.h"
@@ -68,7 +72,9 @@ static bool featureAccessYieldActive(uint32_t deadline)
          static_cast<int32_t>(deadline - millis()) > 0;
 }
 
+#ifndef NO_KNX
 void actuatoresCallback(message_t const &msg, void *arg);
+#endif
 
 // Kept out of any debug guard: the web panel shows this in release builds, where it
 // is the first thing worth knowing when a device has been misbehaving.
@@ -238,6 +244,7 @@ void ConfigOnofre::i2cDiscovery()
           needsSave = true;
         }
       }
+#ifndef NO_OLED_DISPLAY
       else if (address == Discovery::I2C_SSD1306_ADDRESS)
       {
         // Discovery can be requested again by more than one PZEM sensor. Keep
@@ -268,6 +275,7 @@ void ConfigOnofre::i2cDiscovery()
           }
         }
       }
+#endif
       else if (address == Discovery::I2C_LTR303_ADDRESS)
       {
         if (!isSensorExists(address))
@@ -276,6 +284,7 @@ void ConfigOnofre::i2cDiscovery()
           needsSave = true;
         }
       }
+#ifndef NO_TMF882X
       else if (address == Discovery::I2C_TMF880X_ADDRESS)
       {
         if (!isSensorExists(address))
@@ -284,6 +293,7 @@ void ConfigOnofre::i2cDiscovery()
           needsSave = true;
         }
       }
+#endif
     }
   }
   if (needsSave)
@@ -493,7 +503,9 @@ ConfigOnofre &ConfigOnofre::load()
 #ifdef ESP32
   pinMode(DefaultPins::OUTPUT_TWO, OUTPUT);
 #endif
+#ifndef NO_KNX
   knxIdRegister = knx.callback_register("Actuatores", actuatoresCallback);
+#endif
   if (!LittleFS.exists(configFilenames::config))
   {
     return init();
@@ -2706,6 +2718,7 @@ void ConfigOnofre::loopActuators()
     {
       button.loop();
     }
+#ifndef NO_KNX
     if (wifiConnected() && sw.isKnxSupport())
     {
       knx.loop();
@@ -2721,6 +2734,7 @@ void ConfigOnofre::loopActuators()
         sw.knxSync++;
       }
     }
+#endif
   }
   irrigation.loop();
   endFeatureAccess();

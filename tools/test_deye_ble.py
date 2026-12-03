@@ -133,12 +133,34 @@ class DeyeBleDriverContracts(unittest.TestCase):
         }
         self.assertEqual(
             carrying,
-            {"ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG", "ESP32C6_DEYE_BLE_BENCH"},
+            {"ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG", "ESP32C6_DEYE_BLE_BENCH", "ESP32C6_DEYE"},
         )
         # Never through a shared section that 4 MB or C6 builds extend.
         for shared in ("ESP32_8M", "ESP32_4M", "ESP32_C3", "env:ESP32C6_WATER"):
             self.assertNotIn("deye_ble", parser[shared].get("build_flags", ""), shared)
             self.assertNotIn("deye_ble", parser[shared].get("lib_deps", ""), shared)
+
+    def test_production_bridge_env_has_two_ota_slots_and_its_own_variant(self) -> None:
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        parser.read_string(self.ini)
+        env = parser["env:ESP32C6_DEYE"]
+        table = ROOT / env["board_build.partitions"].strip()
+        rows = [
+            [field.strip() for field in line.split(",")]
+            for line in table.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        apps = [row for row in rows if row[1] == "app"]
+        self.assertEqual([row[2] for row in apps], ["ota_0", "ota_1"])
+        self.assertEqual(int(apps[0][4], 16), int(apps[1][4], 16))
+        # Contiguous and ending exactly at 4 MB: nothing overlaps, nothing is lost.
+        for previous, following in zip(rows, rows[1:]):
+            self.assertEqual(int(previous[3], 16) + int(previous[4], 16), int(following[3], 16))
+        self.assertEqual(int(rows[-1][3], 16) + int(rows[-1][4], 16), 4 * 1024 * 1024)
+        self.assertIn("ONOFRE_OTA_VARIANT='\"ESP32-C6-DEYE\"'", env["build_flags"])
+        # A bridge with a different partition table must only ever get its own image.
+        workflow = (ROOT / ".github/workflows/firmware-ota.yml").read_text(encoding="utf-8")
+        self.assertRegex(workflow, r"env:\s*ESP32C6_DEYE\s*,\s*mcu:\s*ESP32-C6-DEYE\s*,")
 
 
 if __name__ == "__main__":

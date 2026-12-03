@@ -4,6 +4,11 @@
 #include "Constants.h"
 #include <ModbusMaster.h>
 #include <Wire.h>
+
+// HAN_MODE makes the meter the first-boot template; a build without the reader cannot do that.
+#if defined(HAN_MODE) && defined(NO_HAN)
+#error "HAN_MODE needs the HAN reader: do not combine it with NO_HAN"
+#endif
 enum SensorDriver
 {
   INVALID_SENSOR = 999,
@@ -80,12 +85,18 @@ public:
       return 1;
     case PZEM_004T_V03:
     case PZEM_004T_V01:
+#ifndef NO_HAN
     case HAN:
+#endif
     case LTR303X:
     case SHT4X:
+#ifndef NO_TMF882X
     case TMF882X:
+#endif
     case HCSR04:
+#ifndef NO_LD2410
     case LD2410:
+#endif
     case LD2420:
     case LDC1612:
     case TOFSENSE:
@@ -119,7 +130,9 @@ public:
     case DHT_22:
     case PZEM_004T_V03:
     case PZEM_004T_V01:
+#ifndef NO_HAN
     case HAN:
+#endif
     case LTR303X:
     case PIR:
     case RAIN:
@@ -127,9 +140,14 @@ public:
     case WINDOW:
     case DS18B20:
     case SHT4X:
+    // Drivers left out of a build (NO_*) fall through to default and are refused.
+#ifndef NO_TMF882X
     case TMF882X:
+#endif
     case HCSR04:
+#ifndef NO_LD2410
     case LD2410:
+#endif
     case LD2420:
     case LDC1612:
     case TOFSENSE:

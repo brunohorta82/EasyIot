@@ -36,6 +36,9 @@ jobs:
           - { env: ESP32C3_HAN,              mcu: ESP32-C3-HAN,    chip: esp32c3, flash_size: 4MB }
           - { env: ESP32C6_WATER,            mcu: ESP32-C6-GENERIC, chip: esp32c6, flash_size: 4MB }
           - { env: ESP32C6_NANO_WATER,       mcu: ESP32-C6-NANO,   chip: esp32c6, flash_size: 4MB }
+          # The Deye bridge (Bluetooth to the inverter's stick): its own partition
+          # table, so it may only ever be handed its own image.
+          - { env: ESP32C6_DEYE,             mcu: ESP32-C6-DEYE,   chip: esp32c6, flash_size: 4MB }
     steps:
       - uses: actions/checkout@v4
 

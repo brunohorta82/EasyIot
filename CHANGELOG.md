@@ -66,6 +66,20 @@ All notable changes to this project are documented in this file.
 - On ESP32 the local MQTT packet buffer grows past its 1000 bytes when a
   message needs it (a full inverter reading is about 1.1 kB) instead of the
   message being dropped.
+- `ESP32C6_DEYE`: firmware for a 4 MB ESP32-C6 whose only job is to be the
+  Deye Bluetooth bridge, with over-the-air updates. Its partition table
+  (`partitions_custom_c6_deye.csv`) keeps two OTA slots, grown to 0x1F0000
+  (1.94 MB) each by dropping the core-dump partition and leaving 64 KB for the
+  stored configuration. To fit them with 64 KB to spare it leaves out what a
+  bridge has no use for, each behind a new build flag that changes nothing
+  elsewhere: the TMF882X and LD2410 drivers (`NO_TMF882X`, `NO_LD2410`), the
+  PZEM's OLED display (`NO_OLED_DISPLAY`), the irrigation scheduler
+  (`NO_IRRIGATION`: the device reports an empty schedule and refuses edits),
+  KNX (`NO_KNX`) and the HAN meter reader (`NO_HAN`); NimBLE is built without
+  pairing or stored bonds, which the WiBLE stick does not use. A driver left
+  out is refused like an unknown one. It updates from its own OTA variant,
+  `ESP32-C6-DEYE`, added to the release matrix. Moving a board to it from any
+  other table needs a USB erase (Wi-Fi and features are lost).
 
 ### Para testers
 
@@ -100,6 +114,11 @@ All notable changes to this project are documented in this file.
   da rede por sobretensão (uma fase a 253 V ou mais), e «Grid Relay», o relé
   de rede do próprio inversor. Digam-nos se o «Grid Stop» acende nas mesmas
   alturas em que o inversor mostra a paragem.
+- **Ponte Deye numa ESP32-C6 de 4 MB**: há agora um firmware próprio para
+  uma C6 de 4 MB que só serve de ponte Bluetooth para o inversor Deye, com
+  atualizações pela cloud. Não tem rega, KNX, contador HAN nem ecrã OLED.
+  Para passar uma placa para este firmware é preciso apagá-la por USB, e
+  perde-se o Wi-Fi e as funções configuradas.
 
 ## [9.241] - 2026-12-03
 
