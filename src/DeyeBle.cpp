@@ -514,8 +514,12 @@ bool readSettings(JsonVariantConst json, Settings &settings)
 
 void writeSettings(const Settings &settings, JsonObject out)
 {
-  out["deyeBleAddress"] = settings.address;
-  out["deyeBleName"] = settings.name;
+  // const char (&)[N] is stored by ArduinoJson 7 as a linked literal of N-1
+  // bytes: the caller's Settings is a stack copy, so that pointer would dangle
+  // and the padding past the terminator would be serialized. Pass a pointer so
+  // the text up to its terminator is copied into the document.
+  out["deyeBleAddress"] = static_cast<const char *>(settings.address);
+  out["deyeBleName"] = static_cast<const char *>(settings.name);
   out["deyeBleKeep"] = settings.keepConnected;
   out["deyeModel"] = solarman::deyeModelText(static_cast<solarman::DeyeModel>(settings.model));
   out["deyeSlaveId"] = settings.slaveId;

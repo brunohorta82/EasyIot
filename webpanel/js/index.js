@@ -790,11 +790,33 @@ async function api(path, opts) {
 }
 
 /* ---------------- load & render ---------------- */
+// Reads the configuration, retrying a few times: a device short of memory or
+// busy with its features answers 507/409 now and fine a moment later. An empty
+// or non-object body is a failure too, never a configuration.
+async function readConfig() {
+  let lastError = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 1500 * attempt));
+    try {
+      const body = await api("/config");
+      if (body && typeof body === "object" && !Array.isArray(body)) return body;
+      lastError = new Error("empty configuration");
+    } catch (e) {
+      lastError = e;
+      if (e.status === 401 || e.status === 403) break;
+    }
+  }
+  throw lastError;
+}
+
 async function load() {
   try {
-    config = await api("/config");
+    config = await readConfig();
   } catch (e) {
-    toast("Não foi possível ler a configuração", "err");
+    const lowMemory = e && e.status === 507;
+    toast(lowMemory
+      ? "O equipamento está sem memória para mostrar a configuração. Tenta de novo daqui a pouco."
+      : "Não foi possível ler a configuração", "err");
     return;
   }
   removed = [];
@@ -2123,7 +2145,7 @@ document.addEventListener("click", (ev) => {
   if (bdel) {
     if (!armed(bdel, "Confirmar?")) return;
     api("/boiler/remove", { method: "POST" })
-      .then(() => api("/config"))
+      .then(() => readConfig())
       .then((c) => {
         config = c;
         boilerCloseModal();
@@ -3197,8 +3219,11 @@ async function save() {
   btn.textContent = "A guardar…";
   try {
     const saved = await api("/config", { method: "POST", body: JSON.stringify(body) });
-    const restartRequired = saved.restartRequired === true;
-    config = saved;
+    // The save went through (non-2xx throws); an empty reply only lost the
+    // echo, so read the stored configuration back instead of keeping null.
+    const echoed = saved && typeof saved === "object" && !Array.isArray(saved);
+    const restartRequired = echoed && saved.restartRequired === true;
+    config = echoed ? saved : await readConfig();
     removed = [];
     clearDirty();
     toast(restartRequired ? "Guardado — o dispositivo vai reiniciar." : "Guardado", "ok");
@@ -3644,7 +3669,7 @@ document.addEventListener("click", (ev) => {
   if (ledDel) {
     if (!armed(ledDel, "Confirmar?")) return;
     api("/led/remove", { method: "POST" })
-      .then(() => api("/config"))
+      .then(() => readConfig())
       .then((c) => {
         config = c;
         renderOverview(); renderPinout(); renderFeatures(); fillNewFeatureForm(); wireFeatureEvents();
@@ -3891,7 +3916,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // Diagnostics are a snapshot; refresh them while the tab is open.
   setInterval(() => {
     if ($("v-diag").classList.contains("on")) {
-      api("/config").then((c) => { applyDiagnosticsSnapshot(c); renderHeader(); renderDiag(); }).catch(() => {});
+      readConfig().then((c) => { applyDiagnosticsSnapshot(c); renderHeader(); renderDiag(); }).catch(() => {});
       // Left to the buttons otherwise: re-reading it under someone's cursor every
       // ten seconds would move the text they are trying to select.
     }
@@ -3922,7 +3947,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }, 1000);
   setInterval(() => {
     if (!irrigation || !$("v-irrigation").classList.contains("on") || irrDirty) return;
-    api("/config").then((c) => {
+    readConfig().then((c) => {
       const before = irrShape(irrigation);
       irrigation = c.irrigation || irrigation;
       config.irrigation = irrigation;

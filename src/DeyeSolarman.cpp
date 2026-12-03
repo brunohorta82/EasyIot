@@ -341,7 +341,9 @@ bool readSettings(JsonVariantConst json, Settings &settings)
 
 void writeSettings(const Settings &settings, JsonObject out)
 {
-  out["deyeHost"] = settings.host;
+  // Pointers, not arrays: see deyeble::writeSettings (ArduinoJson 7 links a
+  // const char array by address and full length instead of copying it).
+  out["deyeHost"] = static_cast<const char *>(settings.host);
   out["deyeSerial"] = settings.loggerSerial;
   out["deyeModel"] = solarman::deyeModelText(static_cast<solarman::DeyeModel>(settings.model));
   out["deyeSlaveId"] = settings.slaveId;

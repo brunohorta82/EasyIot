@@ -620,6 +620,69 @@ AsyncJsonResponse *errorResponse(const char *cause, int status = 400)
   return responseError;
 }
 
+enum class ConfigPayload
+{
+  OK,
+  NO_MEMORY,
+  UNSTABLE
+};
+
+// Serializes a built document into payload, or reports why it cannot. A
+// document that ran out of memory, or a String that could not grow to hold it,
+// used to go out as an empty 200 the panel read as a null configuration.
+// Pretty output is kept when it fits; compact is the fallback that needs less.
+// A size that changes between measuring and writing means a value points at
+// memory that moved underneath (a linked string): never send that as JSON.
+ConfigPayload serializeConfigPayload(const JsonDocument &document, String &payload)
+{
+  if (document.overflowed() || document.isNull())
+    return ConfigPayload::NO_MEMORY;
+  const size_t pretty = measureJsonPretty(document);
+  size_t expected = pretty;
+  size_t written = 0;
+  if (payload.reserve(pretty))
+    written = serializeJsonPretty(document, payload);
+  else
+  {
+    expected = measureJson(document);
+    if (!payload.reserve(expected))
+      return ConfigPayload::NO_MEMORY;
+    written = serializeJson(document, payload);
+  }
+  if (written == expected)
+    return ConfigPayload::OK;
+#ifdef DEBUG_ONOFRE
+  Log.error("%s config payload: wrote %u of %u measured" CR, tags::system,
+            static_cast<unsigned>(written), static_cast<unsigned>(expected));
+#endif
+  return ConfigPayload::UNSTABLE;
+}
+
+static uint32_t largestFreeBlock()
+{
+#ifdef ESP32
+  return ESP.getMaxAllocHeap();
+#else
+  return ESP.getMaxFreeBlockSize();
+#endif
+}
+
+// 507 with the heap figures, so the panel can say why instead of going blank.
+void sendOutOfMemory(AsyncWebServerRequest *request, const char *cause)
+{
+#ifdef DEBUG_ONOFRE
+  Log.error("%s %s: %s (free %u, largest %u)" CR, tags::system, request->url().c_str(), cause,
+            static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(largestFreeBlock()));
+#endif
+  AsyncJsonResponse *response = errorResponse(cause, 507);
+  JsonVariant &root = response->getRoot();
+  root["result"] = "noMemory";
+  root["freeHeap"] = ESP.getFreeHeap();
+  root["largestBlock"] = largestFreeBlock();
+  response->setLength();
+  request->send(response);
+}
+
 void sendFeatureBusy(AsyncWebServerRequest *request)
 {
 #ifdef DEBUG_ONOFRE
@@ -778,13 +841,21 @@ void loadAPI()
       sendFeatureBusy(request);
       return;
     }
-    AsyncJsonResponse *response = new AsyncJsonResponse();
-    JsonVariant &root = response->getRoot();
-    config.json(root,true);
+    JsonDocument document;
+    JsonVariant root = document.to<JsonObject>();
+    config.json(root, true);
     String payload;
-    serializeJsonPretty(root, payload);
+    const ConfigPayload built = serializeConfigPayload(document, payload);
+    if (built != ConfigPayload::OK)
+    {
+      config.endFeatureAccess();
+      if (built == ConfigPayload::NO_MEMORY)
+        sendOutOfMemory(request, "Not enough memory to read the configuration");
+      else
+        request->send(errorResponse("Configuration could not be serialized", 500));
+      return;
+    }
     config.endFeatureAccess();
-    delete response;
     AsyncWebServerResponse *configResponse = request->beginResponse(200, "application/json", payload);
     configResponse->addHeader("Cache-Control", "no-store");
     request->send(configResponse); });
