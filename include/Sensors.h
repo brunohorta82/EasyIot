@@ -531,6 +531,8 @@ public:
   };
   void loop();
   void notifyState();
+  // The cloud and the web panel only: for a reading Home Assistant must not see.
+  void notifyStateExceptLocalMqtt();
 
 private:
   /** True when the driver keeps a running total rather than only reporting a

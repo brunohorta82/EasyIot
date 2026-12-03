@@ -76,6 +76,13 @@ void Sensor::notifyState()
   sendToServerEvents(uniqueId, state.c_str());
 }
 
+void Sensor::notifyStateExceptLocalMqtt()
+{
+  if (cloudIOConnected())
+    notifyStateToCloudIO(cloudIOreadTopic, state.c_str());
+  sendToServerEvents(uniqueId, state.c_str());
+}
+
 namespace
 {
   /**
