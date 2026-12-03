@@ -163,4 +163,47 @@ struct DeyeReading
  */
 bool decodeDeye(DeyeModel model, const uint16_t *registers, size_t count,
                 DeyeReading &out);
+
+// ---------------------------------------------------------------------------
+// Run state, alarms and faults
+// ---------------------------------------------------------------------------
+//
+// Read after the power figures and only as a best effort: a stopped inverter
+// reports load, CT power and grid energy as zero, and these registers are what
+// tell "stopped" apart from "nothing is happening". Addresses from ha-solarman
+// (deye_p3 and deye_hybrid); not yet checked on hardware.
+
+/** Inverter run state, holding register 500 (3P) / 59 (1P). */
+enum class DeyeRunState : uint16_t
+{
+  STANDBY = 0,
+  SELF_CHECK = 1,
+  NORMAL = 2,
+  ALARM = 3,
+  FAULT = 4,
+};
+
+struct DeyeStatus
+{
+  uint16_t runState;  // DeyeRunState, or whatever the inverter reports
+  uint16_t alarm[2];  // alarm bit field, low word first (553..554 / 101..102)
+  uint16_t fault[4];  // fault bit field, low word first (555..558 / 103..106)
+};
+
+/** The holding-register blocks of the status read, in order. */
+const RegisterBlock *deyeStatusBlocks(DeyeModel model, size_t &blockCount);
+size_t deyeStatusRegisterCount(DeyeModel model);
+constexpr size_t kMaxDeyeStatusRegisters = 8;
+
+/** Decodes the status registers (the blocks of deyeStatusBlocks back to back). */
+bool decodeDeyeStatus(DeyeModel model, const uint16_t *registers, size_t count,
+                      DeyeStatus &out);
+
+/**
+ * The inverter's fault codes as the Deye manual numbers them: bit n of the
+ * 64-bit fault field (first register = least significant word) is F(n+1), so
+ * bit 6 is F07 "DC/DC soft start" and bit 63 is F64 "heatsink temperature".
+ * Writes at most `capacity` codes in ascending order and returns how many.
+ */
+size_t deyeFaultCodes(const DeyeStatus &status, uint8_t *codes, size_t capacity);
 } // namespace solarman

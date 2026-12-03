@@ -46,7 +46,7 @@ falhar a meio.
 | | |
 |---|---|
 | **Temperatura e humidade** | DHT11, DHT21, DHT22, DS18B20, SHT4X |
-| **Energia** | PZEM-004T v1 e v3, contador da rede por **HAN / Modbus**, e inversor híbrido **Deye** lido pela rede através do logger Solarman (só ESP32) |
+| **Energia** | PZEM-004T v1 e v3, contador da rede por **HAN / Modbus**, e inversor híbrido **Deye** lido pela rede através do logger Solarman (só ESP32) ou por Bluetooth através do logger WiBLE (ESP32 de 8 MB) |
 | **Água** | contador de água por indução com o **LDC1612**, lido através do registo do próprio contador |
 | **Presença e movimento** | PIR e radares **LD2410** / **LD2420** |
 | **Distância e nível** | HC-SR04 e TMF882X |

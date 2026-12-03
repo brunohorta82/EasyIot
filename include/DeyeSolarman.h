@@ -37,6 +37,15 @@ struct PollResult
   bool ok;
   char status[40]; // "OK" or a short reason, shown in the panel
   solarman::DeyeReading reading;
+  // Run state and alarm/fault words, read after the figures as a best effort:
+  // false when that second read failed, which never fails the poll.
+  bool hasInverterState;
+  solarman::DeyeStatus inverterState;
+#ifdef DEYE_BLE_SUPPORT
+  // The Bluetooth address of the logger that answered (DEYE_BLE only), so a
+  // logger found by scanning can be told apart and pinned in the panel.
+  char logger[18];
+#endif
 };
 
 enum class StartResult : uint8_t

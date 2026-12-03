@@ -197,12 +197,28 @@ void runPoll(const PollRequest &job, PollResult &out)
     }
     offset += blocks[i].count;
   }
+  // Run state and alarm/fault words on the same connection. A logger or an
+  // inverter firmware that refuses them costs these fields, never the poll.
+  uint16_t statusRegisters[solarman::kMaxDeyeStatusRegisters];
+  const solarman::RegisterBlock *statusBlocks = solarman::deyeStatusBlocks(job.model, blockCount);
+  size_t statusOffset = 0;
+  bool statusOk = true;
+  for (size_t i = 0; statusOk && i < blockCount; i++)
+  {
+    PollResult ignored;
+    memset(&ignored, 0, sizeof(ignored));
+    statusOk = statusOffset + statusBlocks[i].count <= solarman::kMaxDeyeStatusRegisters &&
+               readBlock(client, job, statusBlocks[i], statusRegisters + statusOffset, ignored);
+    statusOffset += statusBlocks[i].count;
+  }
   client.stop();
   if (!solarman::decodeDeye(job.model, registers, offset, out.reading))
   {
     setStatus(out, "mapa de registos inválido");
     return;
   }
+  out.hasInverterState = statusOk && solarman::decodeDeyeStatus(job.model, statusRegisters,
+                                                                statusOffset, out.inverterState);
   out.ok = true;
   setStatus(out, "OK");
 }
@@ -416,7 +432,31 @@ void Sensor::publishDeyeState(const deye::PollResult &result)
     obj["powerImport"] = r.energyImport;
     obj["powerExport"] = r.energyExport;
     obj["production"] = r.production;
+    if (result.hasInverterState)
+    {
+      // Additive: a stopped inverter reads load 0 and CT 0, which on their own
+      // look like a quiet house. runState says which it is (0 standby,
+      // 1 self-check, 2 normal, 3 alarm, 4 fault); "faults" lists the active
+      // Fxx codes and the raw words keep anything the list cannot name.
+      const solarman::DeyeStatus &s = result.inverterState;
+      obj["runState"] = s.runState;
+      JsonArray alarm = obj["alarmWords"].to<JsonArray>();
+      for (uint16_t word : s.alarm)
+        alarm.add(word);
+      JsonArray fault = obj["faultWords"].to<JsonArray>();
+      for (uint16_t word : s.fault)
+        fault.add(word);
+      uint8_t codes[16];
+      const size_t n = solarman::deyeFaultCodes(s, codes, sizeof(codes));
+      JsonArray faults = obj["faults"].to<JsonArray>();
+      for (size_t i = 0; i < n; i++)
+        faults.add(codes[i]);
+    }
   }
+#ifdef DEYE_BLE_SUPPORT
+  if (result.logger[0] != 0)
+    obj["logger"] = result.logger;
+#endif
   obj["status"] = result.status;
   obj["errorCount"] = errorCounter;
   state.clear();

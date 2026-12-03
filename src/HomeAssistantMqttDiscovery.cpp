@@ -609,6 +609,9 @@ void addToHomeAssistant(Sensor &s)
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
     break;
 #ifdef ESP32
+#ifdef DEYE_BLE_SUPPORT
+  case DEYE_BLE: // the same payload as the Wi-Fi reader
+#endif
   case DEYE_SOLARMAN:
   {
     // One entity per key of the inverter payload. grid and batteryPower keep
@@ -633,14 +636,23 @@ void addToHomeAssistant(Sensor &s)
         {"powerImport", "Energy Import", "kWh", "energy", "total_increasing"},
         {"powerExport", "Energy Export", "kWh", "energy", "total_increasing"},
         {"production", "Production", "kWh", "energy", "total_increasing"},
+        // 0 standby, 1 self-check, 2 normal, 3 alarm, 4 fault. A plain number:
+        // no unit, no device class.
+        {"runState", "Run State", nullptr, nullptr, nullptr},
     };
     for (const auto &entity : entities)
     {
       object["name"] = String(s.name) + " " + entity.label;
       object["uniq_id"] = String(entity.key) + uniqueId;
-      object["unit_of_meas"] = entity.unit;
-      object["dev_cla"] = entity.deviceClass;
-      object["stat_cla"] = entity.stateClass;
+      object.remove("unit_of_meas");
+      object.remove("dev_cla");
+      object.remove("stat_cla");
+      if (entity.unit != nullptr)
+        object["unit_of_meas"] = entity.unit;
+      if (entity.deviceClass != nullptr)
+        object["dev_cla"] = entity.deviceClass;
+      if (entity.stateClass != nullptr)
+        object["stat_cla"] = entity.stateClass;
       object["val_tpl"] = String("{{value_json.") + entity.key + "}}";
       objectStr.clear();
       serializeJson(object, objectStr);

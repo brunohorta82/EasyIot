@@ -10,6 +10,9 @@
 #ifdef ESP32
 #include "DeyeSolarman.h"
 #endif
+#ifdef DEYE_BLE_SUPPORT
+#include "DeyeBle.h"
+#endif
 #include <algorithm>
 extern ConfigOnofre config;
 
@@ -431,6 +434,47 @@ int prepareDeyeSolarman(JsonVariantConst json)
     config.generateId(idStr, sensor.name, sensor.driver,
                       static_cast<int>(settings.loggerSerial % 10000u),
                       sizeof(sensor.uniqueId));
+    strlcpy(sensor.uniqueId, idStr.c_str(), sizeof(sensor.uniqueId));
+    for (const auto &actuator : config.actuatores)
+        if (strcmp(actuator.uniqueId, sensor.uniqueId) == 0)
+            return 9;
+    for (const auto &other : config.sensors)
+        if (strcmp(other.uniqueId, sensor.uniqueId) == 0)
+            return 9;
+    config.sensors.push_back(sensor);
+    return 0;
+}
+#endif
+#ifdef DEYE_BLE_SUPPORT
+int prepareDeyeBle(JsonVariantConst json)
+{
+    // The result codes of prepareDeyeSolarman(): 8 for settings the driver
+    // cannot use, 9 for a name that collides with another feature.
+    const char *name = json["name"] | "";
+    if (name[0] == 0 || strlen(name) >= sizeof(Sensor{}.name))
+        return 1;
+    if (!Sensor::isSupportedOnCurrentTarget(SensorDriver::DEYE_BLE))
+        return 3;
+    // Required for the same reason as over IP: the model picks the map.
+    if (json["deyeModel"].isNull())
+        return 8;
+    deyeble::Settings settings;
+    deyeble::defaultSettings(settings);
+    if (!deyeble::readSettings(json, settings))
+        return 8;
+
+    Sensor sensor;
+    strlcpy(sensor.name, name, sizeof(sensor.name));
+    sensor.driver = SensorDriver::DEYE_BLE;
+    deyeble::applySettings(settings, sensor);
+    // No pin to tell two inverters apart: the last two bytes of the logger's
+    // address stand in for it when there is one.
+    int io = 0;
+    if (settings.address[0] != 0)
+        io = static_cast<int>(strtol(settings.address + 12, nullptr, 16) * 256 +
+                              strtol(settings.address + 15, nullptr, 16));
+    String idStr;
+    config.generateId(idStr, sensor.name, sensor.driver, io, sizeof(sensor.uniqueId));
     strlcpy(sensor.uniqueId, idStr.c_str(), sizeof(sensor.uniqueId));
     for (const auto &actuator : config.actuatores)
         if (strcmp(actuator.uniqueId, sensor.uniqueId) == 0)

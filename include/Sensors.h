@@ -26,7 +26,8 @@ enum SensorDriver
   LDC1612 = 95,
   LD2420 = 96,
   TOFSENSE = 97,
-  DEYE_SOLARMAN = 98 // Deye inverter via its Solarman logger: LAN only and no GPIO (ESP32)
+  DEYE_SOLARMAN = 98,
+  DEYE_BLE = 99 // Deye inverters with no GPIO: 98 reads a Solarman logger over the LAN (ESP32) and 99 a WiBLE logger over Bluetooth LE (DEYE_BLE_SUPPORT builds)
 
 };
 
@@ -57,7 +58,7 @@ public:
   // them too: a caller that reads 0 as "unknown driver" must ask this first.
   static bool isPinless(SensorDriver sensorDriver)
   {
-    return sensorDriver == DEYE_SOLARMAN;
+    return sensorDriver == DEYE_SOLARMAN || sensorDriver == DEYE_BLE;
   }
 
   // Configuration topology is part of the driver contract. Keep it in one
@@ -95,6 +96,10 @@ public:
     case DEYE_SOLARMAN:
       return 0; // pinless, not unknown: isPinless() is true
 #endif
+#ifdef DEYE_BLE_SUPPORT
+    case DEYE_BLE:
+      return 0; // pinless, not unknown: isPinless() is true
+#endif
     case INVALID_SENSOR:
     default:
       return 0;
@@ -128,6 +133,10 @@ public:
     case LD2420:
     case LDC1612:
     case TOFSENSE:
+    // DEYE_BLE only in the builds that carry the Bluetooth stack (platformio.ini).
+#ifdef DEYE_BLE_SUPPORT
+    case DEYE_BLE:
+#endif
 #ifdef ESP32
     case DEYE_SOLARMAN:
 #endif
@@ -181,6 +190,11 @@ public:
       return true;
     case DEYE_SOLARMAN:
       // Network only: no pin is claimed, whatever a stored array says.
+      return true;
+#endif
+#ifdef DEYE_BLE_SUPPORT
+    case DEYE_BLE:
+      // Radio only: no pin is claimed, whatever a stored array says.
       return true;
 #endif
     default:
@@ -329,6 +343,10 @@ public:
     case DEYE_SOLARMAN:
       return Family::ENERGY;
 #endif
+#ifdef DEYE_BLE_SUPPORT
+    case DEYE_BLE:
+      return Family::ENERGY;
+#endif
     case INVALID_SENSOR:
       return Family::NONE;
     default:
@@ -383,6 +401,10 @@ public:
     case DEYE_SOLARMAN:
       return FeatureDrivers::DEYE_SOLARMAN;
 #endif
+#ifdef DEYE_BLE_SUPPORT
+    case DEYE_BLE:
+      return FeatureDrivers::DEYE_BLE;
+#endif
     case INVALID_SENSOR:
       return FeatureDrivers::INVALID;
     }
@@ -418,6 +440,22 @@ public:
   /** Hands a poll to the worker or publishes the one that finished. */
   void deyeSolarmanLoop();
   void publishDeyeState(const deye::PollResult &result);
+#endif
+#ifdef DEYE_BLE_SUPPORT
+  /**
+   * Deye inverter behind a WiBLE logger, over Bluetooth LE (DEYE_BLE only).
+   *
+   * deyeModel and deyeSlaveId above apply as well. The address is the stick's
+   * Bluetooth MAC ("AA:BB:CC:DD:EE:FF"); empty means "scan for it", matching
+   * the advertised name against deyeBleName when that is set. The stick takes
+   * one Bluetooth client at a time and the Deye cloud stalls while one stays
+   * connected, so by default every poll connects, reads and disconnects;
+   * deyeBleKeep keeps the link up between polls instead.
+   */
+  char deyeBleAddress[18] = {0};
+  char deyeBleName[32] = {0};
+  bool deyeBleKeep = false;
+  void deyeBleLoop();
 #endif
 
   const bool isInitialized()
@@ -530,6 +568,10 @@ private:
     // Pinless network driver: a stored pin array would be a corrupt record.
     // (On ESP8266 it is unsupported and already refused above.)
     case DEYE_SOLARMAN:
+      return inputs.empty();
+#endif
+#ifdef DEYE_BLE_SUPPORT
+    case DEYE_BLE:
       return inputs.empty();
 #endif
     case INVALID_SENSOR:

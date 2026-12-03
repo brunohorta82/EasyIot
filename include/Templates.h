@@ -11,6 +11,11 @@ int prepareNewFeature(String name, unsigned int input1, unsigned int input2, int
  *  deyeSerial, deyeModel, optional deyeSlaveId and delayRead). 0 on success. */
 int prepareDeyeSolarman(JsonVariantConst json);
 #endif
+#ifdef DEYE_BLE_SUPPORT
+/** Creates a DEYE_BLE feature from POST /features (name, deyeModel, optional
+ *  deyeBleAddress, deyeBleName, deyeBleKeep, deyeSlaveId and delayRead). */
+int prepareDeyeBle(JsonVariantConst json);
+#endif
 void prepareActuator(String name, unsigned int output, unsigned int input, ActuatorDriver driver, ActuatorControlType type);
 int prepareVirtualSwitch(String name, unsigned int input1, unsigned int input2, ActuatorDriver driver);
 void prepareCover(String name, unsigned int outputDown, unsigned int outputUp, unsigned int inputDown, unsigned int inputUp, ActuatorDriver driver, ActuatorControlType type);

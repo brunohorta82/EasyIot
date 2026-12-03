@@ -328,7 +328,9 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         pinless = block_after(
             self.sensor_header, r"static\s+bool\s+isPinless\s*\("
         )
-        self.assertIn("return sensorDriver == DEYE_SOLARMAN;", pinless)
+        self.assertIn(
+            "return sensorDriver == DEYE_SOLARMAN || sensorDriver == DEYE_BLE;", pinless
+        )
 
     def test_water_meter_totaliser_survives_a_configuration_save(self) -> None:
         # The coil counts turns of a target and knows nothing of the water that ran

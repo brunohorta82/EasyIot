@@ -230,6 +230,10 @@ public:
     case SensorDriver::DEYE_SOLARMAN:
       return false; // pinless: there is no slot to validate
 #endif
+#ifdef DEYE_BLE_SUPPORT
+    case SensorDriver::DEYE_BLE:
+      return false; // pinless: there is no slot to validate
+#endif
     case SensorDriver::INVALID_SENSOR:
     default:
       return false;

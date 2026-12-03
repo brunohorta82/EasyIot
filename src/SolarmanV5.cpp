@@ -64,6 +64,17 @@ const RegisterBlock kSinglePhaseBlocks[] = {
     {169, 23}, // 169 grid .. 191 battery current
 };
 
+// Status blocks (ha-solarman deye_p3 / deye_hybrid, unverified on hardware):
+// run state, then the alarm (2 words) and fault (4 words) bit fields.
+const RegisterBlock kThreePhaseStatusBlocks[] = {
+    {0x01F4, 1}, // 500 run state
+    {0x0229, 6}, // 553..554 alarm, 555..558 fault
+};
+const RegisterBlock kSinglePhaseStatusBlocks[] = {
+    {59, 1},  // run state
+    {101, 6}, // 101..102 alarm, 103..106 fault
+};
+
 template <size_t N>
 size_t blockTotal(const RegisterBlock (&blocks)[N])
 {
@@ -368,6 +379,55 @@ bool decodeDeye(DeyeModel model, const uint16_t *registers, size_t count,
     out.batteryCurrent = r.s16(191) / 100.0;
   }
   return true;
+}
+
+const RegisterBlock *deyeStatusBlocks(DeyeModel model, size_t &blockCount)
+{
+  if (model == DeyeModel::SINGLE_PHASE)
+  {
+    blockCount = sizeof(kSinglePhaseStatusBlocks) / sizeof(kSinglePhaseStatusBlocks[0]);
+    return kSinglePhaseStatusBlocks;
+  }
+  blockCount = sizeof(kThreePhaseStatusBlocks) / sizeof(kThreePhaseStatusBlocks[0]);
+  return kThreePhaseStatusBlocks;
+}
+
+size_t deyeStatusRegisterCount(DeyeModel model)
+{
+  return model == DeyeModel::SINGLE_PHASE ? blockTotal(kSinglePhaseStatusBlocks)
+                                          : blockTotal(kThreePhaseStatusBlocks);
+}
+
+bool decodeDeyeStatus(DeyeModel model, const uint16_t *registers, size_t count,
+                      DeyeStatus &out)
+{
+  if (registers == nullptr || count < deyeStatusRegisterCount(model))
+    return false;
+  size_t blockCount = 0;
+  const RegisterBlock *blocks = deyeStatusBlocks(model, blockCount);
+  const RegisterView r(blocks, blockCount, registers);
+  const uint16_t runState = model == DeyeModel::SINGLE_PHASE ? 59 : 0x01F4;
+  const uint16_t alarm = model == DeyeModel::SINGLE_PHASE ? 101 : 0x0229;
+  out.runState = r.u16(runState);
+  for (uint16_t i = 0; i < 2; i++)
+    out.alarm[i] = r.u16(alarm + i);
+  for (uint16_t i = 0; i < 4; i++)
+    out.fault[i] = r.u16(alarm + 2 + i);
+  return true;
+}
+
+size_t deyeFaultCodes(const DeyeStatus &status, uint8_t *codes, size_t capacity)
+{
+  size_t n = 0;
+  for (size_t word = 0; word < 4; word++)
+    for (size_t bit = 0; bit < 16; bit++)
+      if ((status.fault[word] >> bit) & 1u)
+      {
+        if (n == capacity || codes == nullptr)
+          return n;
+        codes[n++] = static_cast<uint8_t>(word * 16 + bit + 1);
+      }
+  return n;
 }
 } // namespace solarman
 #endif

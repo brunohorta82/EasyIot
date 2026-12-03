@@ -117,13 +117,14 @@ class DeyeDriverContracts(unittest.TestCase):
         self.assertIn('obj["inverter"] = "DEYE";', publish)
         for key in ("power", "pv", "grid", "batteryPower", "soc", "batteryVoltage",
                     "batteryCurrent", "voltage", "frequency", "powerImport",
-                    "powerExport", "production", "status", "errorCount", "model"):
+                    "powerExport", "production", "status", "errorCount", "model",
+                    "runState", "faults", "faultWords", "alarmWords"):
             self.assertIn(f'obj["{key}"]', publish, key)
 
     def test_panel_offers_it_only_where_it_runs(self) -> None:
         self.assertIn('{ v: 98, t: "DEYE_SOLARMAN", n: "Inversor Deye (por IP)", pins: 0 }', self.panel)
         self.assertIn("config.deyeSupport === true", self.panel)
-        self.assertIn('"DEYE_SOLARMAN"]', self.panel)  # ENERGY_DRIVERS
+        self.assertIn('"DEYE_SOLARMAN", "DEYE_BLE"]', self.panel)  # ENERGY_DRIVERS
         self.assertIn('root["deyeSupport"] = true;', self.config)
 
 

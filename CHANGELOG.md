@@ -2,6 +2,72 @@
 
 All notable changes to this project are documented in this file.
 
+## [9.242] - 2026-12-03
+
+### Added
+
+- Deye hybrid inverter read over Bluetooth LE through its WiBLE logger stick,
+  as a new sensor driver `DEYE_BLE` (99, family ENERGY). The WiBLE stick has
+  no Modbus TCP port, so `DEYE_SOLARMAN` cannot reach it; this driver writes
+  `AT+INVDATA=8,<Modbus RTU frame>` to the stick's GATT service (0x0922, write
+  0xFEC7, notify 0xFED8) and reassembles the `+ok=<hex>` reply from however
+  many notifications it arrives in. It reads the same register blocks and
+  decodes them with the same map as `DEYE_SOLARMAN`, splitting any block to
+  at most 14 registers per request, and publishes the very same reading
+  (`"inverter":"DEYE"`), so the cloud and the apps need no change.
+- The stick serves one Bluetooth client at a time and the Deye app and cloud
+  stall while one stays connected. By default each poll connects, reads and
+  disconnects (`deyeBleKeep: false`); keeping the link up is a setting. The
+  logger is found by its Bluetooth address, or by scanning (an advertised
+  name containing `deyeBleName`, else the Deye service or a name starting
+  with "DEYE") when no address is set; the address that answered is published
+  as `logger`. New feature fields: `deyeBleAddress`, `deyeBleName`,
+  `deyeBleKeep`; `deyeModel`, `deyeSlaveId` and `delayRead` as over IP.
+- Built with NimBLE-Arduino 2.5.2 (central role only) and only where it fits:
+  ESP32_RELEASE, ESP32_TEST and ESP32_DEBUG (8 MB). The stack costs about
+  232 KB on the classic ESP32 and 373 KB on the C6, so the 4 MB builds
+  (ESP32_4M_*, every C6 and C3 build) do not carry it. A
+  USB-only bench env, `ESP32C6_DEYE_BLE_BENCH`, runs it on a 4 MB C6 with a
+  single-slot partition table (no OTA). The Bluetooth stack starts only when
+  an inverter feature polls, and only with 50 KB of heap free.
+- Both Deye drivers also read the inverter's run state (holding register 500
+  on the three-phase map, 59 on the single-phase) and its alarm and fault
+  words (553..558 / 101..106), after the power figures and as a best effort,
+  and publish them additively: `runState` (0 standby, 1 self-check, 2 normal,
+  3 alarm, 4 fault), `alarmWords`, `faultWords` and `faults` (the active Fxx
+  codes). Addresses from ha-solarman; not yet checked on hardware. Home
+  Assistant gets a «Run State» entity; the panel says when the inverter
+  reports itself stopped, since its zero load and zero grid are then not
+  measurements.
+- Host test for the Bluetooth protocol (`tools/test_deye_ble.cpp`, built and
+  run by `tools/test_deye_ble.py`), with the nine block frames of the ESPHome
+  bridge this replaces as expected commands.
+
+### Para testers
+
+- **Inversor Deye por Bluetooth**: para quem tem um inversor Deye com o
+  logger Bluetooth (WiBLE), que não aparece na rede local e por isso não
+  funciona com «Inversor Deye (por IP)». Nas placas ESP32 de 8 MB há uma
+  função nova, «Inversor Deye (por Bluetooth)», em Funções → Nova função.
+  Não usa pinos: basta escolher o modelo (trifásico ou monofásico); o
+  endereço Bluetooth do logger é opcional — sem ele, a placa procura o
+  logger sozinha, e o nome (normalmente o número de série impresso no
+  logger) ajuda quando há mais do que um. A placa tem de estar ao alcance do
+  logger, a poucos metros.
+- O logger só aceita uma ligação Bluetooth de cada vez. Por isso, em «Ler e
+  desligar» (o modo por omissão), a placa liga-se, lê o inversor e larga o
+  logger logo a seguir, e a app e a cloud da Deye continuam a funcionar. Em
+  «Manter ligado» as leituras ficam mais rápidas, mas a app da Deye deixa de
+  atualizar enquanto a placa estiver ligada. Se aparecer «logger não
+  encontrado», fechem a app da Deye no telemóvel (ela também ocupa a ligação)
+  e confirmem que nenhum outro leitor (por exemplo um ESP32 com ESPHome) está
+  ligado ao logger.
+- Nos dois inversores Deye (por IP e por Bluetooth) o cartão de energia
+  passa a mostrar o estado do inversor e os códigos de avaria (Fxx). Quando o
+  inversor diz que está parado, o cartão avisa que o consumo e a rede a zero
+  não são medições. Digam-nos se o estado e os códigos batem certo com o
+  ecrã do inversor ou com a app da Deye.
+
 ## [9.241] - 2026-12-03
 
 ### Fixed

@@ -16,6 +16,9 @@
 #include "DeviceLog.h"
 #ifdef ESP32
 #include "DeyeSolarman.h"
+#ifdef DEYE_BLE_SUPPORT
+#include "DeyeBle.h"
+#endif
 #endif
 #include <algorithm>
 
@@ -640,6 +643,17 @@ ConfigOnofre &ConfigOnofre::load()
           deye::applySettings(deyeSettings, sensor);
       }
 #endif
+#ifdef DEYE_BLE_SUPPORT
+      if (sensor.driver == SensorDriver::DEYE_BLE)
+      {
+        // Same rule: every field has a default, so older records still load.
+        deyeble::Settings bleSettings;
+        deyeble::defaultSettings(bleSettings);
+        JsonVariantConst stored = d;
+        if (deyeble::readSettings(stored, bleSettings))
+          deyeble::applySettings(bleSettings, sensor);
+      }
+#endif
       sensor.id = featureIds++;
       String family = sensor.familyToText();
       family.toLowerCase();
@@ -780,6 +794,14 @@ bool ConfigOnofre::persist()
       deye::writeSettings(deyeSettings, a);
     }
 #endif
+#ifdef DEYE_BLE_SUPPORT
+    if (ss.driver == SensorDriver::DEYE_BLE)
+    {
+      deyeble::Settings bleSettings;
+      deyeble::settingsOf(ss, bleSettings);
+      deyeble::writeSettings(bleSettings, a);
+    }
+#endif
     JsonArray inputs = a["inputs"].to<JsonArray>();
     for (auto in : ss.inputs)
     {
@@ -874,6 +896,15 @@ void ConfigOnofre::backup(JsonVariant &root)
       deye::Settings deyeSettings;
       deye::settingsOf(sensor, deyeSettings);
       deye::writeSettings(deyeSettings, item);
+    }
+#endif
+#ifdef DEYE_BLE_SUPPORT
+    if (sensor.driver == SensorDriver::DEYE_BLE)
+    {
+      // No secret either: the stick takes any Bluetooth client in range.
+      deyeble::Settings bleSettings;
+      deyeble::settingsOf(sensor, bleSettings);
+      deyeble::writeSettings(bleSettings, item);
     }
 #endif
     JsonArray inputs = item["inputs"].to<JsonArray>();
@@ -1379,6 +1410,16 @@ ConfigUpdateResult preparePinUpdate(ConfigOnofre &cfg, JsonObject &root,
           if (!deye::readSettings(feature, next))
             return ConfigUpdateResult::INVALID_REQUEST;
         }
+#ifdef DEYE_BLE_SUPPORT
+        if (sensor != cfg.sensors.end() &&
+            sensor->driver == SensorDriver::DEYE_BLE)
+        {
+          deyeble::Settings next;
+          deyeble::settingsOf(*sensor, next);
+          if (!deyeble::readSettings(feature, next))
+            return ConfigUpdateResult::INVALID_REQUEST;
+        }
+#endif
       }
 #endif
       if (kind == FeatureKind::ACTUATOR)
@@ -1743,6 +1784,18 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
         if (!deye::readSettings(feature, deyeSettings))
           return ConfigUpdateResult::INVALID_REQUEST;
         deye::writeSettings(deyeSettings, storedFeature);
+      }
+#endif
+#ifdef DEYE_BLE_SUPPORT
+      if (plan.sensorDriver == SensorDriver::DEYE_BLE)
+      {
+        // Nothing is mandatory (no address means "scan"), but a present
+        // field must be valid.
+        deyeble::Settings bleSettings;
+        deyeble::defaultSettings(bleSettings);
+        if (!deyeble::readSettings(feature, bleSettings))
+          return ConfigUpdateResult::INVALID_REQUEST;
+        deyeble::writeSettings(bleSettings, storedFeature);
       }
 #endif
     }
@@ -2254,6 +2307,22 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
             }
           }
 #endif
+#ifdef DEYE_BLE_SUPPORT
+          if (sensor.driver == SensorDriver::DEYE_BLE)
+          {
+            // Validated in preparePinUpdate(); a change is polled right away.
+            deyeble::Settings before;
+            deyeble::settingsOf(sensor, before);
+            deyeble::Settings next = before;
+            if (deyeble::readSettings(feature, next) &&
+                !deyeble::sameSettings(before, next))
+            {
+              deyeble::applySettings(next, sensor);
+              sensor.clearError();
+              sensor.lastRead = 0;
+            }
+          }
+#endif
           FeaturePinPlan *plan = findPlan(pinPlans, id, FeatureKind::SENSOR);
           if (plan != nullptr && plan->inputsProvided)
           {
@@ -2370,6 +2439,10 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
     // The panel offers the Deye inverter only where the driver can run; the
     // ESP8266 omits the key, which the panel reads as "not supported".
     root["deyeSupport"] = true;
+#endif
+#ifdef DEYE_BLE_SUPPORT
+    // Only the builds that carry the Bluetooth stack offer the BLE reader.
+    root["deyeBleSupport"] = true;
 #endif
 #ifdef ESP32
     JsonArray inputOnly = root["inputOnlyPins"].to<JsonArray>();
@@ -2497,6 +2570,15 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
       deye::Settings deyeSettings;
       deye::settingsOf(s, deyeSettings);
       deye::writeSettings(deyeSettings, a);
+      a["delayRead"] = s.delayRead;
+    }
+#endif
+#ifdef DEYE_BLE_SUPPORT
+    if (allFields && s.driver == SensorDriver::DEYE_BLE)
+    {
+      deyeble::Settings bleSettings;
+      deyeble::settingsOf(s, bleSettings);
+      deyeble::writeSettings(bleSettings, a);
       a["delayRead"] = s.delayRead;
     }
 #endif

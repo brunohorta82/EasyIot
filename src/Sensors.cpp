@@ -291,7 +291,7 @@ void Sensor::loop()
 #ifdef HAN_MODE
       // The restart unwedges the HAN UART. An inverter on the LAN that stays
       // offline is not fixed by rebooting this board, so it never counts.
-      if (errorCounter >= 5 && driver != DEYE_SOLARMAN)
+      if (errorCounter >= 5 && driver != DEYE_SOLARMAN && driver != DEYE_BLE)
       {
         config.requestRestart();
         return;
@@ -315,6 +315,14 @@ void Sensor::loop()
     // never held across a network timeout.
     deyeSolarmanLoop();
     break;
+#endif
+#ifdef DEYE_BLE_SUPPORT
+  case DEYE_BLE:
+    // Same hand-over as above; the radio work runs on DeyeBle.cpp's task.
+    deyeBleLoop();
+    break;
+#endif
+#ifdef ESP32
   case TMF882X:
   {
     if (lastRead + delayRead < millis())

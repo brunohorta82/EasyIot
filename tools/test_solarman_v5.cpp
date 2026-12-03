@@ -302,6 +302,43 @@ static void testSinglePhaseMap()
   CHECK(near(d.batteryCurrent, 191 / 100.0));
 }
 
+// Run state, alarm and fault words: every address inside the status blocks,
+// and the Fxx numbering of the fault bits.
+static void testStatusMap(DeyeModel model, uint16_t runState, uint16_t alarm)
+{
+  size_t n = 0;
+  const RegisterBlock *blocks = deyeStatusBlocks(model, n);
+  std::vector<uint16_t> regs;
+  for (size_t b = 0; b < n; b++)
+    for (uint16_t i = 0; i < blocks[b].count; i++)
+      regs.push_back(static_cast<uint16_t>(blocks[b].start + i));
+  CHECK(regs.size() == deyeStatusRegisterCount(model));
+  CHECK(regs.size() <= kMaxDeyeStatusRegisters);
+  DeyeStatus st;
+  CHECK(decodeDeyeStatus(model, regs.data(), regs.size(), st));
+  CHECK(st.runState == runState);
+  CHECK(st.alarm[0] == alarm && st.alarm[1] == alarm + 1);
+  for (uint16_t i = 0; i < 4; i++)
+    CHECK(st.fault[i] == alarm + 2 + i);
+  CHECK(!decodeDeyeStatus(model, regs.data(), regs.size() - 1, st));
+}
+
+static void testFaultCodes()
+{
+  DeyeStatus st;
+  memset(&st, 0, sizeof(st));
+  uint8_t codes[8];
+  CHECK(deyeFaultCodes(st, codes, sizeof(codes)) == 0);
+  // Bits 6 and 12 of the first word, bit 63 of the last: F07, F13, F64.
+  st.fault[0] = 0x1040;
+  st.fault[3] = 0x8000;
+  CHECK(deyeFaultCodes(st, codes, sizeof(codes)) == 3);
+  CHECK(codes[0] == 7 && codes[1] == 13 && codes[2] == 64);
+  CHECK(deyeFaultCodes(st, codes, 2) == 2);
+  st.fault[1] = 0xFFFF;
+  CHECK(deyeFaultCodes(st, codes, sizeof(codes)) == sizeof(codes));
+}
+
 static void testModelText()
 {
   DeyeModel m = DeyeModel::THREE_PHASE;
@@ -347,6 +384,9 @@ int main()
   testHeartbeatIsSkipped();
   testThreePhaseMap();
   testSinglePhaseMap();
+  testStatusMap(DeyeModel::THREE_PHASE, 0x01F4, 0x0229);
+  testStatusMap(DeyeModel::SINGLE_PHASE, 59, 101);
+  testFaultCodes();
   testModelText();
   if (failures)
   {
