@@ -2,6 +2,28 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- HAN: two keys of the reading were published with a stray parenthesis
+  (`reactiveEnergyRI)` and `activeEnergyExport)`), while Home Assistant's
+  discovery reads `reactiveEnergyRI` and `activeEnergyExport`, so those two
+  entities never received a value. A host test now checks that every key
+  Home Assistant reads for the HAN is one the driver publishes.
+
+### Documentation
+
+- README: only the panel's own login can be changed in the panel (Sistema →
+  Acesso e cópia); the access point's password cannot.
+- LED_STRIP_README: 31 effects, all sent to Home Assistant (it said 24 and
+  listed 10).
+
+### Para testers
+
+- **Contador HAN no Home Assistant**: as entidades da energia reativa e da
+  energia ativa exportada passam a ter valor; até aqui ficavam sempre vazias.
+
 ## [9.240] - 2026-12-03
 
 ### Added

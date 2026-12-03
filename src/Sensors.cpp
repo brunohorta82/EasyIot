@@ -1053,9 +1053,9 @@ void Sensor::loop()
                                     modbus->getResponseBuffer(7) << 16;
         obj["reactiveEnergyRC"] = modbus->getResponseBuffer(10) |
                                   modbus->getResponseBuffer(9) << 16;
-        obj["reactiveEnergyRI)"] = modbus->getResponseBuffer(12) |
+        obj["reactiveEnergyRI"] = modbus->getResponseBuffer(12) |
                                    modbus->getResponseBuffer(11) << 16;
-        obj["activeEnergyExport)"] = modbus->getResponseBuffer(14) |
+        obj["activeEnergyExport"] = modbus->getResponseBuffer(14) |
                                      modbus->getResponseBuffer(13) << 16;
       }
 
