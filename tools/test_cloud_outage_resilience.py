@@ -112,10 +112,19 @@ class CloudOutageResilience(unittest.TestCase):
         # what separates a real count from whatever was already there.
         self.assertIn("kCloudRecoveryMagic", read)
 
-    def test_a_connection_clears_the_restart_streak(self) -> None:
+    def test_only_a_connection_that_holds_clears_the_restart_streak(self) -> None:
+        # Clearing it the moment the link came up let a failure that strikes
+        # after connecting restart the board every thirty seconds for ever: the
+        # cap was never reached (a PZEM, 3 Dec 2026).
         self.assertIn("void clearCloudMqttRecoveryRestarts()", CLOUD)
         connected = CLOUD[CLOUD.index('deviceLog("cloud mqtt ligado");'):]
-        self.assertIn("clearCloudMqttRecoveryRestarts();", connected[:400])
+        self.assertNotIn("clearCloudMqttRecoveryRestarts();", connected[:400])
+        self.assertIn("cloudMqttStreakPending = true;", connected[:400])
+        service = block_after(CLOUD, r"void\s+serviceCloudIOMqtt\s*\(\s*\)")
+        held = service[service.index("if (cloudMqttStreakPending)"):]
+        self.assertIn("kCloudMqttStableForMs", held)
+        self.assertLess(held.index("kCloudMqttStableForMs"), held.index("clearCloudMqttRecoveryRestarts();"))
+        self.assertRegex(CLOUD, r"const uint32_t kCloudMqttStableForMs = \d{5,};")
 
     # --- the log is now written from more than one context -----------------
 

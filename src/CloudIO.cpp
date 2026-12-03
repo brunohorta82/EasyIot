@@ -170,6 +170,14 @@ bool cloudMqttTransitionTimedOut()
 // that is not a stuck transport, it is an outage, and restarting into one is a
 // loop the user sees as "the device will not start".
 const uint32_t kCloudMqttMaxRecoveryRestarts = 3;
+// How long the cloud link has to stay up before the streak counts as broken.
+// Clearing it the moment the link came up meant a failure that strikes after
+// connecting (a hang in the disconnect that follows, say) restarted the board
+// every thirty seconds for ever: each boot connected, cleared the count and
+// went round again, so the cap was never reached (a PZEM, 3 Dec 2026).
+const uint32_t kCloudMqttStableForMs = 120000;
+uint32_t cloudMqttConnectedAt = 0;
+bool cloudMqttStreakPending = false;
 // RTC memory survives ESP.restart() but not a power cut, which is the lifetime
 // this counter wants: a run of failed recoveries must stop retrying, and
 // unplugging the device must give it a clean start. Flash is the wrong place --
@@ -637,9 +645,11 @@ void serviceCloudIOMqtt()
     Log.info("----------------------------------------------" CR);
 #endif
     deviceLog("cloud mqtt ligado");
-    // The transport came up, so whatever the earlier restarts were chasing is
-    // gone. Clear the streak or the next unrelated hiccup starts from three.
-    clearCloudMqttRecoveryRestarts();
+    // Only once the link has held for a while is whatever the earlier restarts
+    // were chasing really gone; then the streak is cleared, or the next
+    // unrelated hiccup would start from three. See kCloudMqttStableForMs.
+    cloudMqttConnectedAt = millis();
+    cloudMqttStreakPending = true;
   }
   else if (event == CloudMqttTransportEvent::DISCONNECTED)
   {
@@ -656,6 +666,17 @@ void serviceCloudIOMqtt()
   {
     requestCloudMqttRecoveryRestart();
     return;
+  }
+
+  if (cloudMqttStreakPending)
+  {
+    if (cloudMqttTransportState != CloudMqttTransportState::CONNECTED)
+      cloudMqttStreakPending = false; // dropped before it proved stable
+    else if (static_cast<uint32_t>(millis() - cloudMqttConnectedAt) >= kCloudMqttStableForMs)
+    {
+      cloudMqttStreakPending = false;
+      clearCloudMqttRecoveryRestarts();
+    }
   }
 
   if (stagedCloudMqttRuntimePending)
