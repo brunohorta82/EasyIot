@@ -1,0 +1,429 @@
+#ifdef ESP32
+#include "DeyeSolarman.h"
+#include <Arduino.h>
+#include <ArduinoJson.h>
+#include <WiFi.h>
+#include <atomic>
+#include <string.h>
+#include "Sensors.h"
+#include "DeviceLog.h"
+#include "ConfigOnofre.h" // brings ArduinoLog for the debug build
+
+namespace deye
+{
+namespace
+{
+using solarman::FrameStatus;
+
+// One poll at a time for the whole device. featuresTask is the only writer of
+// QUEUED and the only reader of DONE; the worker owns RUNNING and DONE. The
+// atomic phase orders every access to the shared request and result.
+enum Phase : uint8_t
+{
+  IDLE,
+  QUEUED,
+  RUNNING,
+  DONE,
+};
+std::atomic<uint8_t> phase{IDLE};
+char owner[sizeof(Sensor{}.uniqueId)] = {0};
+PollRequest pending{};
+PollResult finished{};
+uint32_t finishedAt = 0;
+TaskHandle_t worker = nullptr;
+uint8_t sequence = 0;
+
+// A result nobody collected within this window belongs to a feature that was
+// removed or reconfigured mid-poll; another feature may then reuse the slot.
+constexpr uint32_t kAbandonedResultMs = 10000;
+constexpr uint32_t kWorkerStackBytes = 6144;
+
+void setStatus(PollResult &out, const char *text)
+{
+  strlcpy(out.status, text, sizeof(out.status));
+}
+
+void describeFailure(const solarman::ParseResult &r, PollResult &out)
+{
+  switch (r.status)
+  {
+  case FrameStatus::BAD_LENGTH:
+    setStatus(out, "trama do logger inválida");
+    break;
+  case FrameStatus::BAD_CHECKSUM:
+    setStatus(out, "checksum inválido");
+    break;
+  case FrameStatus::BAD_SERIAL:
+    setStatus(out, "número de série errado");
+    break;
+  case FrameStatus::NO_MODBUS:
+    setStatus(out, "inversor não respondeu ao logger");
+    break;
+  case FrameStatus::BAD_MODBUS_CRC:
+    setStatus(out, "CRC Modbus inválido");
+    break;
+  case FrameStatus::MODBUS_EXCEPTION:
+    snprintf(out.status, sizeof(out.status), "exceção Modbus %u",
+             static_cast<unsigned int>(r.exceptionCode));
+    break;
+  case FrameStatus::BAD_MODBUS_FRAME:
+  default:
+    setStatus(out, "resposta Modbus inválida");
+    break;
+  }
+}
+
+// Sends one read request and waits for its reply on the open connection.
+// Heartbeats, stale replies and line noise are dropped; anything malformed
+// that does claim to be our reply ends the poll.
+bool readBlock(WiFiClient &client, const PollRequest &job,
+               const solarman::RegisterBlock &block, uint16_t *registers,
+               PollResult &out)
+{
+  uint8_t request[solarman::kRequestFrameSize];
+  const uint8_t seq = ++sequence;
+  const size_t requestLength = solarman::buildReadRequest(
+      request, sizeof(request), job.loggerSerial, seq, job.slaveId,
+      block.start, block.count);
+  if (requestLength == 0)
+  {
+    setStatus(out, "pedido inválido");
+    return false;
+  }
+  // Whatever is still buffered (a late reply, a heartbeat) predates this request.
+  while (client.available() > 0)
+    client.read();
+  if (client.write(request, requestLength) != requestLength)
+  {
+    setStatus(out, "falha ao enviar ao logger");
+    return false;
+  }
+
+  const solarman::ExpectedReply expected{job.loggerSerial, seq, job.slaveId,
+                                         block.count};
+  uint8_t buffer[solarman::kMaxFrameSize];
+  size_t buffered = 0;
+  size_t skipRemaining = 0; // tail of a skipped frame still in flight
+  const uint32_t started = millis();
+  while (millis() - started < kReadTimeoutMs)
+  {
+    const int available = client.available();
+    if (available <= 0)
+    {
+      if (!client.connected())
+      {
+        setStatus(out, "o logger fechou a ligação");
+        return false;
+      }
+      vTaskDelay(pdMS_TO_TICKS(10));
+      continue;
+    }
+    if (skipRemaining > 0)
+    {
+      uint8_t scratch[32];
+      size_t chunk = skipRemaining < sizeof(scratch) ? skipRemaining : sizeof(scratch);
+      if (chunk > static_cast<size_t>(available))
+        chunk = available;
+      const int dropped = client.read(scratch, chunk);
+      if (dropped > 0)
+        skipRemaining -= dropped;
+      continue;
+    }
+    size_t room = sizeof(buffer) - buffered;
+    if (room > static_cast<size_t>(available))
+      room = available;
+    const int got = client.read(buffer + buffered, room);
+    if (got > 0)
+      buffered += got;
+
+    while (buffered > 0)
+    {
+      const solarman::ParseResult r =
+          solarman::parseReadResponse(buffer, buffered, expected, registers);
+      if (r.status == FrameStatus::OK)
+        return true;
+      if (r.status == FrameStatus::NEED_MORE)
+        break;
+      if (solarman::isFatal(r.status))
+      {
+        describeFailure(r, out);
+        return false;
+      }
+      // SKIPPED / RESYNC / STALE_SEQUENCE: drop it and look again.
+      size_t drop = r.consumed;
+      if (drop > buffered)
+      {
+        skipRemaining = drop - buffered;
+        drop = buffered;
+      }
+      memmove(buffer, buffer + drop, buffered - drop);
+      buffered -= drop;
+    }
+    // A full buffer always holds a complete frame (kMaxFrameSize bounds the
+    // accepted length), so this only guards against a parser bug.
+    if (buffered == sizeof(buffer))
+      buffered = 0;
+  }
+  setStatus(out, "sem resposta do logger");
+  return false;
+}
+
+void runPoll(const PollRequest &job, PollResult &out)
+{
+  memset(&out, 0, sizeof(out));
+  WiFiClient client;
+  if (!client.connect(job.host, solarman::kLoggerPort, kConnectTimeoutMs))
+  {
+    setStatus(out, "logger inacessível");
+    return;
+  }
+  client.setNoDelay(true);
+
+  // One connection for the whole cycle: the logger serves a single client
+  // slowly, and reconnecting per block multiplies the handshakes.
+  uint16_t registers[solarman::kMaxDeyeRegisters];
+  size_t blockCount = 0;
+  const solarman::RegisterBlock *blocks = solarman::deyeBlocks(job.model, blockCount);
+  size_t offset = 0;
+  for (size_t i = 0; i < blockCount; i++)
+  {
+    if (offset + blocks[i].count > solarman::kMaxDeyeRegisters ||
+        !readBlock(client, job, blocks[i], registers + offset, out))
+    {
+      if (out.status[0] == 0)
+        setStatus(out, "mapa de registos inválido");
+      client.stop();
+      return;
+    }
+    offset += blocks[i].count;
+  }
+  client.stop();
+  if (!solarman::decodeDeye(job.model, registers, offset, out.reading))
+  {
+    setStatus(out, "mapa de registos inválido");
+    return;
+  }
+  out.ok = true;
+  setStatus(out, "OK");
+}
+
+void workerTask(void *)
+{
+  for (;;)
+  {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    if (phase.load(std::memory_order_acquire) != QUEUED)
+      continue;
+    phase.store(RUNNING, std::memory_order_release);
+    const PollRequest job = pending;
+    PollResult out;
+    runPoll(job, out);
+    finished = out;
+    finishedAt = millis();
+    phase.store(DONE, std::memory_order_release);
+  }
+}
+} // namespace
+
+void defaultSettings(Settings &settings)
+{
+  memset(&settings, 0, sizeof(settings));
+  settings.model = static_cast<uint8_t>(solarman::DeyeModel::THREE_PHASE);
+  settings.slaveId = 1;
+  settings.delayRead = constantsConfig::deyeReadDelay;
+}
+
+void settingsOf(const Sensor &sensor, Settings &settings)
+{
+  strlcpy(settings.host, sensor.deyeHost, sizeof(settings.host));
+  settings.loggerSerial = sensor.deyeSerial;
+  settings.model = sensor.deyeModel;
+  settings.slaveId = sensor.deyeSlaveId;
+  settings.delayRead = sensor.delayRead;
+}
+
+void applySettings(const Settings &settings, Sensor &sensor)
+{
+  strlcpy(sensor.deyeHost, settings.host, sizeof(sensor.deyeHost));
+  sensor.deyeSerial = settings.loggerSerial;
+  sensor.deyeModel = settings.model;
+  sensor.deyeSlaveId = settings.slaveId;
+  sensor.delayRead = settings.delayRead;
+}
+
+bool readSettings(JsonVariantConst json, Settings &settings)
+{
+  JsonVariantConst host = json["deyeHost"];
+  if (!host.isNull())
+  {
+    if (!host.is<const char *>() || !solarman::validLoggerHost(host.as<const char *>()))
+      return false;
+    strlcpy(settings.host, host.as<const char *>(), sizeof(settings.host));
+  }
+  JsonVariantConst serial = json["deyeSerial"];
+  if (!serial.isNull())
+  {
+    // The stick prints it in decimal and it uses all 32 bits (2712345678...).
+    if (!serial.is<uint32_t>() || serial.as<uint32_t>() == 0)
+      return false;
+    settings.loggerSerial = serial.as<uint32_t>();
+  }
+  JsonVariantConst model = json["deyeModel"];
+  if (!model.isNull())
+  {
+    solarman::DeyeModel parsed;
+    if (!model.is<const char *>() ||
+        !solarman::deyeModelFromText(model.as<const char *>(), parsed))
+      return false;
+    settings.model = static_cast<uint8_t>(parsed);
+  }
+  JsonVariantConst slave = json["deyeSlaveId"];
+  if (!slave.isNull())
+  {
+    // 1..247 are the Modbus unicast addresses.
+    if (!slave.is<unsigned int>() || slave.as<unsigned int>() < 1 ||
+        slave.as<unsigned int>() > 247)
+      return false;
+    settings.slaveId = static_cast<uint8_t>(slave.as<unsigned int>());
+  }
+  JsonVariantConst delay = json["delayRead"];
+  if (!delay.isNull())
+  {
+    if (!delay.is<unsigned long>() ||
+        delay.as<unsigned long>() < constantsConfig::deyeMinReadDelay ||
+        delay.as<unsigned long>() > constantsConfig::deyeMaxReadDelay)
+      return false;
+    settings.delayRead = delay.as<unsigned long>();
+  }
+  return settings.host[0] != 0 && settings.loggerSerial != 0 &&
+         (settings.model == static_cast<uint8_t>(solarman::DeyeModel::SINGLE_PHASE) ||
+          settings.model == static_cast<uint8_t>(solarman::DeyeModel::THREE_PHASE));
+}
+
+void writeSettings(const Settings &settings, JsonObject out)
+{
+  out["deyeHost"] = settings.host;
+  out["deyeSerial"] = settings.loggerSerial;
+  out["deyeModel"] = solarman::deyeModelText(static_cast<solarman::DeyeModel>(settings.model));
+  out["deyeSlaveId"] = settings.slaveId;
+}
+
+StartResult startPoll(const char *who, const PollRequest &request)
+{
+  const uint8_t now = phase.load(std::memory_order_acquire);
+  if (now == QUEUED || now == RUNNING)
+    return StartResult::BUSY;
+  if (now == DONE && strcmp(owner, who) != 0 &&
+      millis() - finishedAt < kAbandonedResultMs)
+    return StartResult::BUSY;
+  if (worker == nullptr &&
+      xTaskCreate(workerTask, "Deye-Solarman", kWorkerStackBytes, nullptr,
+                  tskIDLE_PRIORITY + 1, &worker) != pdPASS)
+  {
+    worker = nullptr;
+    return StartResult::FAILED;
+  }
+  strlcpy(owner, who, sizeof(owner));
+  pending = request;
+  phase.store(QUEUED, std::memory_order_release);
+  xTaskNotifyGive(worker);
+  return StartResult::STARTED;
+}
+
+bool pollInFlight(const char *who)
+{
+  const uint8_t now = phase.load(std::memory_order_acquire);
+  return (now == QUEUED || now == RUNNING) && strcmp(owner, who) == 0;
+}
+
+bool takeResult(const char *who, PollResult &result)
+{
+  if (phase.load(std::memory_order_acquire) != DONE || strcmp(owner, who) != 0)
+    return false;
+  result = finished;
+  phase.store(IDLE, std::memory_order_release);
+  return true;
+}
+} // namespace deye
+
+void Sensor::deyeSolarmanLoop()
+{
+  deye::PollResult result;
+  if (deye::takeResult(uniqueId, result))
+  {
+    publishDeyeState(result);
+    return;
+  }
+  if (deye::pollInFlight(uniqueId) || lastRead + delayRead >= millis())
+    return;
+
+  deye::PollRequest request{};
+  strlcpy(request.host, deyeHost, sizeof(request.host));
+  request.loggerSerial = deyeSerial;
+  request.model = static_cast<solarman::DeyeModel>(deyeModel);
+  request.slaveId = deyeSlaveId;
+  switch (deye::startPoll(uniqueId, request))
+  {
+  case deye::StartResult::STARTED:
+    lastRead = millis();
+    break;
+  case deye::StartResult::BUSY:
+    break; // another inverter feature is polling; the next pass retries
+  case deye::StartResult::FAILED:
+    lastRead = millis();
+    memset(&result, 0, sizeof(result));
+    strlcpy(result.status, "sem memória para o leitor", sizeof(result.status));
+    publishDeyeState(result);
+    break;
+  }
+}
+
+void Sensor::publishDeyeState(const deye::PollResult &result)
+{
+  // Count the failure before reporting it, so the payload carries this one.
+  // The device log gets the transitions only: a logger that stays offline
+  // would otherwise fill it with the same line every minute.
+  if (!result.ok)
+  {
+    if (!deyeLastFailed)
+      deviceLog("deye %s: %s", uniqueId, result.status);
+    setError();
+  }
+  else if (deyeLastFailed)
+  {
+    deviceLog("deye %s: leitura recuperada", uniqueId);
+  }
+  deyeLastFailed = !result.ok;
+
+  JsonDocument doc;
+  JsonObject obj = doc.to<JsonObject>();
+  // The cloud recognises this message by the "inverter" key and splits it
+  // into its four meters (load, solar, grid, battery).
+  obj["inverter"] = "DEYE";
+  if (result.ok)
+  {
+    const solarman::DeyeReading &r = result.reading;
+    obj["model"] = solarman::deyeModelText(static_cast<solarman::DeyeModel>(deyeModel));
+    obj["power"] = r.load;
+    obj["pv"] = r.pv;
+    obj["grid"] = r.grid;
+    obj["batteryPower"] = r.batteryPower;
+    obj["soc"] = r.soc;
+    obj["batteryVoltage"] = r.batteryVoltage;
+    obj["batteryCurrent"] = r.batteryCurrent;
+    obj["voltage"] = r.gridVoltage;
+    obj["frequency"] = r.frequency;
+    obj["powerImport"] = r.energyImport;
+    obj["powerExport"] = r.energyExport;
+    obj["production"] = r.production;
+  }
+  obj["status"] = result.status;
+  obj["errorCount"] = errorCounter;
+  state.clear();
+  serializeJson(obj, state);
+  notifyState();
+#ifdef DEBUG_ONOFRE
+  Log.notice("%s %s " CR, tags::sensors, state.c_str());
+#endif
+}
+#endif

@@ -834,6 +834,12 @@ void loadAPI()
       result = boilerCreate(featureJson);
     else
 #endif
+#ifdef ESP32
+    // The inverter carries its logger settings instead of pins.
+    if ((featureJson["driver"] | 999) == SensorDriver::DEYE_SOLARMAN)
+      result = prepareDeyeSolarman(featureJson);
+    else
+#endif
 #ifdef LED_STRIP
     if ((featureJson["driver"] | 999) == kLedStripDriverCode)
       result = ledStripCreate(featureJson["name"] | "", featureJson["input1"] | -1, featureJson["leds"] | 60);

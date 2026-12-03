@@ -226,6 +226,10 @@ public:
     case SensorDriver::LDC1612:
       // I2C: Smart Bus pins (DefaultPins::SDA/SCL) may not be in outputInputPins (e.g. classic ESP32 GPIO32/33).
       return slot < 2 && (validOutputPin(pin) || pin == static_cast<unsigned int>(DefaultPins::SDA) || pin == static_cast<unsigned int>(DefaultPins::SCL));
+#ifdef ESP32
+    case SensorDriver::DEYE_SOLARMAN:
+      return false; // pinless: there is no slot to validate
+#endif
     case SensorDriver::INVALID_SENSOR:
     default:
       return false;

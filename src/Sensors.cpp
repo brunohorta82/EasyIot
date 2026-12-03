@@ -289,7 +289,9 @@ void Sensor::loop()
     {
       error = false;
 #ifdef HAN_MODE
-      if (errorCounter >= 5)
+      // The restart unwedges the HAN UART. An inverter on the LAN that stays
+      // offline is not fixed by rebooting this board, so it never counts.
+      if (errorCounter >= 5 && driver != DEYE_SOLARMAN)
       {
         config.requestRestart();
         return;
@@ -307,6 +309,12 @@ void Sensor::loop()
   case INVALID_SENSOR:
     return;
 #ifdef ESP32
+  case DEYE_SOLARMAN:
+    // The socket work runs on its own task (DeyeSolarman.cpp); this only
+    // hands over a poll or publishes a finished one, so the feature lease is
+    // never held across a network timeout.
+    deyeSolarmanLoop();
+    break;
   case TMF882X:
   {
     if (lastRead + delayRead < millis())

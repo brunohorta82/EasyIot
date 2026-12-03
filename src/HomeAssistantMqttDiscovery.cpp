@@ -608,6 +608,47 @@ void addToHomeAssistant(Sensor &s)
     serializeJson(object, objectStr);
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
     break;
+#ifdef ESP32
+  case DEYE_SOLARMAN:
+  {
+    // One entity per key of the inverter payload. grid and batteryPower keep
+    // the inverter's signs: grid > 0 buys from the grid, batteryPower > 0
+    // discharges into the house.
+    struct DeyeEntity
+    {
+      const char *key;
+      const char *label;
+      const char *unit;
+      const char *deviceClass;
+      const char *stateClass;
+    };
+    static const DeyeEntity entities[] = {
+        {"power", "Load", "W", "power", "measurement"},
+        {"pv", "PV", "W", "power", "measurement"},
+        {"grid", "Grid", "W", "power", "measurement"},
+        {"batteryPower", "Battery Power", "W", "power", "measurement"},
+        {"soc", "Battery", "%", "battery", "measurement"},
+        {"voltage", "Voltage", "V", "voltage", "measurement"},
+        {"frequency", "Frequency", "Hz", "frequency", "measurement"},
+        {"powerImport", "Energy Import", "kWh", "energy", "total_increasing"},
+        {"powerExport", "Energy Export", "kWh", "energy", "total_increasing"},
+        {"production", "Production", "kWh", "energy", "total_increasing"},
+    };
+    for (const auto &entity : entities)
+    {
+      object["name"] = String(s.name) + " " + entity.label;
+      object["uniq_id"] = String(entity.key) + uniqueId;
+      object["unit_of_meas"] = entity.unit;
+      object["dev_cla"] = entity.deviceClass;
+      object["stat_cla"] = entity.stateClass;
+      object["val_tpl"] = String("{{value_json.") + entity.key + "}}";
+      objectStr.clear();
+      serializeJson(object, objectStr);
+      publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    }
+  }
+  break;
+#endif
   default:
     break;
   }

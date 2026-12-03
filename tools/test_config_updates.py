@@ -312,12 +312,23 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             r"case\s+LD2410\s*:\s*"
             r"case\s+LD2420\s*:\s*"
             r"case\s+LDC1612\s*:\s*"
+            r"case\s+TOFSENSE\s*:\s*"
             r"return\s+2\s*;",
         )
         self.assertRegex(
             expected_count,
             r"case\s+INVALID_SENSOR\s*:\s*default\s*:\s*return\s+0\s*;",
         )
+        # A network driver owns no GPIO. Its zero is not "unknown": callers that
+        # reject a zero count must ask isPinless() first.
+        self.assertRegex(
+            expected_count,
+            r"case\s+DEYE_SOLARMAN\s*:\s*return\s+0\s*;",
+        )
+        pinless = block_after(
+            self.sensor_header, r"static\s+bool\s+isPinless\s*\("
+        )
+        self.assertIn("return sensorDriver == DEYE_SOLARMAN;", pinless)
 
     def test_water_meter_totaliser_survives_a_configuration_save(self) -> None:
         # The coil counts turns of a target and knows nothing of the water that ran
@@ -503,6 +514,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             validator,
             r"case\s+SensorDriver::LD2410\s*:\s*"
             r"case\s+SensorDriver::LD2420\s*:\s*"
+            r"case\s+SensorDriver::TOFSENSE\s*:\s*"
             r"case\s+SensorDriver::PZEM_004T_V03\s*:\s*"
             r"case\s+SensorDriver::PZEM_004T_V01\s*:\s*"
             r"return\s+slot\s*<\s*2\s*&&\s*\(slot\s*==\s*0\s*\?\s*"
@@ -541,12 +553,17 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             r"case\s+SensorDriver::TMF882X\s*:\s*"
             r"case\s+SensorDriver::LDC1612\s*:\s*"
             r"(//[^\n]*\n\s*)*"
-            r"return\s+slot\s*<\s*2\s*&&\s*validOutputPin",
+            r"return\s+slot\s*<\s*2\s*&&\s*\(?validOutputPin",
         )
         self.assertRegex(
             validator,
             r"case\s+SensorDriver::INVALID_SENSOR\s*:\s*default\s*:"
             r"\s*return\s+false",
+        )
+        # The inverter driver has no pin slot at all.
+        self.assertRegex(
+            validator,
+            r"case\s+SensorDriver::DEYE_SOLARMAN\s*:\s*return\s+false\s*;",
         )
 
         claim = block_after(self.config, r"struct\s+PinClaim")
@@ -1129,7 +1146,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             "if (kind != FeatureKind::SENSOR)",
             "pins.size() != plan->oldInputs.size()",
             "Sensor::expectedInputCount(plan->sensorDriver)",
-            "if (expectedInputs == 0)",
+            "if (expectedInputs == 0 && !Sensor::isPinless(plan->sensorDriver))",
             "pins.size() != expectedInputs",
         )
         self.assertIn("pins.size() != plan->oldOutputs.size()", preflight)

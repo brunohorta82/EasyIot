@@ -55,8 +55,42 @@ const DRIVERS = [
     { v: 97, t: "TOFSENSE", n: "Distância laser (TOFSense)", pins: 2, l: ["PINO RX", "PINO TX"] },
     { v: 71, t: "PZEM_004T_V03", n: "Contador PZEM v3", pins: 2 },
     { v: 72, t: "PZEM_004T_V01", n: "Contador PZEM v1", pins: 2 },
+    // No pins: it reads the inverter's Solarman logger over the LAN (ESP32 only).
+    { v: 98, t: "DEYE_SOLARMAN", n: "Inversor Deye (por IP)", pins: 0 },
   ]},
 ];
+const DEYE_DRIVER = 98;
+
+/* The firmware refuses anything else; checking here names the field at fault. */
+function validDeyeHost(h) {
+  return /^[A-Za-z0-9.-]{1,63}$/.test(h) && !/^[.-]|[.-]$/.test(h);
+}
+function parseDeyeSerial(v) {
+  const t = String(v == null ? "" : v).trim();
+  if (!/^[0-9]{1,10}$/.test(t)) return null;
+  const n = Number(t);
+  return n >= 1 && n <= 4294967295 ? n : null;
+}
+function parseIntIn(v, min, max) {
+  const t = String(v == null ? "" : v).trim();
+  if (!/^[0-9]+$/.test(t)) return null;
+  const n = Number(t);
+  return n >= min && n <= max ? n : null;
+}
+/* Settings from the form fields, or the message naming the bad one. */
+function readDeyeFields(get) {
+  const host = String(get("host") || "").trim();
+  if (!validDeyeHost(host)) return { err: "Indica o IP ou o nome do logger (só letras, números, «.» e «-»)." };
+  const serial = parseDeyeSerial(get("serial"));
+  if (serial == null) return { err: "O número de série do logger é o número impresso nele (até 10 dígitos)." };
+  const model = get("model");
+  if (model !== "1P" && model !== "3P") return { err: "Escolhe o modelo do inversor." };
+  const slave = parseIntIn(get("slave"), 1, 247);
+  if (slave == null) return { err: "O endereço Modbus tem de ser entre 1 e 247." };
+  const seconds = parseIntIn(get("interval"), 10, 3600);
+  if (seconds == null) return { err: "O intervalo tem de ser entre 10 e 3600 segundos." };
+  return { deyeHost: host, deyeSerial: serial, deyeModel: model, deyeSlaveId: slave, delayRead: seconds * 1000 };
+}
 const driverInfo = (v) => {
   for (const g of DRIVERS) for (const d of g.items) if (d.v === v) return d;
   return null;
@@ -2293,7 +2327,7 @@ setInterval(() => {
   if (typeof config !== "undefined" && config && isThermostatMode() && !document.hidden &&
       Date.now() - thermostatBusy > 1500) thermostatGet();
 }, 3000);
-const ENERGY_DRIVERS = ["HAN_MODBUS", "HAN_MODBUS_8N2", "PZEM_004T_V03", "PZEM_004T_V01"];
+const ENERGY_DRIVERS = ["HAN_MODBUS", "HAN_MODBUS_8N2", "PZEM_004T_V03", "PZEM_004T_V01", "DEYE_SOLARMAN"];
 const isEnergy = (f) => ENERGY_DRIVERS.indexOf(f.driver) >= 0;
 
 const ENERGY_FIELDS = [
@@ -2339,6 +2373,12 @@ const ADVANCED_FIELDS = [
 const TOTALS_FIELDS = [
   { k: "powerImport", n: "energia importada", u: " kWh", d: 2 },
   { k: "powerExport", n: "energia exportada", u: " kWh", d: 2 },
+  { k: "production", n: "produção solar", u: " kWh", d: 1 },
+];
+/* Inverter-only readings; the shared ones (voltage, frequency) come from ADVANCED_FIELDS. */
+const BATTERY_FIELDS = [
+  { k: "batteryVoltage", n: "tensão da bateria", u: " V", d: 2 },
+  { k: "batteryCurrent", n: "corrente da bateria", u: " A", d: 2 },
 ];
 
 function metric(value, unit, label, cls) {
@@ -2352,8 +2392,40 @@ function fieldRows(o, fields) {
     Number(o[x.k]).toFixed(x.d) + x.u + "</b></div>").join("");
 }
 
+/* A hybrid inverter answers four questions at once: what the house uses, what
+   the panels make, what crosses the meter and what the battery does. Signs are
+   the inverter's: grid > 0 buys, batteryPower > 0 discharges into the house. */
+function deyeHead(o, bad) {
+  const grid = Number(o.grid || 0);
+  const batt = Number(o.batteryPower || 0);
+  return '<div class="metrics">' +
+    metric(Math.round(Number(o.power || 0)), "W", "consumo", "") +
+    '<div class="metric health">' +
+      '<b class="' + (bad ? "red" : "grn") + '">' + (bad ? "!" : "OK") + "</b>" +
+      '<span>' + esc(bad || "inversor") + "</span></div>" +
+    metric(Math.round(Number(o.pv || 0)), "W", "solar", Number(o.pv || 0) > 0 ? "grn" : "") +
+    "</div>" +
+    '<div class="metrics">' +
+    metric(Math.round(Math.abs(grid)), "W", grid < 0 ? "a vender à rede" : "da rede", grid > 0 ? "hot" : grid < 0 ? "grn" : "") +
+    '<div class="metric health"><b>' + (o.soc != null ? esc(o.soc) + "%" : "—") + "</b><span>bateria</span></div>" +
+    metric(Math.round(Math.abs(batt)), "W", batt < 0 ? "a carregar" : batt > 0 ? "a descarregar" : "bateria parada", batt < 0 ? "grn" : "") +
+    "</div>";
+}
+
 function energyCard(f) {
   const o = parseState(f.state) || {};
+  if (f.driver === "DEYE_SOLARMAN") {
+    const bad = o.status && o.status !== "OK" ? o.status : "";
+    const totals = fieldRows(o, TOTALS_FIELDS);
+    const advanced = fieldRows(o, ADVANCED_FIELDS.filter((x) => x.k === "voltage" || x.k === "frequency").concat(BATTERY_FIELDS));
+    return '<div class="card energy"><h4>' + esc(f.name) +
+      (o.model ? '<span class="chip">Deye ' + esc(o.model) + "</span>" : "") + "</h4>" +
+      '<span class="hide" id="sv-' + esc(f.id) + '"></span>' +
+      (o.status ? deyeHead(o, bad) : '<div class="note">À espera da primeira leitura do inversor…</div>') +
+      (totals ? '<div class="sub">Acumulado</div>' + totals : "") +
+      (advanced ? '<div class="sub">Instantâneo</div>' + advanced : "") +
+      "</div>";
+  }
   const imp = Number(o.power || 0);
   const exp = Number(o.export || 0);
   const exporting = exp > 0 && imp <= 0;
@@ -2670,6 +2742,27 @@ function featureKind(f) {
   return { label: "SENSOR", cls: "kind-sensor" };
 }
 
+/* The logger settings are the inverter's wiring: edited in place, checked on
+   change, sent with the rest of the configuration on save. */
+function deyeEditor(f, i) {
+  const attr = (k) => 'data-f="' + k + '" data-i="' + i + '"';
+  return '<div class="row2"><div class="field"><label>IP OU NOME DO LOGGER</label>' +
+    '<input maxlength="63" ' + attr("deyeHost") + ' value="' + esc(f.deyeHost || "") + '"></div>' +
+    '<div class="field"><label>Nº DE SÉRIE DO LOGGER</label>' +
+    '<input inputmode="numeric" maxlength="10" ' + attr("deyeSerial") + ' value="' + esc(f.deyeSerial || "") + '"></div></div>' +
+    '<div class="row2" style="grid-template-columns:1fr 1fr 1fr"><div class="field"><label>MODELO</label>' +
+    "<select " + attr("deyeModel") + ">" +
+    '<option value="3P"' + (f.deyeModel !== "1P" ? " selected" : "") + ">Trifásico (…LP3)</option>" +
+    '<option value="1P"' + (f.deyeModel === "1P" ? " selected" : "") + ">Monofásico (…LP1)</option></select></div>" +
+    '<div class="field"><label>ENDEREÇO MODBUS</label>' +
+    '<input type="number" min="1" max="247" ' + attr("deyeSlaveId") + ' value="' + esc(f.deyeSlaveId || 1) + '"></div>' +
+    '<div class="field"><label>INTERVALO (s)</label>' +
+    '<input type="number" min="10" max="3600" ' + attr("deyeInterval") + ' value="' + Math.round((f.delayRead || 30000) / 1000) + '"></div></div>' +
+    '<p class="note" style="margin:0 2px 10px">O número de série é o que está impresso no logger Solarman. ' +
+    "Sem resposta, confirma o IP e o número de série.</p>";
+}
+const DEYE_FIELDS = { deyeHost: "host", deyeSerial: "serial", deyeModel: "model", deyeSlaveId: "slave", deyeInterval: "interval" };
+
 function renderFeatures() {
   const feats = config.features || [];
   const led = config.ledStrip || null;
@@ -2733,6 +2826,7 @@ function renderFeatures() {
         'mostrador: os <b>pretos</b> são metros cúbicos, os <b>vermelhos</b> são litros. ' +
         'Os litros por volta estão marcados na face do contador — no Itron Aquadis+ é ' +
         '<b>HF 1L</b>.</p>' : "") +
+      (f.driver === "DEYE_SOLARMAN" ? deyeEditor(f, i) : "") +
       (isActuator(f) ? '<div class="field"><label>DESLIGAR SOZINHO (segundos, 0 = nunca)</label>' +
         '<input type="number" min="0" data-f="autoOff" data-i="' + i + '" value="' + (f.autoOff || 0) + '"></div>' +
         '<div class="field"><label>ENDEREÇO KNX (área / linha / membro)</label><div class="row2" style="grid-template-columns:1fr 1fr 1fr">' +
@@ -2854,7 +2948,9 @@ function openFirmwareSettings() {
 function fillNewFeatureForm() {
   const sel = $("nf-driver");
   // The strip is offered only by firmwares that carry it; the ESP8266 has no memory for it.
-  const drivers = DRIVERS.filter((g) => (config.ledSupport === true || !g.items.some((d) => d.v === 200)) && (config.boilerSupport === true || !g.items.some((d) => d.v === 201)));
+  const drivers = DRIVERS.filter((g) => (config.ledSupport === true || !g.items.some((d) => d.v === 200)) && (config.boilerSupport === true || !g.items.some((d) => d.v === 201)))
+    // The inverter reader is ESP32-only: an ESP8266 reports no deyeSupport.
+    .map((g) => ({ g: g.g, items: g.items.filter((d) => d.v !== DEYE_DRIVER || config.deyeSupport === true) }));
   sel.innerHTML = drivers.map((g) => '<optgroup label="' + esc(g.g) + '">' +
     g.items.map((d) => '<option value="' + d.v + '">' + esc(d.n) + "</option>").join("") + "</optgroup>").join("");
   // Every usable pin is listed; an occupied one names its owner instead of
@@ -2874,6 +2970,9 @@ function fillNewFeatureForm() {
 function onDriverChange() {
   const d = driverInfo(parseInt($("nf-driver").value, 10));
   const singlePin = !d || d.pins < 2;
+  const pinless = !!d && d.pins === 0;
+  $("nf-p1-box").classList.toggle("hide", pinless);
+  $("nf-deye-box").classList.toggle("hide", !d || d.v !== DEYE_DRIVER);
   $("nf-p2-box").classList.toggle("hide", singlePin);
   $("nf-leds-box").classList.toggle("hide", !d || d.v !== 200);
   $("nf-fields").classList.toggle("two-pins", !singlePin);
@@ -2887,7 +2986,7 @@ function onDriverChange() {
 function onNewPinChange() {
   const d = driverInfo(parseInt($("nf-driver").value, 10));
   const owner = pinOwners(null);
-  const chosen = [parseInt($("nf-p1").value, 10)];
+  const chosen = d && d.pins === 0 ? [] : [parseInt($("nf-p1").value, 10)];
   if (d && d.pins > 1) chosen.push(parseInt($("nf-p2").value, 10));
   const busy = chosen.filter((p) => !isNaN(p) && owner[p]);
   const msg = $("nf-msg");
@@ -2942,6 +3041,12 @@ async function addFeature() {
     if (!(n >= 1 && n <= 600)) { msg.className = "note err"; msg.textContent = "O número de LEDs tem de ser entre 1 e 600."; return; }
     body.leds = n;
   }
+  if (driver === DEYE_DRIVER) {
+    const deye = readDeyeFields((k) => $("nf-deye-" + k).value);
+    if (deye.err) { msg.className = "note err"; msg.textContent = deye.err; return; }
+    delete body.input1;
+    Object.assign(body, deye);
+  }
   try {
     config = await api("/features", { method: "POST", body: JSON.stringify(body) });
     $("nf-name").value = "";
@@ -2965,6 +3070,8 @@ function featureError(e) {
   if (code === 5) return "Esse pino já está a ser usado por outra função.";
   if (code === 6) return "Não foi possível guardar na memória do dispositivo; a função não será mantida.";
   if (code === 7) return "Já existe uma fita LED. Remove-a primeiro para criar outra.";
+  if (code === 8) return "Os dados do inversor não são válidos (IP, número de série, modelo, endereço ou intervalo).";
+  if (code === 9) return "Já existe uma função com esse nome. Escolhe outro.";
   return "O dispositivo recusou a função.";
 }
 
@@ -3516,6 +3623,24 @@ document.addEventListener("change", (ev) => {
         config.features[i].waterLiters = readField("waterCubicWhole") * 1000 + litres;
         markDirty();
       }
+      return;
+    }
+    if (DEYE_FIELDS[key]) {
+      // Validate all five together, read from the DOM: the one just typed is
+      // not in the model yet. A bad value stays out of the model, so a save
+      // keeps sending the last good settings.
+      const feat = config.features[i];
+      if (!feat) return;
+      const byName = {};
+      Object.keys(DEYE_FIELDS).forEach((k) => {
+        const el = document.querySelector('[data-f="' + k + '"][data-i="' + i + '"]');
+        byName[DEYE_FIELDS[k]] = el ? el.value : "";
+      });
+      const deye = readDeyeFields((k) => byName[k]);
+      f.setAttribute("aria-invalid", deye.err ? "true" : "false");
+      if (deye.err) { toast(deye.err, "err"); return; }
+      Object.assign(feat, deye);
+      markDirty();
       return;
     }
     if (key === "litersPerTurn") {

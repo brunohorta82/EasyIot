@@ -86,6 +86,11 @@ namespace constantsConfig
     constexpr unsigned long hcsr04Delay{100l};
     constexpr unsigned long hallsensorDelay{1000l};
     constexpr unsigned long illuminanceReadDelay{5000l};
+    // Deye over Solarman: one poll is several Modbus round trips through a slow
+    // logger, and the inverter itself refreshes its registers every few seconds.
+    constexpr unsigned long deyeReadDelay{30000ul};
+    constexpr unsigned long deyeMinReadDelay{10000ul};
+    constexpr unsigned long deyeMaxReadDelay{3600000ul};
     constexpr unsigned long storeConfigDelay{5000ul};
     constexpr const char *apSecret{"bhonofre"}; // AP PASSWORD
     constexpr const char *apiUser{"admin"};     // API USER
@@ -360,6 +365,7 @@ namespace FeatureDrivers
     constexpr const char *LD2420{"LD2420"};
     constexpr const char *TMF882X{"TMF882X"};
     constexpr const char *TOFSENSE{"TOFSENSE"};
+    constexpr const char *DEYE_SOLARMAN{"DEYE_SOLARMAN"};
 
     constexpr const char *INVALID{"INVALID"};
 }

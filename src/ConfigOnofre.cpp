@@ -14,6 +14,9 @@
 #include "Irrigation.h"
 #include "Persistence.h"
 #include "DeviceLog.h"
+#ifdef ESP32
+#include "DeyeSolarman.h"
+#endif
 #include <algorithm>
 
 static constexpr const char *kFirmwareBuildDate = __DATE__ " " __TIME__;
@@ -624,6 +627,19 @@ ConfigOnofre &ConfigOnofre::load()
       sensor.litersPerTurn = d["litersPerTurn"] | 1.0;
       if (sensor.litersPerTurn <= 0.0)
         sensor.litersPerTurn = 1.0;
+#ifdef ESP32
+      if (sensor.driver == SensorDriver::DEYE_SOLARMAN)
+      {
+        // Every field falls back to its default, so a configuration written
+        // before a field existed still loads. A record that fails validation
+        // keeps the defaults and simply gets no answer from a logger.
+        deye::Settings deyeSettings;
+        deye::defaultSettings(deyeSettings);
+        JsonVariantConst stored = d;
+        if (deye::readSettings(stored, deyeSettings))
+          deye::applySettings(deyeSettings, sensor);
+      }
+#endif
       sensor.id = featureIds++;
       String family = sensor.familyToText();
       family.toLowerCase();
@@ -756,6 +772,14 @@ bool ConfigOnofre::persist()
       a["waterLiters"] = ss.waterLiters;
       a["litersPerTurn"] = ss.litersPerTurn;
     }
+#ifdef ESP32
+    if (ss.driver == SensorDriver::DEYE_SOLARMAN)
+    {
+      deye::Settings deyeSettings;
+      deye::settingsOf(ss, deyeSettings);
+      deye::writeSettings(deyeSettings, a);
+    }
+#endif
     JsonArray inputs = a["inputs"].to<JsonArray>();
     for (auto in : ss.inputs)
     {
@@ -843,6 +867,15 @@ void ConfigOnofre::backup(JsonVariant &root)
       item["waterLiters"] = sensor.waterLiters;
       item["litersPerTurn"] = sensor.litersPerTurn;
     }
+#ifdef ESP32
+    if (sensor.driver == SensorDriver::DEYE_SOLARMAN)
+    {
+      // No secret here: the logger answers anyone on the LAN who knows its serial.
+      deye::Settings deyeSettings;
+      deye::settingsOf(sensor, deyeSettings);
+      deye::writeSettings(deyeSettings, item);
+    }
+#endif
     JsonArray inputs = item["inputs"].to<JsonArray>();
     for (auto pin : sensor.inputs)
       inputs.add(pin);
@@ -1316,7 +1349,7 @@ ConfigUpdateResult preparePinUpdate(ConfigOnofre &cfg, JsonObject &root,
         {
           const size_t expectedInputs =
               Sensor::expectedInputCount(plan->sensorDriver);
-          if (expectedInputs == 0)
+          if (expectedInputs == 0 && !Sensor::isPinless(plan->sensorDriver))
             return ConfigUpdateResult::INVALID_REQUEST;
           if (pins.size() != expectedInputs)
             return ConfigUpdateResult::PIN_COUNT_MISMATCH;
@@ -1330,6 +1363,24 @@ ConfigUpdateResult preparePinUpdate(ConfigOnofre &cfg, JsonObject &root,
         plan->inputsProvided = true;
       }
 
+#ifdef ESP32
+      if (kind == FeatureKind::SENSOR)
+      {
+        // Validate an inverter's logger settings with the pins, before any
+        // part of the configuration changes. Absent fields mean "unchanged".
+        auto sensor = std::find_if(cfg.sensors.begin(), cfg.sensors.end(),
+                                   [&id](const Sensor &item)
+                                   { return id.equals(item.uniqueId); });
+        if (sensor != cfg.sensors.end() &&
+            sensor->driver == SensorDriver::DEYE_SOLARMAN)
+        {
+          deye::Settings next;
+          deye::settingsOf(*sensor, next);
+          if (!deye::readSettings(feature, next))
+            return ConfigUpdateResult::INVALID_REQUEST;
+        }
+      }
+#endif
       if (kind == FeatureKind::ACTUATOR)
       {
         auto actuator = std::find_if(cfg.actuatores.begin(), cfg.actuatores.end(),
@@ -1682,6 +1733,18 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
       storedFeature["driver"] = plan.sensorDriver;
       storedFeature["hwAddress"] = addressValue.as<unsigned int>();
       storedFeature["delayRead"] = delayValue.as<unsigned long>();
+#ifdef ESP32
+      if (plan.sensorDriver == SensorDriver::DEYE_SOLARMAN)
+      {
+        // A backup always carries the logger; without a valid one the
+        // restored feature could never read anything.
+        deye::Settings deyeSettings;
+        deye::defaultSettings(deyeSettings);
+        if (!deye::readSettings(feature, deyeSettings))
+          return ConfigUpdateResult::INVALID_REQUEST;
+        deye::writeSettings(deyeSettings, storedFeature);
+      }
+#endif
     }
     else
     {
@@ -2171,6 +2234,26 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
             }
           }
 
+#ifdef ESP32
+          if (sensor.driver == SensorDriver::DEYE_SOLARMAN)
+          {
+            // Already validated in preparePinUpdate(). A changed logger is
+            // polled right away instead of after the old interval or backoff.
+            deye::Settings before;
+            deye::settingsOf(sensor, before);
+            deye::Settings next = before;
+            if (deye::readSettings(feature, next) &&
+                (strcmp(before.host, next.host) != 0 ||
+                 before.loggerSerial != next.loggerSerial ||
+                 before.model != next.model || before.slaveId != next.slaveId ||
+                 before.delayRead != next.delayRead))
+            {
+              deye::applySettings(next, sensor);
+              sensor.clearError();
+              sensor.lastRead = 0;
+            }
+          }
+#endif
           FeaturePinPlan *plan = findPlan(pinPlans, id, FeatureKind::SENSOR);
           if (plan != nullptr && plan->inputsProvided)
           {
@@ -2282,6 +2365,11 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
     root["boilerSupport"] = true;
 #else
     root["boilerSupport"] = false;
+#endif
+#ifdef ESP32
+    // The panel offers the Deye inverter only where the driver can run; the
+    // ESP8266 omits the key, which the panel reads as "not supported".
+    root["deyeSupport"] = true;
 #endif
 #ifdef ESP32
     JsonArray inputOnly = root["inputOnlyPins"].to<JsonArray>();
@@ -2402,6 +2490,16 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
       a["waterLiters"] = s.waterLiters;
       a["litersPerTurn"] = s.litersPerTurn;
     }
+#ifdef ESP32
+    if (allFields && s.driver == SensorDriver::DEYE_SOLARMAN)
+    {
+      // The panel edits these; the cloud payload has no use for them.
+      deye::Settings deyeSettings;
+      deye::settingsOf(s, deyeSettings);
+      deye::writeSettings(deyeSettings, a);
+      a["delayRead"] = s.delayRead;
+    }
+#endif
     JsonArray inputs = a["inputs"].to<JsonArray>();
     for (auto in : s.inputs)
     {
