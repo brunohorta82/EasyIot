@@ -16,6 +16,8 @@ void initializeWebAuthCredentials();
 bool startWebserver();
 void stopWebserver();
 void setupCaptivePortal();
+/** Template ids a first setup may choose (HTML portal and setup JSON API). */
+bool isCaptiveTemplateAllowed(int templateId);
 void stopCaptivePortal();
 void setupCors();
 void webserverServicesLoop();
