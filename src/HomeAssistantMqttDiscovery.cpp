@@ -327,6 +327,8 @@ void addToHomeAssistant(Sensor &s)
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
     break;
   case LD2410:
+  // The LD2412 publishes the LD2410's own keys, so it is announced the same way.
+  case LD2412:
     object["name"] = "Movimento";
     object["uniq_id"] = uniqueId + "motion";
     object["dev_cla"] = "motion";

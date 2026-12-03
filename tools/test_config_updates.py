@@ -312,6 +312,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             r"case\s+HCSR04\s*:\s*"
             r"(?:#ifndef\s+NO_LD2410\s*)?case\s+LD2410\s*:\s*(?:#endif\s*)?"
             r"case\s+LD2420\s*:\s*"
+            r"case\s+LD2412\s*:\s*"
             r"case\s+LDC1612\s*:\s*"
             r"case\s+TOFSENSE\s*:\s*"
             r"return\s+2\s*;",
@@ -547,6 +548,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             validator,
             r"case\s+SensorDriver::LD2410\s*:\s*"
             r"case\s+SensorDriver::LD2420\s*:\s*"
+            r"case\s+SensorDriver::LD2412\s*:\s*"
             r"case\s+SensorDriver::TOFSENSE\s*:\s*"
             r"case\s+SensorDriver::PZEM_004T_V03\s*:\s*"
             r"case\s+SensorDriver::PZEM_004T_V01\s*:\s*"

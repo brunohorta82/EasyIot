@@ -115,6 +115,19 @@ void prepareLD2410(String name, unsigned int rx, unsigned int tx)
     strlcpy(sensor.uniqueId, idStr.c_str(), sizeof(sensor.uniqueId));
     config.sensors.push_back(sensor);
 }
+void prepareLD2412(String name, unsigned int rx, unsigned int tx)
+{
+    Sensor sensor;
+    strlcpy(sensor.name, name.c_str(), sizeof(sensor.name));
+    // Sensor::loop passes slot 0 as UART RX and slot 1 as UART TX.
+    sensor.inputs = {rx, tx};
+    sensor.driver = LD2412;
+    sensor.delayRead = constantsConfig::ld2412Delay;
+    String idStr;
+    config.generateId(idStr, sensor.name, sensor.driver, rx, sizeof(sensor.uniqueId));
+    strlcpy(sensor.uniqueId, idStr.c_str(), sizeof(sensor.uniqueId));
+    config.sensors.push_back(sensor);
+}
 void prepareLD2420(String name, unsigned int rx, unsigned int tx)
 {
     Sensor sensor;
@@ -343,6 +356,7 @@ int prepareNewFeature(String name, unsigned int input1, unsigned int input2, int
         case SensorDriver::RAIN:
         case SensorDriver::LD2410:
         case SensorDriver::LD2420:
+        case SensorDriver::LD2412:
         case SensorDriver::TOFSENSE:
         case SensorDriver::PZEM_004T_V03:
         case SensorDriver::PZEM_004T_V01:
@@ -359,6 +373,7 @@ int prepareNewFeature(String name, unsigned int input1, unsigned int input2, int
         const bool dualPin = driverCode == SensorDriver::HCSR04 ||
                              driverCode == SensorDriver::LD2410 ||
                              driverCode == SensorDriver::LD2420 ||
+                             driverCode == SensorDriver::LD2412 ||
                              driverCode == SensorDriver::TOFSENSE ||
                              driverCode == SensorDriver::PZEM_004T_V03 ||
                              driverCode == SensorDriver::PZEM_004T_V01;
@@ -397,6 +412,9 @@ int prepareNewFeature(String name, unsigned int input1, unsigned int input2, int
             break;
         case SensorDriver::LD2420:
             prepareLD2420(name, input1, input2);
+            break;
+        case SensorDriver::LD2412:
+            prepareLD2412(name, input1, input2);
             break;
         case SensorDriver::PZEM_004T_V03:
         case SensorDriver::PZEM_004T_V01:

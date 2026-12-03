@@ -4,6 +4,7 @@
 #include "HomeAssistantMqttDiscovery.h"
 #include "WebServer.h"
 #include "ConfigOnofre.h"
+#include "Ld2412.h"
 #include "Mqtt.h"
 #include "CoreWiFi.h"
 #include <DallasTemperature.h>
@@ -1350,6 +1351,90 @@ void Sensor::loop()
   }
   break;
 
+#ifdef ESP32
+  case LD2412:
+  {
+    // Hi-Link LD2412 (115200 8N1). It reports by itself, in frames of the
+    // LD2410's family; include/Ld2412.h reads them. The state published has
+    // the LD2410's keys, so the cloud, the apps and Home Assistant read it
+    // without knowing this is a different part.
+    static ld2412::Parser parser;
+    static ld2412::Report seen;
+    static unsigned long lastFrame = 0;
+
+    if (!isInitialized())
+    {
+      Serial1.begin(115200, SERIAL_8N1, inputs[0], inputs[1]);
+      parser = ld2412::Parser();
+      seen = ld2412::Report();
+      lastFrame = 0;
+      lastRead = millis();
+      return;
+    }
+
+    while (Serial1.available())
+    {
+      if (parser.feed(static_cast<uint8_t>(Serial1.read())))
+      {
+        seen = parser.report();
+        lastFrame = millis();
+      }
+    }
+
+    // No frame for 10 s is a radar that is unplugged or mis-wired: an empty
+    // room as far as the outputs go, and nothing to publish.
+    const bool alive = lastFrame != 0 && millis() - lastFrame <= 10000ul;
+    const bool present = alive && (seen.moving || seen.still);
+    driveMotionOutputs(present);
+
+    if (lastRead + delayRead < millis())
+    {
+      lastRead = millis();
+      if (!alive)
+      {
+#ifdef DEBUG_ONOFRE
+        Log.error("%s LD2412 sem dados" CR, tags::sensors);
+#endif
+        return;
+      }
+
+      JsonDocument doc;
+      JsonObject obj = doc.to<JsonObject>();
+      state.clear();
+
+      if (present)
+      {
+        lastBinaryState = true;
+        obj["occupancy"] = Payloads::presenceOnPayload;
+        obj["stationaryTargetDistance"] = seen.still ? seen.stillDistance : 0;
+        obj["stationaryTargetEnergy"] = seen.still ? seen.stillEnergy : 0;
+        obj["movingTargetDistance"] = seen.moving ? seen.movingDistance : 0;
+        obj["movingTargetEnergy"] = seen.moving ? seen.movingEnergy : 0;
+        obj["motion"] = seen.moving ? Payloads::motionOnPayload : Payloads::motionOffPayload;
+      }
+      else
+      {
+        if (lastBinaryState == false)
+          return;
+        lastBinaryState = false;
+        obj["stationaryTargetDistance"] = 0;
+        obj["stationaryTargetEnergy"] = 0;
+        obj["occupancy"] = Payloads::presenceOffPayload;
+        obj["movingTargetEnergy"] = 0;
+        obj["movingTargetDistance"] = 0;
+        obj["motion"] = Payloads::motionOffPayload;
+      }
+      serializeJson(doc, state);
+      doc.clear();
+      notifyState();
+#ifdef DEBUG_ONOFRE
+      Log.notice("%s %s " CR, tags::sensors, state.c_str());
+#endif
+    }
+  }
+  break;
+#endif
+
   case TOFSENSE:
   {
     // Nooploop TOFSense over UART, in the factory active-output mode: the
@@ -1803,6 +1888,7 @@ void Sensor::loop()
   case TMF882X:
   case LD2410:
   case LD2420:
+  case LD2412:
     // These drivers are ESP32-only and intentionally no-op on ESP8266 builds.
     break;
 #endif

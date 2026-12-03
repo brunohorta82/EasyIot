@@ -1887,7 +1887,7 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
       storedFeature["hwAddress"] = addressValue.as<unsigned int>();
       storedFeature["delayRead"] = delayValue.as<unsigned long>();
       if (plan.sensorDriver == SensorDriver::PIR || plan.sensorDriver == SensorDriver::LD2410 ||
-          plan.sensorDriver == SensorDriver::LD2420)
+          plan.sensorDriver == SensorDriver::LD2420 || plan.sensorDriver == SensorDriver::LD2412)
       {
         // Through a scratch sensor, so a restored backup is cleaned by the same
         // rules as a stored configuration: four ids at most, none repeated.

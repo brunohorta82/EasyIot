@@ -10,6 +10,9 @@
 #if defined(HAN_MODE) && defined(NO_HAN)
 #error "HAN_MODE needs the HAN reader: do not combine it with NO_HAN"
 #endif
+// LD2412 (100) is the Hi-Link LD2412: the LD2410's frames at 115200 baud, read
+// by include/Ld2412.h. Its number comes after 99; it sits before DEYE_BLE below
+// only because a comment may follow nothing but the last member.
 enum SensorDriver
 {
   INVALID_SENSOR = 999,
@@ -33,6 +36,7 @@ enum SensorDriver
   LD2420 = 96,
   TOFSENSE = 97,
   DEYE_SOLARMAN = 98,
+  LD2412 = 100,
   DEYE_BLE = 99 // Deye inverters with no GPIO: 98 reads a Solarman logger over the LAN (ESP32) and 99 a WiBLE logger over Bluetooth LE (DEYE_BLE_SUPPORT builds)
 
 };
@@ -99,6 +103,7 @@ public:
     case LD2410:
 #endif
     case LD2420:
+    case LD2412:
     case LDC1612:
     case TOFSENSE:
       return 2;
@@ -150,6 +155,7 @@ public:
     case LD2410:
 #endif
     case LD2420:
+    case LD2412:
     case LDC1612:
     case TOFSENSE:
     // DEYE_BLE only in the builds that carry the Bluetooth stack (platformio.ini).
@@ -169,7 +175,7 @@ public:
     // blocking timeouts, which the single cooperative ESP8266 loop cannot
     // afford, so the switch above only accepts it on ESP32.
     if (sensorDriver == TMF882X || sensorDriver == LD2410 ||
-        sensorDriver == LD2420 || sensorDriver == TOFSENSE)
+        sensorDriver == LD2420 || sensorDriver == LD2412 || sensorDriver == TOFSENSE)
       return false;
 #endif
 #if defined(ESP32C6) || defined(CONFIG_IDF_TARGET_ESP32C6) || defined(CONFIG_IDF_TARGET_ESP32C3)
@@ -242,7 +248,7 @@ public:
   unsigned long delayRead = 5000ul;
 
   /**
-   * Presence sensors only (PIR, LD2410, LD2420): outputs of this same device to
+   * Presence sensors only (PIR, LD2410, LD2420, LD2412): outputs of this same device to
    * switch on when somebody is detected, by their ids, packed from index 0. It
    * runs on the device, with no broker or cloud in between. Empty = nothing.
    */
@@ -253,7 +259,7 @@ public:
   motion::Hold motionHold;
   bool isPresenceDriver() const
   {
-    return driver == PIR || driver == LD2410 || driver == LD2420;
+    return driver == PIR || driver == LD2410 || driver == LD2420 || driver == LD2412;
   }
   bool hasMotionOutputs() const { return motionOutputs[0][0] != '\0'; }
   /** Called on every pass with what the sensor sees now. */
@@ -370,6 +376,7 @@ public:
     case WINDOW:
     case LD2410:
     case LD2420:
+    case LD2412:
       return Family::SECURITY;
     case LTR303X:
     case HCSR04:
@@ -428,6 +435,8 @@ public:
       return FeatureDrivers::LD2410;
     case LD2420:
       return FeatureDrivers::LD2420;
+    case LD2412:
+      return FeatureDrivers::LD2412;
     case TMF882X:
       return FeatureDrivers::TMF882X;
     case LDC1612:
@@ -600,6 +609,7 @@ private:
     // they index RX/TX out of the stored array.
     case LD2410:
     case LD2420:
+    case LD2412:
     case TOFSENSE:
 #ifdef ESP32
       return inputs.size() == 2;

@@ -21,8 +21,21 @@ All notable changes to this project are documented in this file.
   them), and an update that omits them leaves them as they are. The decision
   lives in `include/MotionOutputs.h` with a host test
   (`tools/test_motion_outputs.cpp`).
-- Web panel: «Ao detetar presença, ligar» and «Desligar ao fim de» on the three
+- Web panel: «Ao detetar presença, ligar» and «Desligar ao fim de» on the
   presence sensors, in Funções.
+- Hi-Link HLK-LD2412 presence radar as a new sensor driver, `LD2412` (100,
+  family SECURITY), on ESP32 boards. It is read at 115200 8N1 on the same two
+  pins as the other radars (RX, TX); the radar reports by itself, so nothing is
+  ever written to it. `include/Ld2412.h` reads its frames by the length each
+  one declares, which covers the normal report with or without the trailing
+  detection distance and the longer engineering report, and resynchronises on
+  noise or a cut frame (host test: `tools/test_ld2412.cpp`). The state
+  published has the LD2410's own keys (`occupancy`, `motion`,
+  `movingTargetDistance`/`Energy`, `stationaryTargetDistance`/`Energy`,
+  distances in cm), so Home Assistant discovery, the cloud and the apps treat
+  it as they treat an LD2410. It takes the presence automation above. **The
+  cloud must know the driver before a device with one syncs** (CloudIO
+  `FeatureDriver.LD2412`).
 
 ### Fixed
 
@@ -37,6 +50,10 @@ All notable changes to this project are documented in this file.
   quantos segundos sem presença se desligam (0 = não desligar). Funciona na
   própria placa, sem Wi-Fi, MQTT nem cloud. Só desliga o que foi o sensor a
   ligar: uma luz que já estava acesa fica como estava.
+- **Radar de presença LD2412**: novo tipo de sensor, «Presença (LD2412)», em
+  Funções → Nova função, nas placas ESP32. Liga-se como os outros radares
+  (RX e TX) e dá presença, movimento e as distâncias do alvo parado e do alvo
+  em movimento.
 
 ## [9.242] - 2026-12-03
 

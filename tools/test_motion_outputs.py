@@ -75,12 +75,13 @@ class MotionOutputsWiringTest(unittest.TestCase):
             ("  case PIR:", "driveMotionOutputs(readPINToInt(inputs[0]) != 0);"),
             ("  case LD2410:", "driveMotionOutputs(radar.isConnected() && radar.presenceDetected());"),
             ("  case LD2420:", "driveMotionOutputs(present && lastFrame != 0 && millis() - lastFrame <= 10000ul);"),
+            ("  case LD2412:", "driveMotionOutputs(present);"),
         ):
             body = loop[loop.index(case, loop.index("void Sensor::loop()")):]
             body = body[:body.index("\n  break;")]
             self.assertIn(call, body, case)
         header = _read("include", "Sensors.h")
-        self.assertIn("return driver == PIR || driver == LD2410 || driver == LD2420;", header)
+        self.assertIn("return driver == PIR || driver == LD2410 || driver == LD2420 || driver == LD2412;", header)
 
     def test_a_pir_is_read_on_every_pass(self) -> None:
         loop = _read("src", "Sensors.cpp")
@@ -106,7 +107,7 @@ class MotionOutputsWiringTest(unittest.TestCase):
         panel = _read("webpanel", "js", "index.js")
         targets = _block(panel, "function motionTargets() {", "\n}\n")
         self.assertIn("/^(LIGHT|SWITCH)_/", targets)
-        self.assertIn('const PRESENCE_DRIVERS = ["PIR", "LD2410", "LD2420"];', panel)
+        self.assertIn('const PRESENCE_DRIVERS = ["PIR", "LD2410", "LD2420", "LD2412"];', panel)
         self.assertIn("MOTION_MAX_OUTPUTS = 4;", panel)
         self.assertIn("constexpr uint8_t MAX_OUTPUTS = 4;", _read("include", "MotionOutputs.h"))
 
