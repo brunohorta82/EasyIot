@@ -11,6 +11,7 @@
 #include "Irrigation.h"
 #include "DeviceLog.h"
 #include "LedStrip.h"
+#include "SetupPortal.h"
 #if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "Boiler.h"
 #include "RoomThermostat.h"
@@ -193,6 +194,9 @@ void abortManualUpdate()
 #endif
 }
 
+} // namespace
+
+// Also read by the setup JSON API (SetupPortal.cpp) for its template list.
 bool isCaptiveTemplateAllowed(int templateId)
 {
   // Keep this list aligned with the choices rendered by the non-HAN captive
@@ -213,7 +217,6 @@ bool isCaptiveTemplateAllowed(int templateId)
     return false;
   }
 }
-} // namespace
 
 AutoUpdateResult performUpdate()
 {
@@ -393,8 +396,21 @@ public:
   {
     config.requestRestart();
   }
+#ifdef ONOFRE_SETUP_PORTAL_API
+  // The setup JSON API for the apps shares this handler (and its AP-only
+  // filter) instead of registering its own: one handler object less on the
+  // heap and no extra vtable in the ESP8266's RAM.
+  void handleBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total)
+  {
+    setupApiHandleBody(request, data, len, index, total);
+  }
+#endif
   void handleRequest(AsyncWebServerRequest *request)
   {
+#ifdef ONOFRE_SETUP_PORTAL_API
+    if (setupApiHandleRequest(request))
+      return;
+#endif
     // One modest allocation avoids the repeated grow/copy cycle that could
     // silently truncate the ESP8266 response before the form was appended.
     AsyncResponseStream *response = request->beginResponseStream("text/html", 4096);
@@ -1490,6 +1506,9 @@ void loadAPI()
 
 void setupCaptivePortal()
 {
+#ifdef ONOFRE_SETUP_PORTAL_API
+  setupPortalBegin();
+#endif
   WiFi.scanNetworks(true);
   dnsServer.start(53, "*", WiFi.softAPIP());
   // AP mode needs only the compact captive handler. Installing every panel and

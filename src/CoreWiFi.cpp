@@ -9,6 +9,7 @@
 #endif
 #include "ConfigOnofre.h"
 #include "WebServer.h"
+#include "SetupPortal.h"
 #ifndef NO_KNX
 #include <esp-knx-ip.h>
 #endif
@@ -407,8 +408,22 @@ void dissableAP()
   jw.enableAP(false);
 }
 
+// JustWifi retrying a saved network owns the station for up to its connect
+// timeout. The setup API must neither scan nor start its own join meanwhile.
+static bool justWifiJoinActive = false;
+
+bool justWifiJoinInProgress()
+{
+  return justWifiJoinActive;
+}
+
 void infoCallback(justwifi_messages_t code, char *parameter)
 {
+  if (code == MESSAGE_CONNECTING)
+    justWifiJoinActive = true;
+  else if (code == MESSAGE_CONNECTED || code == MESSAGE_CONNECT_FAILED || code == MESSAGE_DISCONNECTED)
+    justWifiJoinActive = false;
+
   switch (code)
   {
   case MESSAGE_ACCESSPOINT_FAILED:
@@ -502,6 +517,12 @@ void mdnsCallback(justwifi_messages_t code, char *parameter)
 #endif
 bool wifiConnected()
 {
+#ifdef ONOFRE_SETUP_PORTAL_API
+  // A trial join from the setup API is not the board's network yet: MQTT,
+  // CloudIO and the rest must not start on it while the AP is still serving.
+  if (setupPortalOwnsStation())
+    return false;
+#endif
   return WiFi.status() == WL_CONNECTED;
 }
 void refreshMDNS()
@@ -548,7 +569,9 @@ void refreshMDNS()
     MDNS.addServiceTxt("bhonofre", "tcp", "mcu", "ESP32");
 #endif
 #ifdef ESP8266
-    MDNS.addServiceTxt("bhonofre", "tcp", "wifi", "ESP8266");
+    // Was published under "wifi", which added a second "wifi" record and left
+    // ESP8266 boards without an "mcu" one; the apps read both.
+    MDNS.addServiceTxt("bhonofre", "tcp", "mcu", "ESP8266");
 #endif
   }
   else
@@ -618,10 +641,15 @@ void loopWiFi()
 #endif
 
 #if defined(ESP8266) || defined(LEGACY_PROVISON)
-  if ((WiFi.getMode() & WIFI_AP) && WiFi.isConnected() && connectedOn + 60000 < millis())
+  // The setup API keeps the AP up after its own join until the app has read
+  // the result; the board restarts then, so it never needs this teardown.
+  if ((WiFi.getMode() & WIFI_AP) && WiFi.isConnected() && connectedOn + 60000 < millis() &&
+      !setupPortalOwnsStation())
   {
     dissableAP();
   }
+  // Before jw.loop(): a join it would start is held off in the same pass.
+  setupPortalLoop();
   jw.loop();
   drainPendingLegacyCredentials();
 #if defined(ESP8266)
