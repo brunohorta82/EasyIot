@@ -62,6 +62,10 @@ public:
     int state = 0;
     int lastState = 0;
     unsigned long autoOff = 0ul;
+    // A garage gate's open/closed sensor reads the other way round: a normally
+    // closed contact, or one fitted at the open end. Off by default, so every
+    // existing gate keeps reading as it always has.
+    bool sensorInverted{false};
     // CLOUDIO
     char cloudIOwriteTopic[128]{};
     char cloudIOreadTopic[128]{};
@@ -294,4 +298,9 @@ public:
     void rebuildInputHandlers();
     void setup();
     void notifyState(StateOrigin origin);
+    /** The gate's state from its sensor pin level, honouring sensorInverted. */
+    int garageStateFromSensor(bool high) const
+    {
+        return (high != sensorInverted) ? OFF_OPEN : ON_CLOSE;
+    }
 };

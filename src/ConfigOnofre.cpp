@@ -574,6 +574,7 @@ ConfigOnofre &ConfigOnofre::load()
       actuator.downCourseTime = d["downCourseTime"] | constantsConfig::SHUTTER_DEFAULT_COURSE_TIME_SECONS;
       actuator.state = d["state"] | 0;
       actuator.autoOff = d["autoOff"] | 0ul;
+      actuator.sensorInverted = d["sensorInverted"] | false;
       String family = actuator.familyToText();
       family.toLowerCase();
       sprintf(actuator.readTopic, "onofre/%s/%s/%s/state", chipId, family.c_str(), actuator.uniqueId);
@@ -744,6 +745,9 @@ bool ConfigOnofre::persist()
     a["line"] = s.knxAddress[1];
     a["member"] = s.knxAddress[2];
     a["autoOff"] = s.autoOff;
+    // Only written when set: a config without it reads as not inverted.
+    if (s.sensorInverted)
+      a["sensorInverted"] = true;
     // A garden valve's live state is never a boot command. Persisting ON here
     // can reopen water after an unrelated save and power cycle.
     a["state"] = s.isGardenValve() ? ActuatorState::OFF_OPEN : s.state;
@@ -841,6 +845,8 @@ void ConfigOnofre::backup(JsonVariant &root)
     item["line"] = actuator.knxAddress[1];
     item["member"] = actuator.knxAddress[2];
     item["autoOff"] = actuator.autoOff;
+    if (actuator.sensorInverted)
+      item["sensorInverted"] = true;
     item["state"] = actuator.driver == ActuatorDriver::GARDEN_VALVE
                         ? ActuatorState::OFF_OPEN
                         : actuator.state;
@@ -1692,6 +1698,9 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
       JsonVariantConst areaValue = feature["area"];
       JsonVariantConst lineValue = feature["line"];
       JsonVariantConst memberValue = feature["member"];
+      JsonVariantConst invertedValue = feature["sensorInverted"];
+      if (!invertedValue.isNull() && !invertedValue.is<bool>())
+        return ConfigUpdateResult::INVALID_REQUEST;
       if (!upValue.is<unsigned long>() || !downValue.is<unsigned long>() ||
           !autoOffValue.is<unsigned long>() || !stateValue.is<unsigned int>() ||
           stateValue.as<unsigned int>() > ActuatorState::STOP ||
@@ -1708,6 +1717,8 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
       storedFeature["line"] = lineValue.as<unsigned int>();
       storedFeature["member"] = memberValue.as<unsigned int>();
       storedFeature["autoOff"] = autoOffValue.as<unsigned long>();
+      if (invertedValue.as<bool>())
+        storedFeature["sensorInverted"] = true;
       storedFeature["state"] = plan.driver == ActuatorDriver::GARDEN_VALVE
                                    ? ActuatorState::OFF_OPEN
                                    : stateValue.as<unsigned int>();
@@ -2131,6 +2142,7 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
         actuator.knxAddress[1] = feature["line"] | 0;
         actuator.knxAddress[2] = feature["member"] | 0;
         actuator.autoOff = feature["autoOff"] | 0ul;
+        actuator.sensorInverted = feature["sensorInverted"] | false;
         actuator.state = feature["state"] | 0;
         JsonArray inputsJson = feature["inputs"];
         for (auto in : inputsJson)
@@ -2177,6 +2189,13 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
           actuator.knxAddress[1] = nextKnxLine;
           actuator.knxAddress[2] = nextKnxMember;
           actuator.autoOff = feature["autoOff"] | actuator.autoOff;
+          // Absent means "leave it alone": an app that does not know the field
+          // must not turn a gate's inversion off.
+          const bool oldInverted = actuator.sensorInverted;
+          JsonVariantConst invertedValue = feature["sensorInverted"];
+          if (invertedValue.is<bool>())
+            actuator.sensorInverted = invertedValue.as<bool>();
+          const bool gateSensorFlipped = actuator.isGarage() && oldInverted != actuator.sensorInverted;
           if (plan->inputsProvided)
             actuator.inputs = plan->inputs;
           if (plan->outputsProvided)
@@ -2190,9 +2209,13 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
             // feature inert until the controlled restart rebuilds everything.
             restartRequired = true;
           }
-          else if (inputsChanged || driverChanged)
+          else if (inputsChanged || driverChanged || gateSensorFlipped)
           {
             actuator.rebuildInputHandlers();
+            // A gate read the other way round is re-read at once and reported,
+            // so the apps and Home Assistant flip now, not at its next move.
+            if (gateSensorFlipped)
+              actuator.notifyState(StateOrigin::INTERNAL);
           }
         }
       }
@@ -2451,6 +2474,8 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
     a["driver"] = s.driverToText();
     a["state"] = s.state;
     a["autoOff"] = s.autoOff;
+    if (s.isGarage())
+      a["sensorInverted"] = s.sensorInverted;
     // An open valve is always on a clock: the program's minutes while a cycle is
     // watering it, its own autoOff otherwise (the loop enforces both). Reporting
     // where it is between the two ends is what lets a panel show the time

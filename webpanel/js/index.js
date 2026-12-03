@@ -2827,6 +2827,9 @@ function renderFeatures() {
         'Os litros por volta estão marcados na face do contador — no Itron Aquadis+ é ' +
         '<b>HF 1L</b>.</p>' : "") +
       (f.driver === "DEYE_SOLARMAN" ? deyeEditor(f, i) : "") +
+      (f.driver === "GARAGE_PUSH" ? '<div class="field"><label class="f-check"><input type="checkbox" data-f="sensorInverted" data-i="' + i + '"' +
+        (f.sensorInverted ? " checked" : "") + '> Inverter o sensor do portão</label>' +
+        '<p class="note" style="margin:6px 2px 0">Liga isto se a app mostra o portão aberto quando está fechado (e ao contrário).</p></div>' : "") +
       (isActuator(f) ? '<div class="field"><label>DESLIGAR SOZINHO (segundos, 0 = nunca)</label>' +
         '<input type="number" min="0" data-f="autoOff" data-i="' + i + '" value="' + (f.autoOff || 0) + '"></div>' +
         '<div class="field"><label>ENDEREÇO KNX (área / linha / membro)</label><div class="row2" style="grid-template-columns:1fr 1fr 1fr">' +
@@ -3641,6 +3644,10 @@ document.addEventListener("change", (ev) => {
       if (deye.err) { toast(deye.err, "err"); return; }
       Object.assign(feat, deye);
       markDirty();
+      return;
+    }
+    if (f.type === "checkbox") {
+      if (config.features[i]) { config.features[i][key] = f.checked; markDirty(); }
       return;
     }
     if (key === "litersPerTurn") {
