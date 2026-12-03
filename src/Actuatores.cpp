@@ -244,7 +244,7 @@ void garageNotify(Button2 &btn)
     if (a.ready && a.id == btn.getID())
     {
 
-      a.state = digitalRead(btn.getPin()) ? OFF_OPEN : ON_CLOSE;
+      a.state = a.garageStateFromSensor(digitalRead(btn.getPin()));
       a.notifyState(StateOrigin::GPIO_INPUT);
     }
   }
@@ -287,7 +287,7 @@ void Actuator::rebuildInputHandlers()
     button.setChangedHandler(garageNotify);
     button.loop();
     buttons.push_back(button);
-    state = digitalRead(inputs[0]) ? OFF_OPEN : ON_CLOSE;
+    state = garageStateFromSensor(digitalRead(inputs[0]));
   }
   else if (isCover())
   {

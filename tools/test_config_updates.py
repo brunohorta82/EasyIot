@@ -347,6 +347,35 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         self.assertIn('a["waterLiters"] = ss.waterLiters;', self.config)
         self.assertIn('sensor.waterLiters = d["waterLiters"] | 0.0;', self.config)
 
+    def test_garage_sensor_can_be_inverted_without_touching_existing_gates(self) -> None:
+        # Some gates have a normally closed contact, or the sensor at the open end,
+        # so the app showed them open when closed. The fix is a per-gate option,
+        # off unless set, and an app that does not know it must not clear it.
+        self.assertIn("bool sensorInverted{false};", self.actuator_header)
+        self.assertIn("return (high != sensorInverted) ? OFF_OPEN : ON_CLOSE;", self.actuator_header)
+        actuator = ACTUATOR_SOURCE.read_text()
+        self.assertIn("a.state = a.garageStateFromSensor(digitalRead(btn.getPin()));", actuator)
+        self.assertIn("state = garageStateFromSensor(digitalRead(inputs[0]));", actuator)
+        self.assertNotIn("? OFF_OPEN : ON_CLOSE", actuator)
+        self.assertIn('actuator.sensorInverted = d["sensorInverted"] | false;', self.config)
+        update = block_after(self.config, r"ConfigUpdateResult ConfigOnofre::update\(JsonObject &root, JsonVariant &responseRoot\)")
+        self.assertIn("if (invertedValue.is<bool>())", update)
+        self.assertIn("else if (inputsChanged || driverChanged || gateSensorFlipped)", update)
+        panel = WEB_PANEL.read_text()
+        self.assertIn('data-f="sensorInverted"', panel)
+
+    def test_cloud_can_flip_a_gate_sensor_and_nothing_else(self) -> None:
+        # The apps reach a board only through the cloud. The one remote config
+        # command is a gate's sensor sense: never pins, never a whole config.
+        cloud = CLOUD_SOURCE.read_text()
+        self.assertIn('strncmp(command.payload, "SENSOR_INVERTED:", 16) == 0', cloud)
+        self.assertIn("config.setGarageSensorInverted(command.payload + 16)", cloud)
+        setter = block_after(self.config, r"ConfigUpdateResult ConfigOnofre::setGarageSensorInverted\(const char \*argument\)")
+        self.assertIn("!a.isGarage()", setter)
+        self.assertIn("(colon[1] != '0' && colon[1] != '1')", setter)
+        self.assertIn("persist()", setter)
+        self.assertNotIn("update(", setter)
+
     def test_water_meter_writes_off_the_feature_lease(self) -> None:
         persist_total = block_after(
             self.sensors, r"void\s+Sensor::persistWaterTotal\s*\(\s*\)",
