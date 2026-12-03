@@ -304,12 +304,13 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             expected_count,
             r"case\s+PZEM_004T_V03\s*:\s*"
             r"case\s+PZEM_004T_V01\s*:\s*"
-            r"case\s+HAN\s*:\s*"
+            # A driver a build leaves out (NO_*) has no count there: unknown, refused.
+            r"(?:#ifndef\s+NO_HAN\s*)?case\s+HAN\s*:\s*(?:#endif\s*)?"
             r"case\s+LTR303X\s*:\s*"
             r"case\s+SHT4X\s*:\s*"
-            r"case\s+TMF882X\s*:\s*"
+            r"(?:#ifndef\s+NO_TMF882X\s*)?case\s+TMF882X\s*:\s*(?:#endif\s*)?"
             r"case\s+HCSR04\s*:\s*"
-            r"case\s+LD2410\s*:\s*"
+            r"(?:#ifndef\s+NO_LD2410\s*)?case\s+LD2410\s*:\s*(?:#endif\s*)?"
             r"case\s+LD2420\s*:\s*"
             r"case\s+LDC1612\s*:\s*"
             r"case\s+TOFSENSE\s*:\s*"
@@ -328,7 +329,9 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         pinless = block_after(
             self.sensor_header, r"static\s+bool\s+isPinless\s*\("
         )
-        self.assertIn("return sensorDriver == DEYE_SOLARMAN;", pinless)
+        self.assertIn(
+            "return sensorDriver == DEYE_SOLARMAN || sensorDriver == DEYE_BLE;", pinless
+        )
 
     def test_water_meter_totaliser_survives_a_configuration_save(self) -> None:
         # The coil counts turns of a target and knows nothing of the water that ran
@@ -498,7 +501,8 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         hcsr04 = sensor_loop[
             sensor_loop.index("case HCSR04:") : sensor_loop.index("case HAN:")
         ]
-        self.assertRegex(hcsr04, r"}\s*break\s*;\s*$")
+        # Only the guard that leaves HAN out of the Deye bridge build may follow.
+        self.assertRegex(hcsr04, r"}\s*break\s*;\s*(?:#ifndef\s+NO_HAN\s*)?$")
 
     def test_sensor_runtime_topology_guards_fail_closed_before_pin_access(self) -> None:
         topology = block_after(

@@ -20,6 +20,8 @@ void loopWiFi();
 bool wifiConnected();
 #if defined(ESP8266) || defined(LEGACY_PROVISON)
 void reloadWiFiConfig();
+/** True from JustWifi's MESSAGE_CONNECTING until it connects or gives up. */
+bool justWifiJoinInProgress();
 #else
 void beginBleProvison();
 #endif

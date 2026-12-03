@@ -3,6 +3,9 @@
 #include "ConfigOnofre.h"
 #include "Irrigation.h"
 #include "LedStrip.h"
+#ifdef ESP32
+#include "SolarmanV5.h"
+#endif
 #if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "Boiler.h"
 #endif
@@ -83,6 +86,127 @@ void createHaSwitch(Actuator &sw)
   }
   doc.clear();
 }
+
+#ifdef ESP32
+namespace
+{
+// Home Assistant entities of a Deye inverter feature (DEYE_SOLARMAN and
+// DEYE_BLE), shared by discovery and removal.
+struct DeyeEntity
+{
+  const char *id;   // unique-id prefix
+  const char *path; // where the value sits in the payload
+  const char *label;
+  const char *unit;
+  const char *deviceClass;
+  const char *stateClass;
+  uint8_t minPhases; // 3: three-phase map only (L3, internal CT, UPS)
+};
+const char *const kW = "W";
+const char *const kWh = "kWh";
+const char *const kV = "V";
+const char *const kPower = "power";
+const char *const kEnergy = "energy";
+const char *const kVoltage = "voltage";
+const char *const kMeasurement = "measurement";
+const char *const kIncreasing = "total_increasing";
+const DeyeEntity deyeEntities[] = {
+    {"power", "power", "Load Power", kW, kPower, kMeasurement, 1},
+    {"pv", "pv", "Total PV Power", kW, kPower, kMeasurement, 1},
+    {"grid", "grid", "Grid", kW, kPower, kMeasurement, 1},
+    {"batteryPower", "batteryPower", "Battery Power", kW, kPower, kMeasurement, 1},
+    {"soc", "soc", "Battery SOC", "%", "battery", kMeasurement, 1},
+    {"voltage", "voltage", "Grid L1 Voltage", kV, kVoltage, kMeasurement, 1},
+    {"frequency", "frequency", "Grid Frequency", "Hz", "frequency", kMeasurement, 1},
+    {"powerImport", "powerImport", "Total Energy Bought", kWh, kEnergy, kIncreasing, 1},
+    {"powerExport", "powerExport", "Total Energy Sold", kWh, kEnergy, kIncreasing, 1},
+    {"production", "production", "Total Production", kWh, kEnergy, kIncreasing, 1},
+    // 0 standby, 1 self-check, 2 normal, 3 alarm, 4 fault. A plain number:
+    // no unit, no device class.
+    {"runState", "runState", "Run State", nullptr, nullptr, nullptr, 1},
+    {"battery_voltage", "batteryVoltage", "Battery Voltage", kV, kVoltage, kMeasurement, 1},
+    {"battery_current", "batteryCurrent", "Battery Current", "A", "current", kMeasurement, 1},
+    {"daily_production", "detail.today[0]", "Daily Production", kWh, kEnergy, kIncreasing, 1},
+    {"daily_load_consumption", "detail.today[1]", "Daily Load Consumption", kWh, kEnergy, kIncreasing, 1},
+    {"daily_energy_bought", "detail.today[2]", "Daily Energy Bought", kWh, kEnergy, kIncreasing, 1},
+    {"daily_energy_sold", "detail.today[3]", "Daily Energy Sold", kWh, kEnergy, kIncreasing, 1},
+    {"daily_battery_charge", "detail.today[4]", "Daily Battery Charge", kWh, kEnergy, kIncreasing, 1},
+    {"daily_battery_discharge", "detail.today[5]", "Daily Battery Discharge", kWh, kEnergy, kIncreasing, 1},
+    {"total_load_consumption", "detail.total[1]", "Total Load Consumption", kWh, kEnergy, kIncreasing, 1},
+    {"total_battery_charge", "detail.total[4]", "Total Battery Charge", kWh, kEnergy, kIncreasing, 1},
+    {"total_battery_discharge", "detail.total[5]", "Total Battery Discharge", kWh, kEnergy, kIncreasing, 1},
+    {"dc_temperature", "detail.temp[0]", "DC Temperature", "°C", "temperature", kMeasurement, 1},
+    {"ac_temperature", "detail.temp[1]", "AC Temperature", "°C", "temperature", kMeasurement, 1},
+    {"battery_temperature", "detail.temp[2]", "Battery Temperature", "°C", "temperature", kMeasurement, 1},
+    {"grid_l2_voltage", "detail.gridV[1]", "Grid L2 Voltage", kV, kVoltage, kMeasurement, 2},
+    {"grid_l3_voltage", "detail.gridV[2]", "Grid L3 Voltage", kV, kVoltage, kMeasurement, 3},
+    {"grid_l1_power", "detail.gridP[0]", "Grid L1 Power", kW, kPower, kMeasurement, 1},
+    {"grid_l2_power", "detail.gridP[1]", "Grid L2 Power", kW, kPower, kMeasurement, 2},
+    {"grid_l3_power", "detail.gridP[2]", "Grid L3 Power", kW, kPower, kMeasurement, 3},
+    {"grid_power", "detail.gridW", "Grid Power", kW, kPower, kMeasurement, 1},
+    {"internal_ct_power", "detail.ctInt", "Internal CT Power", kW, kPower, kMeasurement, 3},
+    {"external_ct_l1_power", "detail.ctP[0]", "External CT L1 Power", kW, kPower, kMeasurement, 1},
+    {"external_ct_l2_power", "detail.ctP[1]", "External CT L2 Power", kW, kPower, kMeasurement, 2},
+    {"external_ct_l3_power", "detail.ctP[2]", "External CT L3 Power", kW, kPower, kMeasurement, 3},
+    {"external_ct_power", "detail.ctW", "External CT Power", kW, kPower, kMeasurement, 1},
+    {"output_l1_voltage", "detail.outV[0]", "Output L1 Voltage", kV, kVoltage, kMeasurement, 1},
+    {"output_l2_voltage", "detail.outV[1]", "Output L2 Voltage", kV, kVoltage, kMeasurement, 2},
+    {"output_l3_voltage", "detail.outV[2]", "Output L3 Voltage", kV, kVoltage, kMeasurement, 3},
+    {"inverter_l1_power", "detail.invP[0]", "Inverter L1 Power", kW, kPower, kMeasurement, 1},
+    {"inverter_l2_power", "detail.invP[1]", "Inverter L2 Power", kW, kPower, kMeasurement, 2},
+    {"inverter_l3_power", "detail.invP[2]", "Inverter L3 Power", kW, kPower, kMeasurement, 3},
+    {"inverter_power", "detail.invW", "Inverter Power", kW, kPower, kMeasurement, 1},
+    {"output_frequency", "detail.outHz", "Output Frequency", "Hz", "frequency", kMeasurement, 1},
+    {"ups_power", "detail.ups", "UPS Power", kW, kPower, kMeasurement, 3},
+    {"load_l1_voltage", "detail.loadV[0]", "Load L1 Voltage", kV, kVoltage, kMeasurement, 1},
+    {"load_l2_voltage", "detail.loadV[1]", "Load L2 Voltage", kV, kVoltage, kMeasurement, 2},
+    {"load_l3_voltage", "detail.loadV[2]", "Load L3 Voltage", kV, kVoltage, kMeasurement, 3},
+    {"load_l1_power", "detail.loadP[0]", "Load L1 Power", kW, kPower, kMeasurement, 1},
+    {"load_l2_power", "detail.loadP[1]", "Load L2 Power", kW, kPower, kMeasurement, 2},
+    {"load_l3_power", "detail.loadP[2]", "Load L3 Power", kW, kPower, kMeasurement, 3},
+    {"pv1_power", "detail.pvP[0]", "PV1 Power", kW, kPower, kMeasurement, 1},
+    {"pv2_power", "detail.pvP[1]", "PV2 Power", kW, kPower, kMeasurement, 1},
+    {"pv3_power", "detail.pvP[2]", "PV3 Power", kW, kPower, kMeasurement, 1},
+    {"pv4_power", "detail.pvP[3]", "PV4 Power", kW, kPower, kMeasurement, 1},
+    {"pv1_voltage", "detail.pvV[0]", "PV1 Voltage", kV, kVoltage, kMeasurement, 1},
+    {"pv1_current", "detail.pvI[0]", "PV1 Current", "A", "current", kMeasurement, 1},
+    {"pv2_voltage", "detail.pvV[1]", "PV2 Voltage", kV, kVoltage, kMeasurement, 1},
+    {"pv2_current", "detail.pvI[1]", "PV2 Current", "A", "current", kMeasurement, 1},
+    {"pv3_voltage", "detail.pvV[2]", "PV3 Voltage", kV, kVoltage, kMeasurement, 1},
+    {"pv3_current", "detail.pvI[2]", "PV3 Current", "A", "current", kMeasurement, 1},
+    {"pv4_voltage", "detail.pvV[3]", "PV4 Voltage", kV, kVoltage, kMeasurement, 1},
+    {"pv4_current", "detail.pvI[3]", "PV4 Current", "A", "current", kMeasurement, 1},
+};
+struct DeyeFlag
+{
+  const char *key;
+  const char *label;
+  const char *deviceClass;
+};
+const DeyeFlag deyeFlags[] = {
+    {"gridStop", "Grid Stop", "problem"},
+    {"gridRelay", "Grid Relay", "power"},
+};
+
+uint8_t deyePhases(const Sensor &s)
+{
+  return s.deyeModel == static_cast<uint8_t>(solarman::DeyeModel::SINGLE_PHASE) ? 2 : 3;
+}
+} // namespace
+
+void removeDeyeFromHomeAssistant(const Sensor &s)
+{
+  if (!mqttConnected())
+    return;
+  const String uniqueId(s.uniqueId);
+  const String prefix = String(constantsMqtt::homeAssistantAutoDiscoveryPrefix);
+  // Every entity whatever the model: the model may have changed since.
+  for (const auto &entity : deyeEntities)
+    publishOnMqtt((prefix + "/sensor/" + entity.id + uniqueId + "/config").c_str(), "", false);
+  for (const auto &flag : deyeFlags)
+    publishOnMqtt((prefix + "/binary_sensor/" + flag.key + uniqueId + "/config").c_str(), "", false);
+}
+#endif
 
 void addToHomeAssistant(Sensor &s)
 {
@@ -390,6 +514,7 @@ void addToHomeAssistant(Sensor &s)
     serializeJson(object, objectStr);
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
     break;
+#ifndef NO_HAN
   case HAN:
     object["name"] = "Temperature";
     object["uniq_id"] = "temperature" + chip;
@@ -608,43 +733,70 @@ void addToHomeAssistant(Sensor &s)
     serializeJson(object, objectStr);
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
     break;
+#endif
 #ifdef ESP32
+#ifdef DEYE_BLE_SUPPORT
+  case DEYE_BLE: // the same payload as the Wi-Fi reader
+#endif
   case DEYE_SOLARMAN:
   {
-    // One entity per key of the inverter payload. grid and batteryPower keep
-    // the inverter's signs: grid > 0 buys from the grid, batteryPower > 0
-    // discharges into the house.
-    struct DeyeEntity
+    // One entity per figure of the inverter payload (see DeyeSolarman.cpp).
+    // The labels are the ESPHome Deye bridge's sensor names, so a feature
+    // named like that bridge ("Deye SUN-10K") gets the same entity ids
+    // (sensor.deye_sun_10k_daily_production...) and replacing the bridge only
+    // takes deleting its entities first. The first entities keep the unique
+    // ids they had since 9.240; only their names changed, and Home Assistant
+    // keeps an entity id once it is registered.
+    //
+    // grid and batteryPower keep the inverter's signs: grid > 0 buys from the
+    // grid, batteryPower > 0 discharges into the house. Daily counters are
+    // total_increasing like the bridge's (the midnight drop reads as a reset),
+    // which keeps their long-term statistics continuous across the swap.
+    const uint8_t phases = deyePhases(s);
+    for (const auto &entity : deyeEntities)
     {
-      const char *key;
-      const char *label;
-      const char *unit;
-      const char *deviceClass;
-      const char *stateClass;
-    };
-    static const DeyeEntity entities[] = {
-        {"power", "Load", "W", "power", "measurement"},
-        {"pv", "PV", "W", "power", "measurement"},
-        {"grid", "Grid", "W", "power", "measurement"},
-        {"batteryPower", "Battery Power", "W", "power", "measurement"},
-        {"soc", "Battery", "%", "battery", "measurement"},
-        {"voltage", "Voltage", "V", "voltage", "measurement"},
-        {"frequency", "Frequency", "Hz", "frequency", "measurement"},
-        {"powerImport", "Energy Import", "kWh", "energy", "total_increasing"},
-        {"powerExport", "Energy Export", "kWh", "energy", "total_increasing"},
-        {"production", "Production", "kWh", "energy", "total_increasing"},
-    };
-    for (const auto &entity : entities)
-    {
+      if (entity.minPhases > phases)
+        continue;
       object["name"] = String(s.name) + " " + entity.label;
-      object["uniq_id"] = String(entity.key) + uniqueId;
-      object["unit_of_meas"] = entity.unit;
-      object["dev_cla"] = entity.deviceClass;
-      object["stat_cla"] = entity.stateClass;
-      object["val_tpl"] = String("{{value_json.") + entity.key + "}}";
+      object["uniq_id"] = String(entity.id) + uniqueId;
+      object.remove("unit_of_meas");
+      object.remove("dev_cla");
+      object.remove("stat_cla");
+      if (entity.unit != nullptr)
+        object["unit_of_meas"] = entity.unit;
+      if (entity.deviceClass != nullptr)
+        object["dev_cla"] = entity.deviceClass;
+      if (entity.stateClass != nullptr)
+        object["stat_cla"] = entity.stateClass;
+      if (strncmp(entity.path, "detail.", 7) == 0)
+        // A failed poll carries no "detail": "None" makes the state unknown
+        // instead of a template error on every such message.
+        object["val_tpl"] = String("{{ value_json.") + entity.path +
+                            " if value_json.detail is defined else 'None' }}";
+      else
+        object["val_tpl"] = String("{{value_json.") + entity.path + "}}";
       objectStr.clear();
       serializeJson(object, objectStr);
       publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    }
+
+    // Two on/off entities. gridStop: the inverter is off grid on overvoltage
+    // (run state stays "normal" through it). gridRelay: the inverter's own
+    // grid relay. Either is unknown when the message does not carry it.
+    object.remove("unit_of_meas");
+    object.remove("stat_cla");
+    for (const auto &flag : deyeFlags)
+    {
+      object["name"] = String(s.name) + " " + flag.label;
+      object["uniq_id"] = String(flag.key) + uniqueId;
+      object["dev_cla"] = flag.deviceClass;
+      object["pl_on"] = "ON";
+      object["pl_off"] = "OFF";
+      object["val_tpl"] = String("{% if value_json.") + flag.key + " is defined %}{{ 'ON' if value_json." +
+                          flag.key + " else 'OFF' }}{% else %}None{% endif %}";
+      objectStr.clear();
+      serializeJson(object, objectStr);
+      publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/binary_sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
     }
   }
   break;
@@ -782,6 +934,10 @@ namespace
 
 void createHaIrrigation()
 {
+#ifdef NO_IRRIGATION
+  // This firmware carries no scheduler (see Irrigation.cpp): nothing to describe.
+  return;
+#else
   if (!mqttConnected() || !deviceHasValves())
     return;
 
@@ -898,6 +1054,7 @@ void createHaIrrigation()
     haDevice(object);
     publishHaConfig("button", uniqueId, doc);
   }
+#endif
 }
 
 void publishIrrigationHomeAssistantState()

@@ -11,7 +11,9 @@
 #include "Boiler.h"
 #include "RoomThermostat.h"
 #endif
+#ifndef NO_KNX
 #include <esp-knx-ip.h>
+#endif
 #include "LittleFS.h"
 #ifdef ESP32
 #include "nvs_flash.h"

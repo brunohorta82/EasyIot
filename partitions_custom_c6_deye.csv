@@ -1,0 +1,14 @@
+# ESP32-C6 with 4 MB flash running the Deye Bluetooth bridge (ESP32C6_DEYE).
+# The Bluetooth stack does not fit the generic C6's 1.75 MB slots, so the
+# slots grow to 1.94 MB each (0x1F0000), still two of them so an update over
+# the air never overwrites the running image. To make room the core-dump
+# partition is gone and the stored configuration gets 64 KB, which holds this
+# board's few files (config, device log) with room to spare. The data
+# partition keeps the "spiffs" label: Arduino's LittleFS::begin() looks for it.
+# Changing to this table from another one needs a USB erase.
+# Name,   Type, SubType, Offset,   Size,     Flags
+nvs,      data, nvs,     0x9000,   0x5000,
+otadata,  data, ota,     0xe000,   0x2000,
+app0,     app,  ota_0,   0x10000,  0x1F0000,
+app1,     app,  ota_1,   0x200000, 0x1F0000,
+spiffs,   data, spiffs,  0x3F0000, 0x10000,

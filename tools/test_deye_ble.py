@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Builds and runs the Deye WiBLE host test (tools/test_deye_ble.cpp), and checks
+the Bluetooth driver's contracts at the source level.
+
+The protocol code in src/DeyeBleProtocol.cpp is pure: text and byte buffers in,
+byte buffers out. It is compiled here with the host C++ compiler together with
+the register map it shares with the Wi-Fi driver (src/SolarmanV5.cpp).
+"""
+
+from __future__ import annotations
+
+import configparser
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+TEST_SOURCE = ROOT / "tools" / "test_deye_ble.cpp"
+UNITS = [ROOT / "src" / "DeyeBleProtocol.cpp", ROOT / "src" / "SolarmanV5.cpp"]
+
+
+def _compiler() -> str | None:
+    for name in ("g++", "c++", "clang++"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def _read(*parts: str) -> str:
+    return ROOT.joinpath(*parts).read_text(encoding="utf-8")
+
+
+def _block(source: str, signature: str) -> str:
+    start = source.index(signature)
+    return source[start:source.index("\n}\n", start)]
+
+
+class DeyeBleHostTest(unittest.TestCase):
+    def test_protocol_reassembly_and_shared_map(self) -> None:
+        compiler = _compiler()
+        if compiler is None:
+            self.skipTest("no host C++ compiler")
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "test_deye_ble"
+            base = [
+                compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror", "-O1",
+                "-I", str(ROOT / "include"),
+                str(TEST_SOURCE), *map(str, UNITS), "-o", str(binary),
+            ]
+            build = subprocess.run(
+                base[:1] + ["-fsanitize=address,undefined"] + base[1:],
+                capture_output=True, text=True,
+            )
+            if build.returncode != 0:
+                build = subprocess.run(base, capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+            run = subprocess.run([str(binary)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("all checks passed", run.stdout)
+
+
+class DeyeBleDriverContracts(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.config = _read("src", "ConfigOnofre.cpp")
+        cls.sensors = _read("src", "Sensors.cpp")
+        cls.sensor_header = _read("include", "Sensors.h")
+        cls.worker = _read("src", "DeyeBle.cpp")
+        cls.protocol = _read("src", "DeyeBleProtocol.cpp")
+        cls.panel = _read("webpanel", "js", "index.js")
+        cls.ini = _read("platformio.ini")
+
+    def test_code_exists_only_where_the_stack_is_built(self) -> None:
+        # Every other build must stay exactly as it was.
+        self.assertTrue(self.worker.startswith("#ifdef DEYE_BLE_SUPPORT"))
+        self.assertIn("#if defined(DEYE_BLE_SUPPORT) || !defined(ARDUINO)", self.protocol)
+        self.assertIn("DEYE_BLE = 99", self.sensor_header)
+        capability = self.sensor_header[
+            self.sensor_header.index("static bool isSupportedOnCurrentTarget("):
+        ]
+        switch = capability[:capability.index("#ifdef ESP8266")]
+        self.assertRegex(switch, r"#ifdef DEYE_BLE_SUPPORT\s*(//[^\n]*\n\s*)*case DEYE_BLE:\s*#endif")
+
+    def test_settings_survive_every_round_trip(self) -> None:
+        for signature in (
+            "bool ConfigOnofre::persist(",
+            "void ConfigOnofre::backup(",
+            "void ConfigOnofre::json(",
+            "ConfigUpdateResult ConfigOnofre::stageRestore(",
+        ):
+            self.assertIn("deyeble::writeSettings", _block(self.config, signature), signature)
+        for signature in (
+            "ConfigOnofre &ConfigOnofre::load(",
+            "ConfigUpdateResult ConfigOnofre::stageRestore(",
+            "ConfigUpdateResult preparePinUpdate(",
+            "ConfigUpdateResult ConfigOnofre::update(",
+        ):
+            self.assertIn("deyeble::readSettings", _block(self.config, signature), signature)
+
+    def test_radio_stays_out_of_the_feature_lease(self) -> None:
+        self.assertNotIn("NimBLE", self.sensors)
+        self.assertIn("deyeBleLoop();", self.sensors)
+        loop = _block(self.worker, "void Sensor::deyeBleLoop()")
+        self.assertNotIn("connect(", loop)
+        self.assertIn("deyeble::startPoll(", loop)
+        # Same payload as the Wi-Fi reader, so the cloud needs no change.
+        self.assertIn("publishDeyeState(result);", loop)
+
+    def test_read_and_disconnect_is_the_default(self) -> None:
+        defaults = _block(self.worker, "void defaultSettings(Settings &settings)")
+        self.assertIn("settings.keepConnected = false;", defaults)
+        poll = _block(self.worker, "void runPoll(const PollRequest &job, deye::PollResult &out)")
+        self.assertIn("if (!job.keepConnected || !statusOk || !serialOk)", poll)
+
+    def test_panel_offers_it_only_where_it_runs(self) -> None:
+        self.assertIn('{ v: 99, t: "DEYE_BLE", n: "Inversor Deye (por Bluetooth)", pins: 0 }', self.panel)
+        self.assertIn("config.deyeBleSupport === true", self.panel)
+        self.assertIn('"DEYE_SOLARMAN", "DEYE_BLE"]', self.panel)  # ENERGY_DRIVERS
+        self.assertIn('root["deyeBleSupport"] = true;', self.config)
+
+    def test_only_builds_with_room_carry_the_stack(self) -> None:
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        parser.read_string(self.ini)
+        self.assertRegex(parser["deye_ble"]["lib_deps"], r"h2zero/NimBLE-Arduino@\d+\.\d+\.\d+")
+        carrying = {
+            name[len("env:"):]
+            for name in parser.sections()
+            if name.startswith("env:") and "${deye_ble.build_flags}" in parser[name].get("build_flags", "")
+        }
+        self.assertEqual(
+            carrying,
+            {"ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG", "ESP32C6_DEYE_BLE_BENCH", "ESP32C6_DEYE"},
+        )
+        # Never through a shared section that 4 MB or C6 builds extend.
+        for shared in ("ESP32_8M", "ESP32_4M", "ESP32_C3", "env:ESP32C6_WATER"):
+            self.assertNotIn("deye_ble", parser[shared].get("build_flags", ""), shared)
+            self.assertNotIn("deye_ble", parser[shared].get("lib_deps", ""), shared)
+
+    def test_production_bridge_env_has_two_ota_slots_and_its_own_variant(self) -> None:
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        parser.read_string(self.ini)
+        env = parser["env:ESP32C6_DEYE"]
+        table = ROOT / env["board_build.partitions"].strip()
+        rows = [
+            [field.strip() for field in line.split(",")]
+            for line in table.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
+        apps = [row for row in rows if row[1] == "app"]
+        self.assertEqual([row[2] for row in apps], ["ota_0", "ota_1"])
+        self.assertEqual(int(apps[0][4], 16), int(apps[1][4], 16))
+        # Contiguous and ending exactly at 4 MB: nothing overlaps, nothing is lost.
+        for previous, following in zip(rows, rows[1:]):
+            self.assertEqual(int(previous[3], 16) + int(previous[4], 16), int(following[3], 16))
+        self.assertEqual(int(rows[-1][3], 16) + int(rows[-1][4], 16), 4 * 1024 * 1024)
+        self.assertIn("ONOFRE_OTA_VARIANT='\"ESP32-C6-DEYE\"'", env["build_flags"])
+        # A bridge with a different partition table must only ever get its own image.
+        workflow = (ROOT / ".github/workflows/firmware-ota.yml").read_text(encoding="utf-8")
+        self.assertRegex(workflow, r"env:\s*ESP32C6_DEYE\s*,\s*mcu:\s*ESP32-C6-DEYE\s*,")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,12 +1,16 @@
 #include "ConfigOnofre.h"
 #include "CoreWiFi.h"
 #include "Mqtt.h"
+#ifndef NO_KNX
 #include <esp-knx-ip.h>
+#endif
 #include "WebServer.h"
 #include "Templates.h"
 #include "LittleFS.h"
 #include "Wire.h"
+#ifndef NO_OLED_DISPLAY
 #include "Images.hpp"
+#endif
 #include <PZEM004Tv30.h>
 #include "HomeAssistantMqttDiscovery.h"
 #include "CloudIO.h"
@@ -16,6 +20,9 @@
 #include "DeviceLog.h"
 #ifdef ESP32
 #include "DeyeSolarman.h"
+#ifdef DEYE_BLE_SUPPORT
+#include "DeyeBle.h"
+#endif
 #endif
 #include <algorithm>
 
@@ -65,7 +72,9 @@ static bool featureAccessYieldActive(uint32_t deadline)
          static_cast<int32_t>(deadline - millis()) > 0;
 }
 
+#ifndef NO_KNX
 void actuatoresCallback(message_t const &msg, void *arg);
+#endif
 
 // Kept out of any debug guard: the web panel shows this in release builds, where it
 // is the first thing worth knowing when a device has been misbehaving.
@@ -235,6 +244,7 @@ void ConfigOnofre::i2cDiscovery()
           needsSave = true;
         }
       }
+#ifndef NO_OLED_DISPLAY
       else if (address == Discovery::I2C_SSD1306_ADDRESS)
       {
         // Discovery can be requested again by more than one PZEM sensor. Keep
@@ -265,6 +275,7 @@ void ConfigOnofre::i2cDiscovery()
           }
         }
       }
+#endif
       else if (address == Discovery::I2C_LTR303_ADDRESS)
       {
         if (!isSensorExists(address))
@@ -273,6 +284,7 @@ void ConfigOnofre::i2cDiscovery()
           needsSave = true;
         }
       }
+#ifndef NO_TMF882X
       else if (address == Discovery::I2C_TMF880X_ADDRESS)
       {
         if (!isSensorExists(address))
@@ -281,6 +293,7 @@ void ConfigOnofre::i2cDiscovery()
           needsSave = true;
         }
       }
+#endif
     }
   }
   if (needsSave)
@@ -490,7 +503,9 @@ ConfigOnofre &ConfigOnofre::load()
 #ifdef ESP32
   pinMode(DefaultPins::OUTPUT_TWO, OUTPUT);
 #endif
+#ifndef NO_KNX
   knxIdRegister = knx.callback_register("Actuatores", actuatoresCallback);
+#endif
   if (!LittleFS.exists(configFilenames::config))
   {
     return init();
@@ -641,6 +656,17 @@ ConfigOnofre &ConfigOnofre::load()
           deye::applySettings(deyeSettings, sensor);
       }
 #endif
+#ifdef DEYE_BLE_SUPPORT
+      if (sensor.driver == SensorDriver::DEYE_BLE)
+      {
+        // Same rule: every field has a default, so older records still load.
+        deyeble::Settings bleSettings;
+        deyeble::defaultSettings(bleSettings);
+        JsonVariantConst stored = d;
+        if (deyeble::readSettings(stored, bleSettings))
+          deyeble::applySettings(bleSettings, sensor);
+      }
+#endif
       sensor.id = featureIds++;
       String family = sensor.familyToText();
       family.toLowerCase();
@@ -784,6 +810,14 @@ bool ConfigOnofre::persist()
       deye::writeSettings(deyeSettings, a);
     }
 #endif
+#ifdef DEYE_BLE_SUPPORT
+    if (ss.driver == SensorDriver::DEYE_BLE)
+    {
+      deyeble::Settings bleSettings;
+      deyeble::settingsOf(ss, bleSettings);
+      deyeble::writeSettings(bleSettings, a);
+    }
+#endif
     JsonArray inputs = a["inputs"].to<JsonArray>();
     for (auto in : ss.inputs)
     {
@@ -880,6 +914,15 @@ void ConfigOnofre::backup(JsonVariant &root)
       deye::Settings deyeSettings;
       deye::settingsOf(sensor, deyeSettings);
       deye::writeSettings(deyeSettings, item);
+    }
+#endif
+#ifdef DEYE_BLE_SUPPORT
+    if (sensor.driver == SensorDriver::DEYE_BLE)
+    {
+      // No secret either: the stick takes any Bluetooth client in range.
+      deyeble::Settings bleSettings;
+      deyeble::settingsOf(sensor, bleSettings);
+      deyeble::writeSettings(bleSettings, item);
     }
 #endif
     JsonArray inputs = item["inputs"].to<JsonArray>();
@@ -1416,6 +1459,16 @@ ConfigUpdateResult preparePinUpdate(ConfigOnofre &cfg, JsonObject &root,
           if (!deye::readSettings(feature, next))
             return ConfigUpdateResult::INVALID_REQUEST;
         }
+#ifdef DEYE_BLE_SUPPORT
+        if (sensor != cfg.sensors.end() &&
+            sensor->driver == SensorDriver::DEYE_BLE)
+        {
+          deyeble::Settings next;
+          deyeble::settingsOf(*sensor, next);
+          if (!deyeble::readSettings(feature, next))
+            return ConfigUpdateResult::INVALID_REQUEST;
+        }
+#endif
       }
 #endif
       if (kind == FeatureKind::ACTUATOR)
@@ -1787,6 +1840,18 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
         deye::writeSettings(deyeSettings, storedFeature);
       }
 #endif
+#ifdef DEYE_BLE_SUPPORT
+      if (plan.sensorDriver == SensorDriver::DEYE_BLE)
+      {
+        // Nothing is mandatory (no address means "scan"), but a present
+        // field must be valid.
+        deyeble::Settings bleSettings;
+        deyeble::defaultSettings(bleSettings);
+        if (!deyeble::readSettings(feature, bleSettings))
+          return ConfigUpdateResult::INVALID_REQUEST;
+        deyeble::writeSettings(bleSettings, storedFeature);
+      }
+#endif
     }
     else
     {
@@ -2144,6 +2209,14 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
       {
         removeFromHomeAssistant("binary_sensor", id.c_str());
         removeFromHomeAssistant("sensor", id.c_str());
+#ifdef ESP32
+        if (match->driver == SensorDriver::DEYE_SOLARMAN
+#ifdef DEYE_BLE_SUPPORT
+            || match->driver == SensorDriver::DEYE_BLE
+#endif
+        )
+          removeDeyeFromHomeAssistant(*match);
+#endif
         sensors.erase(match);
       }
     }
@@ -2308,6 +2381,22 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
             }
           }
 #endif
+#ifdef DEYE_BLE_SUPPORT
+          if (sensor.driver == SensorDriver::DEYE_BLE)
+          {
+            // Validated in preparePinUpdate(); a change is polled right away.
+            deyeble::Settings before;
+            deyeble::settingsOf(sensor, before);
+            deyeble::Settings next = before;
+            if (deyeble::readSettings(feature, next) &&
+                !deyeble::sameSettings(before, next))
+            {
+              deyeble::applySettings(next, sensor);
+              sensor.clearError();
+              sensor.lastRead = 0;
+            }
+          }
+#endif
           FeaturePinPlan *plan = findPlan(pinPlans, id, FeatureKind::SENSOR);
           if (plan != nullptr && plan->inputsProvided)
           {
@@ -2424,6 +2513,10 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
     // The panel offers the Deye inverter only where the driver can run; the
     // ESP8266 omits the key, which the panel reads as "not supported".
     root["deyeSupport"] = true;
+#endif
+#ifdef DEYE_BLE_SUPPORT
+    // Only the builds that carry the Bluetooth stack offer the BLE reader.
+    root["deyeBleSupport"] = true;
 #endif
 #ifdef ESP32
     JsonArray inputOnly = root["inputOnlyPins"].to<JsonArray>();
@@ -2556,6 +2649,15 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
       a["delayRead"] = s.delayRead;
     }
 #endif
+#ifdef DEYE_BLE_SUPPORT
+    if (allFields && s.driver == SensorDriver::DEYE_BLE)
+    {
+      deyeble::Settings bleSettings;
+      deyeble::settingsOf(s, bleSettings);
+      deyeble::writeSettings(bleSettings, a);
+      a["delayRead"] = s.delayRead;
+    }
+#endif
     JsonArray inputs = a["inputs"].to<JsonArray>();
     for (auto in : s.inputs)
     {
@@ -2672,6 +2774,7 @@ void ConfigOnofre::loopActuators()
     {
       button.loop();
     }
+#ifndef NO_KNX
     if (wifiConnected() && sw.isKnxSupport())
     {
       knx.loop();
@@ -2687,6 +2790,7 @@ void ConfigOnofre::loopActuators()
         sw.knxSync++;
       }
     }
+#endif
   }
   irrigation.loop();
   endFeatureAccess();

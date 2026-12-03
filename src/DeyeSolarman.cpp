@@ -36,7 +36,9 @@ uint8_t sequence = 0;
 // A result nobody collected within this window belongs to a feature that was
 // removed or reconfigured mid-poll; another feature may then reuse the slot.
 constexpr uint32_t kAbandonedResultMs = 10000;
-constexpr uint32_t kWorkerStackBytes = 6144;
+// A PollResult is about 700 bytes and a poll holds two (the result and the
+// scratch of the best-effort reads), on top of the frame buffer.
+constexpr uint32_t kWorkerStackBytes = 8192;
 
 void setStatus(PollResult &out, const char *text)
 {
@@ -168,6 +170,35 @@ bool readBlock(WiFiClient &client, const PollRequest &job,
   return false;
 }
 
+// Reads the best-effort blocks that follow the figures on the same connection:
+// run state, relay, alarms and faults, and the serial number when asked for.
+// A logger or an inverter firmware that refuses them costs these fields,
+// never the poll.
+void readExtras(WiFiClient &client, const PollRequest &job, PollResult &out)
+{
+  // Scratch for the failure text these reads do not report.
+  PollResult ignored;
+  uint16_t statusRegisters[solarman::kMaxDeyeStatusRegisters];
+  size_t blockCount = 0;
+  const solarman::RegisterBlock *statusBlocks = solarman::deyeStatusBlocks(job.model, blockCount);
+  size_t statusOffset = 0;
+  bool statusOk = true;
+  for (size_t i = 0; statusOk && i < blockCount; i++)
+  {
+    statusOk = statusOffset + statusBlocks[i].count <= solarman::kMaxDeyeStatusRegisters &&
+               readBlock(client, job, statusBlocks[i], statusRegisters + statusOffset, ignored);
+    statusOffset += statusBlocks[i].count;
+  }
+  out.hasInverterState = statusOk && solarman::decodeDeyeStatus(job.model, statusRegisters,
+                                                                statusOffset, out.inverterState);
+  if (job.readSerial)
+  {
+    uint16_t serial[solarman::kDeyeSerialBlock.count];
+    if (readBlock(client, job, solarman::kDeyeSerialBlock, serial, ignored))
+      solarman::decodeDeyeSerial(serial, solarman::kDeyeSerialBlock.count, out.inverterSerial);
+  }
+}
+
 void runPoll(const PollRequest &job, PollResult &out)
 {
   memset(&out, 0, sizeof(out));
@@ -197,6 +228,7 @@ void runPoll(const PollRequest &job, PollResult &out)
     }
     offset += blocks[i].count;
   }
+  readExtras(client, job, out);
   client.stop();
   if (!solarman::decodeDeye(job.model, registers, offset, out.reading))
   {
@@ -217,7 +249,13 @@ void workerTask(void *)
     phase.store(RUNNING, std::memory_order_release);
     const PollRequest job = pending;
     PollResult out;
+    const uint32_t started = millis();
     runPoll(job, out);
+    out.durationMs = millis() - started;
+#ifdef DEBUG_ONOFRE
+    Log.notice("deye: poll %l ms, stack left %u" CR, static_cast<long>(out.durationMs),
+               static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+#endif
     finished = out;
     finishedAt = millis();
     phase.store(DONE, std::memory_order_release);
@@ -249,6 +287,7 @@ void applySettings(const Settings &settings, Sensor &sensor)
   sensor.deyeModel = settings.model;
   sensor.deyeSlaveId = settings.slaveId;
   sensor.delayRead = settings.delayRead;
+  sensor.deyeInverterSerial[0] = 0; // maybe another inverter: read it again
 }
 
 bool readSettings(JsonVariantConst json, Settings &settings)
@@ -362,6 +401,7 @@ void Sensor::deyeSolarmanLoop()
   request.loggerSerial = deyeSerial;
   request.model = static_cast<solarman::DeyeModel>(deyeModel);
   request.slaveId = deyeSlaveId;
+  request.readSerial = deyeInverterSerial[0] == 0;
   switch (deye::startPoll(uniqueId, request))
   {
   case deye::StartResult::STARTED:
@@ -377,6 +417,48 @@ void Sensor::deyeSolarmanLoop()
     break;
   }
 }
+
+namespace
+{
+template <typename T>
+void addPhases(JsonObject out, const char *key, const T *values, uint8_t count)
+{
+  JsonArray array = out[key].to<JsonArray>();
+  for (uint8_t i = 0; i < count; i++)
+    array.add(values[i]);
+}
+
+// Everything else the poll read, in one compact object: a flat key per figure
+// would take the message past twice the size. Phase arrays are L1, L2(, L3);
+// "today"/"total" follow solarman::DeyeCounter (production, load, bought,
+// sold, battery charge, battery discharge). Home Assistant's entities read
+// these by index (see HomeAssistantMqttDiscovery.cpp).
+void addDeyeDetail(JsonObject out, const solarman::DeyeDetail &d)
+{
+  addPhases(out, "today", d.today, solarman::kDeyeCounters);
+  addPhases(out, "total", d.total, solarman::kDeyeCounters);
+  const double temperatures[] = {d.dcTemperature, d.acTemperature, d.batteryTemperature};
+  addPhases(out, "temp", temperatures, 3);
+  addPhases(out, "gridV", d.gridVoltage, d.phases);
+  addPhases(out, "gridP", d.gridPower, d.phases);
+  out["gridW"] = d.gridPowerTotal;
+  if (d.hasInternalCt)
+    out["ctInt"] = d.internalCtPower;
+  addPhases(out, "ctP", d.externalCtPower, d.phases);
+  out["ctW"] = d.externalCtPowerTotal;
+  addPhases(out, "outV", d.outputVoltage, d.phases);
+  addPhases(out, "invP", d.inverterPower, d.phases);
+  out["invW"] = d.inverterPowerTotal;
+  out["outHz"] = d.outputFrequency;
+  if (d.hasUps)
+    out["ups"] = d.upsPower;
+  addPhases(out, "loadV", d.loadVoltage, d.phases);
+  addPhases(out, "loadP", d.loadPower, d.phases);
+  addPhases(out, "pvP", d.pvPower, solarman::kDeyeMppts);
+  addPhases(out, "pvV", d.pvVoltage, solarman::kDeyeMppts);
+  addPhases(out, "pvI", d.pvCurrent, solarman::kDeyeMppts);
+}
+} // namespace
 
 void Sensor::publishDeyeState(const deye::PollResult &result)
 {
@@ -416,7 +498,44 @@ void Sensor::publishDeyeState(const deye::PollResult &result)
     obj["powerImport"] = r.energyImport;
     obj["powerExport"] = r.energyExport;
     obj["production"] = r.production;
+    if (result.hasInverterState)
+    {
+      // Additive: a stopped inverter reads load 0 and CT 0, which on their own
+      // look like a quiet house. runState says which it is (0 standby,
+      // 1 self-check, 2 normal, 3 alarm, 4 fault); "faults" lists the active
+      // Fxx codes and the raw words keep anything the list cannot name.
+      const solarman::DeyeStatus &s = result.inverterState;
+      obj["runState"] = s.runState;
+      JsonArray alarm = obj["alarmWords"].to<JsonArray>();
+      for (uint16_t word : s.alarm)
+        alarm.add(word);
+      JsonArray fault = obj["faultWords"].to<JsonArray>();
+      for (uint16_t word : s.fault)
+        fault.add(word);
+      uint8_t codes[16];
+      const size_t n = solarman::deyeFaultCodes(s, codes, sizeof(codes));
+      JsonArray faults = obj["faults"].to<JsonArray>();
+      for (size_t i = 0; i < n; i++)
+        faults.add(codes[i]);
+      obj["gridRelay"] = s.gridRelay;
+    }
+    // Run state stays "normal" while the inverter is off grid on overvoltage;
+    // this is the flag that tells.
+    bool gridStop = false;
+    if (solarman::deyeGridStop(r, gridStop))
+      obj["gridStop"] = gridStop;
+    addDeyeDetail(obj["detail"].to<JsonObject>(), r.detail);
   }
+  if (result.inverterSerial[0] != 0)
+    strlcpy(deyeInverterSerial, result.inverterSerial, sizeof(deyeInverterSerial));
+  if (deyeInverterSerial[0] != 0)
+    obj["serial"] = deyeInverterSerial;
+  if (result.durationMs != 0)
+    obj["pollMs"] = result.durationMs;
+#ifdef DEYE_BLE_SUPPORT
+  if (result.logger[0] != 0)
+    obj["logger"] = result.logger;
+#endif
   obj["status"] = result.status;
   obj["errorCount"] = errorCounter;
   state.clear();

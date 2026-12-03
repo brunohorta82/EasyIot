@@ -2,6 +2,159 @@
 
 All notable changes to this project are documented in this file.
 
+## [9.242] - 2026-12-03
+
+### Added
+
+- Deye hybrid inverter read over Bluetooth LE through its WiBLE logger stick,
+  as a new sensor driver `DEYE_BLE` (99, family ENERGY). The WiBLE stick has
+  no Modbus TCP port, so `DEYE_SOLARMAN` cannot reach it; this driver writes
+  `AT+INVDATA=8,<Modbus RTU frame>` to the stick's GATT service (0x0922, write
+  0xFEC7, notify 0xFED8) and reassembles the `+ok=<hex>` reply from however
+  many notifications it arrives in. It reads the same register blocks and
+  decodes them with the same map as `DEYE_SOLARMAN`, splitting any block to
+  at most 14 registers per request, and publishes the very same reading
+  (`"inverter":"DEYE"`), so the cloud and the apps need no change.
+- The stick serves one Bluetooth client at a time and the Deye app and cloud
+  stall while one stays connected. By default each poll connects, reads and
+  disconnects (`deyeBleKeep: false`); keeping the link up is a setting. The
+  logger is found by its Bluetooth address, or by scanning (an advertised
+  name containing `deyeBleName`, else the Deye service or a name starting
+  with "DEYE") when no address is set; the address that answered is published
+  as `logger`. New feature fields: `deyeBleAddress`, `deyeBleName`,
+  `deyeBleKeep`; `deyeModel`, `deyeSlaveId` and `delayRead` as over IP.
+- Built with NimBLE-Arduino 2.5.2 (central role only) and only where it fits:
+  ESP32_RELEASE, ESP32_TEST and ESP32_DEBUG (8 MB). The stack costs about
+  232 KB on the classic ESP32 and 373 KB on the C6, so the 4 MB builds
+  (ESP32_4M_*, every C6 and C3 build) do not carry it. A
+  USB-only bench env, `ESP32C6_DEYE_BLE_BENCH`, runs it on a 4 MB C6 with a
+  single-slot partition table (no OTA). The Bluetooth stack starts only when
+  an inverter feature polls, and only with 50 KB of heap free.
+- Both Deye drivers also read the inverter's run state (holding register 500
+  on the three-phase map, 59 on the single-phase) and its alarm and fault
+  words (553..558 / 101..106), after the power figures and as a best effort,
+  and publish them additively: `runState` (0 standby, 1 self-check, 2 normal,
+  3 alarm, 4 fault), `alarmWords`, `faultWords` and `faults` (the active Fxx
+  codes). Addresses from ha-solarman; not yet checked on hardware. Home
+  Assistant gets a «Run State» entity; the panel says when the inverter
+  reports itself stopped, since its zero load and zero grid are then not
+  measurements.
+- Host test for the Bluetooth protocol (`tools/test_deye_ble.cpp`, built and
+  run by `tools/test_deye_ble.py`), with the nine block frames of the ESPHome
+  bridge this replaces as expected commands.
+- Both Deye drivers now read everything the ESPHome Deye bridge gave Home
+  Assistant: the three-phase map reads the bridge's nine blocks (93
+  registers), the single-phase map six blocks of ha-solarman's
+  `deye_hybrid` (unverified on hardware). The extra figures go into the same
+  message as one `detail` object (energy counters for today and in total,
+  temperatures, per-phase grid, CT, inverter output and load voltages and
+  powers, UPS, PV1..PV4 power, voltage and current); every existing key stays
+  as it was. Home Assistant gets one entity per figure, named as the bridge
+  named them, so a feature called "Deye SUN-10K" gets the bridge's entity ids
+  (`sensor.deye_sun_10k_<key>`). The entities that already existed keep their
+  unique ids; their names now follow the bridge's («Load Power», «Battery
+  SOC», «Total Energy Bought»…). Removing the feature now also removes all its
+  entities.
+- `serial`: the inverter's serial number (holding registers 3..7), read once
+  per boot, so the cloud can tie the board to the inverter it already knows.
+- `gridStop`: true while the inverter is off grid on overvoltage — a grid
+  phase at or above 253 V with grid and load both at 0; run state stays
+  "normal" through these stops. `gridRelay`: the inverter's own grid relay
+  (three-phase: bit 2 of register 552; single-phase: register 194), read with
+  the alarm words at no extra request on the three-phase map. Both are Home
+  Assistant binary sensors. `pollMs`: how long the poll took.
+- On ESP32 the local MQTT packet buffer grows past its 1000 bytes when a
+  message needs it (a full inverter reading is about 1.1 kB) instead of the
+  message being dropped.
+- `ESP32C6_DEYE`: firmware for a 4 MB ESP32-C6 whose only job is to be the
+  Deye Bluetooth bridge, with over-the-air updates. Its partition table
+  (`partitions_custom_c6_deye.csv`) keeps two OTA slots, grown to 0x1F0000
+  (1.94 MB) each by dropping the core-dump partition and leaving 64 KB for the
+  stored configuration. To fit them with 64 KB to spare it leaves out what a
+  bridge has no use for, each behind a new build flag that changes nothing
+  elsewhere: the TMF882X and LD2410 drivers (`NO_TMF882X`, `NO_LD2410`), the
+  PZEM's OLED display (`NO_OLED_DISPLAY`), the irrigation scheduler
+  (`NO_IRRIGATION`: the device reports an empty schedule and refuses edits),
+  KNX (`NO_KNX`) and the HAN meter reader (`NO_HAN`); NimBLE is built without
+  pairing or stored bonds, which the WiBLE stick does not use. A driver left
+  out is refused like an unknown one. It updates from its own OTA variant,
+  `ESP32-C6-DEYE`, added to the release matrix. Moving a board to it from any
+  other table needs a USB erase (Wi-Fi and features are lost).
+
+- Garage gates: `sensorInverted`, per gate, for a limit sensor that reads
+  the other way round (a normally closed contact, or one fitted at the open
+  end), which made the apps, Alexa/Google and Home Assistant show the gate
+  open when closed. Off by default and only stored when set, so every
+  existing gate reads as before; applied at boot and on every sensor change.
+  A config update without the field leaves it alone; one that flips it
+  re-reads the sensor and reports the state at once. It is in the gates'
+  feature payload and on the device panel (Funções → the gate →
+  «Inverter o sensor do portão»). The cloud can set it too, and nothing else
+  of the config: `SENSOR_INVERTED:<uniqueId>:<0|1>` on `config/set`, applied
+  only to a `GARAGE_PUSH` feature. Older firmware ignores the command.
+- Setup access point: a JSON API for the OnOfre apps to set up Wi-Fi on a new
+  board without the HTML form, on every board that sets up Wi-Fi through the
+  access point (not ESP32C3_HAN, which uses Bluetooth). `GET /api/info`
+  (chip, version, model, templates), `GET /api/scan` (networks, strongest
+  first), `POST /api/wifi` (tries the network with the access point still up
+  and stores nothing unless it joins) and `GET /api/wifi/status`
+  (`connecting`, `connected`, `wrong_password`, `no_ap`, `failed`). Reachable
+  only from the access point, like the portal. Passwords never reach a log.
+- mDNS on the ESP8266: the board type is published as `mcu`, as on the ESP32,
+  instead of as a second `wifi` record.
+
+### Changed
+
+- Setup portal form: the Wi-Fi password field takes 63 characters (it took
+  24).
+
+### Para testers
+
+- **Inversor Deye por Bluetooth**: para quem tem um inversor Deye com o
+  logger Bluetooth (WiBLE), que não aparece na rede local e por isso não
+  funciona com «Inversor Deye (por IP)». Nas placas ESP32 de 8 MB há uma
+  função nova, «Inversor Deye (por Bluetooth)», em Funções → Nova função.
+  Não usa pinos: basta escolher o modelo (trifásico ou monofásico); o
+  endereço Bluetooth do logger é opcional — sem ele, a placa procura o
+  logger sozinha, e o nome (normalmente o número de série impresso no
+  logger) ajuda quando há mais do que um. A placa tem de estar ao alcance do
+  logger, a poucos metros.
+- O logger só aceita uma ligação Bluetooth de cada vez. Por isso, em «Ler e
+  desligar» (o modo por omissão), a placa liga-se, lê o inversor e larga o
+  logger logo a seguir, e a app e a cloud da Deye continuam a funcionar. Em
+  «Manter ligado» as leituras ficam mais rápidas, mas a app da Deye deixa de
+  atualizar enquanto a placa estiver ligada. Se aparecer «logger não
+  encontrado», fechem a app da Deye no telemóvel (ela também ocupa a ligação)
+  e confirmem que nenhum outro leitor (por exemplo um ESP32 com ESPHome) está
+  ligado ao logger.
+- Nos dois inversores Deye (por IP e por Bluetooth) o cartão de energia
+  passa a mostrar o estado do inversor e os códigos de avaria (Fxx). Quando o
+  inversor diz que está parado, o cartão avisa que o consumo e a rede a zero
+  não são medições. Digam-nos se o estado e os códigos batem certo com o
+  ecrã do inversor ou com a app da Deye.
+- **Home Assistant com o inversor Deye**: a placa passa a enviar tudo o que
+  a ponte ESPHome enviava (contadores do dia e totais, temperaturas, tensões
+  e potências por fase, PV1 a PV4, …), com os mesmos nomes. Para ficar com os
+  mesmos IDs de entidade da ponte ESPHome, deem à função o mesmo nome do
+  dispositivo ESPHome (por exemplo «Deye SUN-10K») e apaguem antes as
+  entidades antigas. Há também «Grid Stop», que acende quando o inversor sai
+  da rede por sobretensão (uma fase a 253 V ou mais), e «Grid Relay», o relé
+  de rede do próprio inversor. Digam-nos se o «Grid Stop» acende nas mesmas
+  alturas em que o inversor mostra a paragem.
+- **Ponte Deye numa ESP32-C6 de 4 MB**: há agora um firmware próprio para
+  uma C6 de 4 MB que só serve de ponte Bluetooth para o inversor Deye, com
+  atualizações pela cloud. Não tem rega, KNX, contador HAN nem ecrã OLED.
+  Para passar uma placa para este firmware é preciso apagá-la por USB, e
+  perde-se o Wi-Fi e as funções configuradas.
+- **Portão de garagem ao contrário**: se a app mostra o portão aberto
+  quando está fechado (e ao contrário), o sensor de fim de curso lê ao
+  contrário do que a placa esperava. No painel do dispositivo, em Funções →
+  o portão, liguem «Inverter o sensor do portão» e gravem: o estado fica
+  logo certo na app, na Alexa/Google e no Home Assistant. A opção chega
+  também às apps numa próxima versão delas.
+- No portal de configuração (a rede «OnOfre-…»), a palavra-passe do Wi-Fi
+  pode agora ter até 63 caracteres; até aqui ficava cortada nos 24.
+
 ## [9.241] - 2026-12-03
 
 ### Fixed

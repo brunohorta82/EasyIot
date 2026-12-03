@@ -15,8 +15,11 @@
 #ifdef DEBUG_ONOFRE
 #include <ArduinoLog.h>
 #endif
+// NO_OLED_DISPLAY drops the PZEM status display for boards with no flash to spare.
+#ifndef NO_OLED_DISPLAY
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
+#endif
 /** Why the device last restarted, in plain text. Available in release builds too. */
 String deviceResetReason();
 
@@ -78,7 +81,9 @@ public:
   char apiPassword[64];
   std::vector<Actuator> actuatores;
   std::vector<Sensor> sensors;
+#ifndef NO_OLED_DISPLAY
   Adafruit_SSD1306 *display = NULL;
+#endif
 
   // CONTROL VARIABLES
   int featureIds = 0;
@@ -228,6 +233,10 @@ public:
       return slot < 2 && (validOutputPin(pin) || pin == static_cast<unsigned int>(DefaultPins::SDA) || pin == static_cast<unsigned int>(DefaultPins::SCL));
 #ifdef ESP32
     case SensorDriver::DEYE_SOLARMAN:
+      return false; // pinless: there is no slot to validate
+#endif
+#ifdef DEYE_BLE_SUPPORT
+    case SensorDriver::DEYE_BLE:
       return false; // pinless: there is no slot to validate
 #endif
     case SensorDriver::INVALID_SENSOR:

@@ -137,7 +137,56 @@ struct RegisterBlock
 const RegisterBlock *deyeBlocks(DeyeModel model, size_t &blockCount);
 /** Sum of the block sizes for a model (the register buffer the poll needs). */
 size_t deyeRegisterCount(DeyeModel model);
-constexpr size_t kMaxDeyeRegisters = 80;
+constexpr size_t kMaxDeyeRegisters = 96;
+
+/** The inverter's own energy counters, in the order DeyeDetail keeps them. */
+enum DeyeCounter : uint8_t
+{
+  COUNTER_PRODUCTION,
+  COUNTER_LOAD,
+  COUNTER_BOUGHT,
+  COUNTER_SOLD,
+  COUNTER_BATTERY_CHARGE,
+  COUNTER_BATTERY_DISCHARGE,
+  kDeyeCounters,
+};
+
+/** Phase arrays hold L1, L2, L3; `phases` says how many are filled. */
+constexpr uint8_t kMaxDeyePhases = 3;
+constexpr uint8_t kDeyeMppts = 4;
+
+/**
+ * Every other figure of the same poll: what the ESPHome bridge gave Home
+ * Assistant. The three-phase map fills all three phases. The single-phase map
+ * (split-phase L1/L2) fills two and has no internal CT or UPS figure.
+ */
+struct DeyeDetail
+{
+  uint8_t phases;
+  double today[kDeyeCounters]; // kWh, the inverter resets them at midnight
+  double total[kDeyeCounters]; // kWh, lifetime
+  double dcTemperature;        // °C
+  double acTemperature;        // °C
+  double batteryTemperature;   // °C
+  double gridVoltage[kMaxDeyePhases];
+  int32_t gridPower[kMaxDeyePhases];
+  int32_t gridPowerTotal;
+  bool hasInternalCt;
+  int32_t internalCtPower;
+  int32_t externalCtPower[kMaxDeyePhases];
+  int32_t externalCtPowerTotal;
+  double outputVoltage[kMaxDeyePhases];
+  int32_t inverterPower[kMaxDeyePhases];
+  int32_t inverterPowerTotal;
+  double outputFrequency; // Hz
+  bool hasUps;
+  int32_t upsPower;
+  double loadVoltage[kMaxDeyePhases];
+  int32_t loadPower[kMaxDeyePhases];
+  int32_t pvPower[kDeyeMppts];
+  double pvVoltage[kDeyeMppts];
+  double pvCurrent[kDeyeMppts];
+};
 
 /** One poll, already scaled. Signs follow the inverter: grid > 0 is buying,
  *  batteryPower > 0 is discharging into the house. */
@@ -155,6 +204,7 @@ struct DeyeReading
   double energyImport;   // kWh, lifetime
   double energyExport;   // kWh, lifetime
   double production;     // kWh, lifetime
+  DeyeDetail detail;
 };
 
 /**
@@ -163,4 +213,86 @@ struct DeyeReading
  */
 bool decodeDeye(DeyeModel model, const uint16_t *registers, size_t count,
                 DeyeReading &out);
+
+/**
+ * Grid voltage at or above which the inverter is taken to have left the grid
+ * on overvoltage. A SUN-10K-SG05LP3 disconnects for a few minutes whenever a
+ * phase passes ~253 V (the EN 50160 ten-minute limit is 253 V), and while it
+ * is off grid it reads grid 0 and load 0 with run state still "normal".
+ */
+constexpr double kGridStopVoltage = 253.0;
+
+/**
+ * Whether the reading looks like an overvoltage grid stop: a grid phase at or
+ * above kGridStopVoltage while grid power and load are both 0. Returns false
+ * when it cannot tell (no per-phase grid voltage in the reading); `stopped`
+ * is then left alone.
+ */
+bool deyeGridStop(const DeyeReading &reading, bool &stopped);
+
+// ---------------------------------------------------------------------------
+// Inverter serial number
+// ---------------------------------------------------------------------------
+
+/** Holding registers 3..7, ten ASCII characters (two per register, high byte
+ *  first), on both maps. */
+constexpr RegisterBlock kDeyeSerialBlock{3, 5};
+constexpr size_t kDeyeSerialSize = 11; // ten characters and the terminator
+
+/**
+ * Decodes the serial number from the kDeyeSerialBlock registers. Trailing NULs
+ * and spaces are dropped. Returns false (and an empty `out`) unless what is
+ * left is 1..10 letters and digits.
+ */
+bool decodeDeyeSerial(const uint16_t *registers, size_t count,
+                      char out[kDeyeSerialSize]);
+
+// ---------------------------------------------------------------------------
+// Run state, alarms and faults
+// ---------------------------------------------------------------------------
+//
+// Read after the power figures and only as a best effort: a stopped inverter
+// reports load, CT power and grid energy as zero, and these registers are what
+// tell "stopped" apart from "nothing is happening". Addresses from ha-solarman
+// (deye_p3 and deye_hybrid); not yet checked on hardware.
+
+/** Inverter run state, holding register 500 (3P) / 59 (1P). It stays NORMAL
+ *  through a grid overvoltage stop: see deyeGridStop and gridRelay. */
+enum class DeyeRunState : uint16_t
+{
+  STANDBY = 0,
+  SELF_CHECK = 1,
+  NORMAL = 2,
+  ALARM = 3,
+  FAULT = 4,
+};
+
+struct DeyeStatus
+{
+  uint16_t runState;  // DeyeRunState, or whatever the inverter reports
+  uint16_t alarm[2];  // alarm bit field, low word first (553..554 / 101..102)
+  uint16_t fault[4];  // fault bit field, low word first (555..558 / 103..106)
+  // Whether the inverter's grid relay is closed. 3P: bit 2 of the relay word,
+  // holding register 552 (0x0228; ha-solarman "Device Relay"/"Grid"). 1P:
+  // register 194 non-zero (ha-solarman deye_hybrid "Grid").
+  uint16_t relay; // the raw register
+  bool gridRelay;
+};
+
+/** The holding-register blocks of the status read, in order. */
+const RegisterBlock *deyeStatusBlocks(DeyeModel model, size_t &blockCount);
+size_t deyeStatusRegisterCount(DeyeModel model);
+constexpr size_t kMaxDeyeStatusRegisters = 8;
+
+/** Decodes the status registers (the blocks of deyeStatusBlocks back to back). */
+bool decodeDeyeStatus(DeyeModel model, const uint16_t *registers, size_t count,
+                      DeyeStatus &out);
+
+/**
+ * The inverter's fault codes as the Deye manual numbers them: bit n of the
+ * 64-bit fault field (first register = least significant word) is F(n+1), so
+ * bit 6 is F07 "DC/DC soft start" and bit 63 is F64 "heatsink temperature".
+ * Writes at most `capacity` codes in ascending order and returns how many.
+ */
+size_t deyeFaultCodes(const DeyeStatus &status, uint8_t *codes, size_t capacity);
 } // namespace solarman

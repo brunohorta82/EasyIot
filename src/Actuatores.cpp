@@ -6,7 +6,9 @@
 #include "ConfigOnofre.h"
 #include "Mqtt.h"
 #include "CoreWiFi.h"
+#ifndef NO_KNX
 #include <esp-knx-ip.h>
+#endif
 #include "LedStrip.h"
 #include "CloudIO.h"
 #include "LittleFS.h"
@@ -80,6 +82,7 @@ void onShuttersLevelReached(Shutters *shutters, uint8_t level)
     }
   }
 }
+#ifndef NO_KNX
 void actuatoresCallback(message_t const &msg, void *arg)
 {
 #ifdef DEBUG_ONOFRE
@@ -150,6 +153,7 @@ void actuatoresCallback(message_t const &msg, void *arg)
     }
   }
 }
+#endif
 void toogle(Button2 &btn)
 {
   for (auto a : config.actuatores)
@@ -363,12 +367,14 @@ void Actuator::setup()
 
   rebuildInputHandlers();
 
+#ifndef NO_KNX
   if (isKnxSupport())
   {
     knx.callback_assign(config.knxIdRegister, knx.GA_to_address(knxAddress[0], knxAddress[1], knxAddress[2]));
     knx.callback_assign(config.knxIdRegister, knx.GA_to_address(knxAddress[0], knxAddress[1], 0));
     knx.callback_assign(config.knxIdRegister, knx.GA_to_address(knxAddress[0], 0, 0));
   }
+#endif
   ready = true;
 }
 
@@ -409,6 +415,7 @@ void Actuator::notifyState(StateOrigin origin)
     // Notify by SSW Webpanel
     sendToServerEvents(uniqueId, stateStr.c_str());
   }
+#ifndef NO_KNX
   // Notify by KNX
   if (StateOrigin::INTERNAL != origin && StateOrigin::KNX != origin && isKnxSupport())
   {
@@ -417,6 +424,7 @@ void Actuator::notifyState(StateOrigin origin)
 #endif
     knx.write_1byte_int(knx.GA_to_address(knxAddress[0], knxAddress[1], knxAddress[2]), state);
   }
+#endif
 }
 
 bool Actuator::valveClock(unsigned long &left, unsigned long &total) const

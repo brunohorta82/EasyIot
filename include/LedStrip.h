@@ -11,6 +11,10 @@ constexpr int kLedStripDriverCode = 200;
 class AsyncWebServerRequest;
 
 /** Does this firmware carry the strip? ESP32, ESP32-C3 and ESP32-C6 only; the ESP8266 has no memory for it. */
+#if defined(LED_STRIP) && defined(NO_KNX)
+#error "The LED strip answers KNX: LED_STRIP cannot be combined with NO_KNX"
+#endif
+
 #ifdef LED_STRIP
 constexpr bool ledStripSupported() { return true; }
 #else

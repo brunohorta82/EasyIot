@@ -27,6 +27,7 @@ namespace
   }
 }
 
+#ifndef NO_IRRIGATION
 void Irrigation::load()
 {
   if (!LittleFS.exists(configFilenames::irrigation))
@@ -192,6 +193,8 @@ bool Irrigation::update(JsonObject &root)
   return true;
 }
 
+#endif
+
 void Irrigation::json(JsonVariant &root)
 {
   JsonVariant irr = root["irrigation"].to<JsonObject>();
@@ -265,6 +268,7 @@ void Irrigation::statusJson(JsonVariant &root)
   }
 }
 
+#ifndef NO_IRRIGATION
 bool Irrigation::command(const char *payload)
 {
   if (payload == nullptr)
@@ -295,6 +299,8 @@ bool Irrigation::command(const char *payload)
   return false;
 }
 
+#endif
+
 const IrrigationProgram *Irrigation::running() const
 {
   if (runningProgram < 0 || (size_t)runningProgram >= programs.size())
@@ -302,6 +308,7 @@ const IrrigationProgram *Irrigation::running() const
   return &programs[runningProgram];
 }
 
+#ifndef NO_IRRIGATION
 bool Irrigation::raining() const
 {
   for (auto &s : config.sensors)
@@ -316,6 +323,8 @@ bool Irrigation::raining() const
   }
   return false;
 }
+
+#endif
 
 uint8_t Irrigation::openZoneLimit() const
 {
@@ -369,6 +378,7 @@ void Irrigation::clearRuntime()
   nextZone = 0;
 }
 
+#ifndef NO_IRRIGATION
 void Irrigation::startPendingZones()
 {
   const IrrigationProgram *p = running();
@@ -400,6 +410,8 @@ void Irrigation::startPendingZones()
   }
 }
 
+#endif
+
 void Irrigation::closeActiveZones()
 {
   const IrrigationProgram *p = running();
@@ -421,6 +433,7 @@ void Irrigation::stop()
   clearRuntime();
 }
 
+#ifndef NO_IRRIGATION
 bool Irrigation::runProgram(uint8_t programId)
 {
   for (size_t i = 0; i < programs.size(); i++)
@@ -531,3 +544,21 @@ void Irrigation::loop()
     return;
   }
 }
+#else
+
+// NO_IRRIGATION leaves the scheduler out of single-purpose firmware (the Deye
+// bridge) that has no flash to spare. The class keeps its interface, so the
+// panel, the cloud and Home Assistant code build unchanged: the device reports an
+// empty, idle schedule and refuses every edit and command.
+void Irrigation::load() {}
+
+bool Irrigation::save() { return true; }
+
+bool Irrigation::update(JsonObject &) { return false; }
+
+bool Irrigation::command(const char *) { return false; }
+
+bool Irrigation::runProgram(uint8_t) { return false; }
+
+void Irrigation::loop() {}
+#endif

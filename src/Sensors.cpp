@@ -19,8 +19,14 @@
 #include <vector>
 #ifdef ESP32
 #include <OpenTherm.h>
+// NO_LD2410 / NO_TMF882X leave a driver and its library out of a build that
+// has no room for it (ESP32C6_DEYE); the feature is then unsupported there.
+#ifndef NO_LD2410
 #include <ld2410.h>
+#endif
+#ifndef NO_TMF882X
 #include "SparkFun_TMF882X_Library.h"
+#endif
 #endif
 // OpenTherm ot(1, 2);
 extern ConfigOnofre config;
@@ -291,7 +297,7 @@ void Sensor::loop()
 #ifdef HAN_MODE
       // The restart unwedges the HAN UART. An inverter on the LAN that stays
       // offline is not fixed by rebooting this board, so it never counts.
-      if (errorCounter >= 5 && driver != DEYE_SOLARMAN)
+      if (errorCounter >= 5 && driver != DEYE_SOLARMAN && driver != DEYE_BLE)
       {
         config.requestRestart();
         return;
@@ -315,6 +321,14 @@ void Sensor::loop()
     // never held across a network timeout.
     deyeSolarmanLoop();
     break;
+#endif
+#ifdef DEYE_BLE_SUPPORT
+  case DEYE_BLE:
+    // Same hand-over as above; the radio work runs on DeyeBle.cpp's task.
+    deyeBleLoop();
+    break;
+#endif
+#if defined(ESP32) && !defined(NO_TMF882X)
   case TMF882X:
   {
     if (lastRead + delayRead < millis())
@@ -880,6 +894,7 @@ void Sensor::loop()
   }
   break;
 
+#ifndef NO_HAN
   case HAN:
   {
 
@@ -1090,7 +1105,8 @@ void Sensor::loop()
     }
   }
   break;
-#ifdef ESP32
+#endif
+#if defined(ESP32) && !defined(NO_LD2410)
   case LD2410:
   {
     static ld2410 radar;
@@ -1171,6 +1187,8 @@ void Sensor::loop()
     }
     break;
   }
+#endif
+#ifdef ESP32
   case LD2420:
   {
     // Hi-Link LD2420 in its default "simple" output mode (115200 8N1).
@@ -1536,6 +1554,7 @@ void Sensor::loop()
       serializeJson(doc, state);
       doc.clear();
       notifyState();
+#ifndef NO_OLED_DISPLAY
       if (config.display != NULL)
       {
         config.display->clearDisplay();
@@ -1614,6 +1633,7 @@ void Sensor::loop()
           }
         }
       }
+#endif
 
 #ifdef DEBUG_ONOFRE
       Log.notice("%s %s" CR, tags::sensors, state.c_str());
@@ -1683,6 +1703,7 @@ void Sensor::loop()
       serializeJson(doc, state);
       doc.clear();
       notifyState();
+#ifndef NO_OLED_DISPLAY
       if (config.display != NULL)
       {
         config.display->clearDisplay();
@@ -1711,6 +1732,7 @@ void Sensor::loop()
           config.display->display();
         }
       }
+#endif
 
 #ifdef DEBUG_ONOFRE
       Log.notice("%s %s" CR, tags::sensors, state.c_str());

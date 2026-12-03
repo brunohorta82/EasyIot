@@ -131,7 +131,12 @@ public:
     };
     constexpr bool isKnxSupport()
     {
+#ifdef NO_KNX
+        // Firmware built without the KNX stack keeps the stored address but never uses it.
+        return false;
+#else
         return knxAddress[0] > 0 && knxAddress[1] >= 0 && knxAddress[2] >= 0;
+#endif
     };
     constexpr bool isKnxGroup()
     {

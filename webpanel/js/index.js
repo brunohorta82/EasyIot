@@ -57,9 +57,13 @@ const DRIVERS = [
     { v: 72, t: "PZEM_004T_V01", n: "Contador PZEM v1", pins: 2 },
     // No pins: it reads the inverter's Solarman logger over the LAN (ESP32 only).
     { v: 98, t: "DEYE_SOLARMAN", n: "Inversor Deye (por IP)", pins: 0 },
+    // No pins either: it reads the inverter's WiBLE logger over Bluetooth
+    // (only the firmwares that carry the Bluetooth stack offer it).
+    { v: 99, t: "DEYE_BLE", n: "Inversor Deye (por Bluetooth)", pins: 0 },
   ]},
 ];
 const DEYE_DRIVER = 98;
+const DEYE_BLE_DRIVER = 99;
 
 /* The firmware refuses anything else; checking here names the field at fault. */
 function validDeyeHost(h) {
@@ -90,6 +94,28 @@ function readDeyeFields(get) {
   const seconds = parseIntIn(get("interval"), 10, 3600);
   if (seconds == null) return { err: "O intervalo tem de ser entre 10 e 3600 segundos." };
   return { deyeHost: host, deyeSerial: serial, deyeModel: model, deyeSlaveId: slave, delayRead: seconds * 1000 };
+}
+/* "aa-bb-cc-dd-ee-ff" or "AA:BB:..." -> "AA:BB:CC:DD:EE:FF"; "" stays "" (scan). */
+function normDeyeBleAddress(v) {
+  const t = String(v == null ? "" : v).trim();
+  if (t === "") return "";
+  if (!/^[0-9A-Fa-f]{2}([:-])([0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2}$/.test(t)) return null;
+  return t.toUpperCase().replace(/-/g, ":");
+}
+/* Settings of the Bluetooth reader, or the message naming the bad field. */
+function readDeyeBleFields(get) {
+  const address = normDeyeBleAddress(get("address"));
+  if (address == null) return { err: "O endereço Bluetooth do logger tem a forma AA:BB:CC:DD:EE:FF (ou deixa vazio para o procurar)." };
+  const name = String(get("name") || "").trim();
+  if (name.length > 31 || !/^[\x20-\x7E]*$/.test(name) || /["\\]/.test(name)) return { err: "O nome do logger tem no máximo 31 letras ou números." };
+  const model = get("model");
+  if (model !== "1P" && model !== "3P") return { err: "Escolhe o modelo do inversor." };
+  const slave = parseIntIn(get("slave"), 1, 247);
+  if (slave == null) return { err: "O endereço Modbus tem de ser entre 1 e 247." };
+  const seconds = parseIntIn(get("interval"), 10, 3600);
+  if (seconds == null) return { err: "O intervalo tem de ser entre 10 e 3600 segundos." };
+  return { deyeBleAddress: address, deyeBleName: name, deyeBleKeep: get("keep") === "keep",
+    deyeModel: model, deyeSlaveId: slave, delayRead: seconds * 1000 };
 }
 const driverInfo = (v) => {
   for (const g of DRIVERS) for (const d of g.items) if (d.v === v) return d;
@@ -2327,7 +2353,10 @@ setInterval(() => {
   if (typeof config !== "undefined" && config && isThermostatMode() && !document.hidden &&
       Date.now() - thermostatBusy > 1500) thermostatGet();
 }, 3000);
-const ENERGY_DRIVERS = ["HAN_MODBUS", "HAN_MODBUS_8N2", "PZEM_004T_V03", "PZEM_004T_V01", "DEYE_SOLARMAN"];
+const ENERGY_DRIVERS = ["HAN_MODBUS", "HAN_MODBUS_8N2", "PZEM_004T_V03", "PZEM_004T_V01", "DEYE_SOLARMAN", "DEYE_BLE"];
+const isDeye = (f) => f.driver === "DEYE_SOLARMAN" || f.driver === "DEYE_BLE";
+/* The inverter's own run state (holding register 500 on the three-phase). */
+const DEYE_RUN_STATES = { 0: "em espera", 1: "autoteste", 2: "a funcionar", 3: "alarme", 4: "avaria" };
 const isEnergy = (f) => ENERGY_DRIVERS.indexOf(f.driver) >= 0;
 
 const ENERGY_FIELDS = [
@@ -2414,16 +2443,28 @@ function deyeHead(o, bad) {
 
 function energyCard(f) {
   const o = parseState(f.state) || {};
-  if (f.driver === "DEYE_SOLARMAN") {
+  if (isDeye(f)) {
     const bad = o.status && o.status !== "OK" ? o.status : "";
     const totals = fieldRows(o, TOTALS_FIELDS);
     const advanced = fieldRows(o, ADVANCED_FIELDS.filter((x) => x.k === "voltage" || x.k === "frequency").concat(BATTERY_FIELDS));
+    // A stopped inverter reads zero load and zero grid; the run state is what
+    // says it stopped. Absent on firmwares or inverters that do not report it.
+    const run = o.runState == null ? "" : (DEYE_RUN_STATES[o.runState] || "estado " + o.runState);
+    const faults = Array.isArray(o.faults) && o.faults.length
+      ? " · " + o.faults.map((c) => "F" + (c < 10 ? "0" : "") + c).join(", ") : "";
+    const stopped = o.runState != null && o.runState !== 2;
+    const state = run ? '<div class="kv"><span>estado do inversor</span><b class="' + (stopped ? "red" : "") + '">' +
+      esc(run + faults) + "</b></div>" : "";
+    const logger = o.logger ? '<div class="kv"><span>logger</span><b>' + esc(o.logger) + "</b></div>" : "";
     return '<div class="card energy"><h4>' + esc(f.name) +
-      (o.model ? '<span class="chip">Deye ' + esc(o.model) + "</span>" : "") + "</h4>" +
+      (o.model ? '<span class="chip">Deye ' + esc(o.model) + "</span>" : "") +
+      (stopped && !bad ? '<span class="chip">parado</span>' : "") + "</h4>" +
       '<span class="hide" id="sv-' + esc(f.id) + '"></span>' +
       (o.status ? deyeHead(o, bad) : '<div class="note">À espera da primeira leitura do inversor…</div>') +
+      (stopped && !bad ? '<div class="note err">O inversor diz que está parado (' + esc(run + faults) +
+        "): o consumo e a rede a zero não são medições.</div>" : "") +
       (totals ? '<div class="sub">Acumulado</div>' + totals : "") +
-      (advanced ? '<div class="sub">Instantâneo</div>' + advanced : "") +
+      (advanced || state || logger ? '<div class="sub">Instantâneo</div>' + state + advanced + logger : "") +
       "</div>";
   }
   const imp = Number(o.power || 0);
@@ -2763,6 +2804,31 @@ function deyeEditor(f, i) {
 }
 const DEYE_FIELDS = { deyeHost: "host", deyeSerial: "serial", deyeModel: "model", deyeSlaveId: "slave", deyeInterval: "interval" };
 
+/* The Bluetooth reader: the logger is found by its address, or by scanning
+   when that is empty. Read-and-disconnect is the default because the stick
+   takes one Bluetooth client at a time and the Deye app needs it too. */
+function deyeBleEditor(f, i) {
+  const attr = (k) => 'data-f="' + k + '" data-i="' + i + '"';
+  return '<div class="row2"><div class="field"><label>ENDEREÇO BLUETOOTH DO LOGGER</label>' +
+    '<input maxlength="17" placeholder="vazio = procurar" autocomplete="off" ' + attr("deyeBleAddress") + ' value="' + esc(f.deyeBleAddress || "") + '"></div>' +
+    '<div class="field"><label>NOME DO LOGGER (OPCIONAL)</label>' +
+    '<input maxlength="31" placeholder="ex: nº de série do logger" autocomplete="off" ' + attr("deyeBleName") + ' value="' + esc(f.deyeBleName || "") + '"></div></div>' +
+    '<div class="row2" style="grid-template-columns:1fr 1fr 1fr"><div class="field"><label>MODELO</label>' +
+    "<select " + attr("deyeBleModel") + ">" +
+    '<option value="3P"' + (f.deyeModel !== "1P" ? " selected" : "") + ">Trifásico (…LP3)</option>" +
+    '<option value="1P"' + (f.deyeModel === "1P" ? " selected" : "") + ">Monofásico (…LP1)</option></select></div>" +
+    '<div class="field"><label>ENDEREÇO MODBUS</label>' +
+    '<input type="number" min="1" max="247" ' + attr("deyeBleSlaveId") + ' value="' + esc(f.deyeSlaveId || 1) + '"></div>' +
+    '<div class="field"><label>INTERVALO (s)</label>' +
+    '<input type="number" min="10" max="3600" ' + attr("deyeBleInterval") + ' value="' + Math.round((f.delayRead || 30000) / 1000) + '"></div></div>' +
+    '<div class="field"><label>LIGAÇÃO AO LOGGER</label><select ' + attr("deyeBleKeep") + ">" +
+    '<option value="read"' + (f.deyeBleKeep ? "" : " selected") + ">Ler e desligar (a app Deye continua a funcionar)</option>" +
+    '<option value="keep"' + (f.deyeBleKeep ? " selected" : "") + ">Manter ligado (a app e a cloud Deye deixam de atualizar)</option></select></div>" +
+    '<p class="note" style="margin:0 2px 10px">O logger só aceita uma ligação Bluetooth de cada vez. ' +
+    "Sem resposta, fecha a app Deye no telemóvel e confirma que a placa está perto do logger.</p>";
+}
+const DEYE_BLE_FIELDS = { deyeBleAddress: "address", deyeBleName: "name", deyeBleModel: "model", deyeBleSlaveId: "slave", deyeBleInterval: "interval", deyeBleKeep: "keep" };
+
 function renderFeatures() {
   const feats = config.features || [];
   const led = config.ledStrip || null;
@@ -2827,6 +2893,7 @@ function renderFeatures() {
         'Os litros por volta estão marcados na face do contador — no Itron Aquadis+ é ' +
         '<b>HF 1L</b>.</p>' : "") +
       (f.driver === "DEYE_SOLARMAN" ? deyeEditor(f, i) : "") +
+      (f.driver === "DEYE_BLE" ? deyeBleEditor(f, i) : "") +
       (f.driver === "GARAGE_PUSH" ? '<div class="field"><label class="f-check"><input type="checkbox" data-f="sensorInverted" data-i="' + i + '"' +
         (f.sensorInverted ? " checked" : "") + '> Inverter o sensor do portão</label>' +
         '<p class="note" style="margin:6px 2px 0">Liga isto se a app mostra o portão aberto quando está fechado (e ao contrário).</p></div>' : "") +
@@ -2953,7 +3020,9 @@ function fillNewFeatureForm() {
   // The strip is offered only by firmwares that carry it; the ESP8266 has no memory for it.
   const drivers = DRIVERS.filter((g) => (config.ledSupport === true || !g.items.some((d) => d.v === 200)) && (config.boilerSupport === true || !g.items.some((d) => d.v === 201)))
     // The inverter reader is ESP32-only: an ESP8266 reports no deyeSupport.
-    .map((g) => ({ g: g.g, items: g.items.filter((d) => d.v !== DEYE_DRIVER || config.deyeSupport === true) }));
+    .map((g) => ({ g: g.g, items: g.items.filter((d) => (d.v !== DEYE_DRIVER || config.deyeSupport === true) &&
+      // The Bluetooth reader only where the firmware carries the Bluetooth stack.
+      (d.v !== DEYE_BLE_DRIVER || config.deyeBleSupport === true)) }));
   sel.innerHTML = drivers.map((g) => '<optgroup label="' + esc(g.g) + '">' +
     g.items.map((d) => '<option value="' + d.v + '">' + esc(d.n) + "</option>").join("") + "</optgroup>").join("");
   // Every usable pin is listed; an occupied one names its owner instead of
@@ -2976,6 +3045,7 @@ function onDriverChange() {
   const pinless = !!d && d.pins === 0;
   $("nf-p1-box").classList.toggle("hide", pinless);
   $("nf-deye-box").classList.toggle("hide", !d || d.v !== DEYE_DRIVER);
+  $("nf-deyeble-box").classList.toggle("hide", !d || d.v !== DEYE_BLE_DRIVER);
   $("nf-p2-box").classList.toggle("hide", singlePin);
   $("nf-leds-box").classList.toggle("hide", !d || d.v !== 200);
   $("nf-fields").classList.toggle("two-pins", !singlePin);
@@ -3050,6 +3120,12 @@ async function addFeature() {
     delete body.input1;
     Object.assign(body, deye);
   }
+  if (driver === DEYE_BLE_DRIVER) {
+    const deye = readDeyeBleFields((k) => $("nf-deyeble-" + k).value);
+    if (deye.err) { msg.className = "note err"; msg.textContent = deye.err; return; }
+    delete body.input1;
+    Object.assign(body, deye);
+  }
   try {
     config = await api("/features", { method: "POST", body: JSON.stringify(body) });
     $("nf-name").value = "";
@@ -3073,7 +3149,7 @@ function featureError(e) {
   if (code === 5) return "Esse pino já está a ser usado por outra função.";
   if (code === 6) return "Não foi possível guardar na memória do dispositivo; a função não será mantida.";
   if (code === 7) return "Já existe uma fita LED. Remove-a primeiro para criar outra.";
-  if (code === 8) return "Os dados do inversor não são válidos (IP, número de série, modelo, endereço ou intervalo).";
+  if (code === 8) return "Os dados do inversor não são válidos (logger, modelo, endereço Modbus ou intervalo).";
   if (code === 9) return "Já existe uma função com esse nome. Escolhe outro.";
   return "O dispositivo recusou a função.";
 }
@@ -3640,6 +3716,22 @@ document.addEventListener("change", (ev) => {
         byName[DEYE_FIELDS[k]] = el ? el.value : "";
       });
       const deye = readDeyeFields((k) => byName[k]);
+      f.setAttribute("aria-invalid", deye.err ? "true" : "false");
+      if (deye.err) { toast(deye.err, "err"); return; }
+      Object.assign(feat, deye);
+      markDirty();
+      return;
+    }
+    if (DEYE_BLE_FIELDS[key]) {
+      // Same pattern as the Wi-Fi reader: validate the whole set from the DOM.
+      const feat = config.features[i];
+      if (!feat) return;
+      const byName = {};
+      Object.keys(DEYE_BLE_FIELDS).forEach((k) => {
+        const el = document.querySelector('[data-f="' + k + '"][data-i="' + i + '"]');
+        byName[DEYE_BLE_FIELDS[k]] = el ? el.value : "";
+      });
+      const deye = readDeyeBleFields((k) => byName[k]);
       f.setAttribute("aria-invalid", deye.err ? "true" : "false");
       if (deye.err) { toast(deye.err, "err"); return; }
       Object.assign(feat, deye);
