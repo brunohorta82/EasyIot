@@ -5,6 +5,11 @@
 bool homeAssistantOnline(String topic, String payload);
 void initHomeAssistantDiscovery();
 void removeFromHomeAssistant(String family, String uniqueId);
+#ifdef ESP32
+/** Clears every entity of a Deye inverter feature (about seventy, each under its
+    own unique id, which removeFromHomeAssistant(family, id) does not reach). */
+void removeDeyeFromHomeAssistant(const Sensor &s);
+#endif
 
 /** Publishes the irrigation entities: a closing time per zone, whether a cycle is
     running, a button per program, a stop button, and how many zones may water at

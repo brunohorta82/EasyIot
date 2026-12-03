@@ -42,6 +42,30 @@ All notable changes to this project are documented in this file.
 - Host test for the Bluetooth protocol (`tools/test_deye_ble.cpp`, built and
   run by `tools/test_deye_ble.py`), with the nine block frames of the ESPHome
   bridge this replaces as expected commands.
+- Both Deye drivers now read everything the ESPHome Deye bridge gave Home
+  Assistant: the three-phase map reads the bridge's nine blocks (93
+  registers), the single-phase map six blocks of ha-solarman's
+  `deye_hybrid` (unverified on hardware). The extra figures go into the same
+  message as one `detail` object (energy counters for today and in total,
+  temperatures, per-phase grid, CT, inverter output and load voltages and
+  powers, UPS, PV1..PV4 power, voltage and current); every existing key stays
+  as it was. Home Assistant gets one entity per figure, named as the bridge
+  named them, so a feature called "Deye SUN-10K" gets the bridge's entity ids
+  (`sensor.deye_sun_10k_<key>`). The entities that already existed keep their
+  unique ids; their names now follow the bridge's («Load Power», «Battery
+  SOC», «Total Energy Bought»…). Removing the feature now also removes all its
+  entities.
+- `serial`: the inverter's serial number (holding registers 3..7), read once
+  per boot, so the cloud can tie the board to the inverter it already knows.
+- `gridStop`: true while the inverter is off grid on overvoltage — a grid
+  phase at or above 253 V with grid and load both at 0; run state stays
+  "normal" through these stops. `gridRelay`: the inverter's own grid relay
+  (three-phase: bit 2 of register 552; single-phase: register 194), read with
+  the alarm words at no extra request on the three-phase map. Both are Home
+  Assistant binary sensors. `pollMs`: how long the poll took.
+- On ESP32 the local MQTT packet buffer grows past its 1000 bytes when a
+  message needs it (a full inverter reading is about 1.1 kB) instead of the
+  message being dropped.
 
 ### Para testers
 
@@ -67,6 +91,15 @@ All notable changes to this project are documented in this file.
   inversor diz que está parado, o cartão avisa que o consumo e a rede a zero
   não são medições. Digam-nos se o estado e os códigos batem certo com o
   ecrã do inversor ou com a app da Deye.
+- **Home Assistant com o inversor Deye**: a placa passa a enviar tudo o que
+  a ponte ESPHome enviava (contadores do dia e totais, temperaturas, tensões
+  e potências por fase, PV1 a PV4, …), com os mesmos nomes. Para ficar com os
+  mesmos IDs de entidade da ponte ESPHome, deem à função o mesmo nome do
+  dispositivo ESPHome (por exemplo «Deye SUN-10K») e apaguem antes as
+  entidades antigas. Há também «Grid Stop», que acende quando o inversor sai
+  da rede por sobretensão (uma fase a 253 V ou mais), e «Grid Relay», o relé
+  de rede do próprio inversor. Digam-nos se o «Grid Stop» acende nas mesmas
+  alturas em que o inversor mostra a paragem.
 
 ## [9.241] - 2026-12-03
 

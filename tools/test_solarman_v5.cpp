@@ -267,8 +267,10 @@ static void testThreePhaseMap()
   // Signs: a negative CT total is selling, a negative battery power charging.
   size_t n = 0;
   const RegisterBlock *blocks = deyeBlocks(DeyeModel::THREE_PHASE, n);
-  CHECK(n == 7);
-  CHECK(blocks[2].start == 0x024A && blocks[2].count == 6);
+  CHECK(n == 9); // the ESPHome bridge's nine blocks
+  CHECK(blocks[3].start == 0x024A && blocks[3].count == 6);
+  for (size_t b = 0; b < n; b++)
+    CHECK(blocks[b].count <= 14); // each block is one BLE request
   for (auto &r : regs)
     if (r == 0x026B)
       r = static_cast<uint16_t>(-1500);
@@ -302,9 +304,170 @@ static void testSinglePhaseMap()
   CHECK(near(d.batteryCurrent, 191 / 100.0));
 }
 
+
+// Everything in DeyeDetail, three-phase: each figure from the register the
+// ESPHome bridge reads it from.
+static void testThreePhaseDetail()
+{
+  std::vector<uint16_t> regs;
+  fillWithAddresses(DeyeModel::THREE_PHASE, regs);
+  DeyeReading r;
+  CHECK(decodeDeye(DeyeModel::THREE_PHASE, regs.data(), regs.size(), r));
+  const DeyeDetail &d = r.detail;
+  CHECK(d.phases == 3);
+  CHECK(near(d.today[COUNTER_PRODUCTION], 0x0211 / 10.0));
+  CHECK(near(d.today[COUNTER_LOAD], 0x020E / 10.0));
+  CHECK(near(d.today[COUNTER_BOUGHT], 0x0208 / 10.0));
+  CHECK(near(d.today[COUNTER_SOLD], 0x0209 / 10.0));
+  CHECK(near(d.today[COUNTER_BATTERY_CHARGE], 0x0202 / 10.0));
+  CHECK(near(d.today[COUNTER_BATTERY_DISCHARGE], 0x0203 / 10.0));
+  CHECK(near(d.total[COUNTER_PRODUCTION], r.production));
+  CHECK(near(d.total[COUNTER_LOAD], (0x020F | (0x0210 << 16)) / 10.0));
+  CHECK(near(d.total[COUNTER_BOUGHT], r.energyImport));
+  CHECK(near(d.total[COUNTER_SOLD], r.energyExport));
+  CHECK(near(d.total[COUNTER_BATTERY_CHARGE], (0x0204 | (0x0205 << 16)) / 10.0));
+  CHECK(near(d.total[COUNTER_BATTERY_DISCHARGE], (0x0206 | (0x0207 << 16)) / 10.0));
+  CHECK(near(d.dcTemperature, (0x021C - 1000) / 10.0));
+  CHECK(near(d.acTemperature, (0x021D - 1000) / 10.0));
+  CHECK(near(d.batteryTemperature, (0x024A - 1000) / 10.0));
+  for (int p = 0; p < 3; p++)
+  {
+    CHECK(near(d.gridVoltage[p], (0x0256 + p) / 10.0));
+    CHECK(d.externalCtPower[p] == 0x0268 + p);
+    CHECK(d.gridPower[p] == 0x026E + p);
+    CHECK(near(d.outputVoltage[p], (0x0273 + p) / 10.0));
+    CHECK(d.inverterPower[p] == 0x0279 + p);
+    CHECK(near(d.loadVoltage[p], (0x0284 + p) / 10.0));
+    CHECK(d.loadPower[p] == 0x028A + p);
+  }
+  CHECK(d.hasInternalCt && d.internalCtPower == 0x025F);
+  CHECK(d.externalCtPowerTotal == 0x026B && d.externalCtPowerTotal == r.grid);
+  CHECK(d.gridPowerTotal == 0x0271);
+  CHECK(d.inverterPowerTotal == 0x027C);
+  CHECK(near(d.outputFrequency, 0x027E / 100.0));
+  CHECK(d.hasUps && d.upsPower == 0x0283);
+  for (int m = 0; m < 4; m++)
+  {
+    CHECK(d.pvPower[m] == 0x02A0 + m);
+    CHECK(near(d.pvVoltage[m], (0x02A4 + 2 * m) / 10.0));
+    CHECK(near(d.pvCurrent[m], (0x02A5 + 2 * m) / 10.0));
+  }
+
+  // Real values: a cold battery (below 0 °C) and a negative grid phase.
+  for (auto &v : regs)
+    if (v == 0x024A)
+      v = 950; // -5.0 °C
+    else if (v == 0x026E)
+      v = static_cast<uint16_t>(-812);
+  CHECK(decodeDeye(DeyeModel::THREE_PHASE, regs.data(), regs.size(), r));
+  CHECK(near(r.detail.batteryTemperature, -5.0));
+  CHECK(r.detail.gridPower[0] == -812);
+}
+
+static void testSinglePhaseDetail()
+{
+  std::vector<uint16_t> regs;
+  fillWithAddresses(DeyeModel::SINGLE_PHASE, regs);
+  DeyeReading r;
+  CHECK(decodeDeye(DeyeModel::SINGLE_PHASE, regs.data(), regs.size(), r));
+  const DeyeDetail &d = r.detail;
+  CHECK(d.phases == 2);
+  CHECK(near(d.today[COUNTER_PRODUCTION], 108 / 10.0));
+  CHECK(near(d.today[COUNTER_LOAD], 84 / 10.0));
+  CHECK(near(d.today[COUNTER_BOUGHT], 76 / 10.0));
+  CHECK(near(d.today[COUNTER_SOLD], 77 / 10.0));
+  CHECK(near(d.today[COUNTER_BATTERY_CHARGE], 70 / 10.0));
+  CHECK(near(d.today[COUNTER_BATTERY_DISCHARGE], 71 / 10.0));
+  CHECK(near(d.total[COUNTER_LOAD], (85 | (86 << 16)) / 10.0));
+  CHECK(near(d.total[COUNTER_BATTERY_CHARGE], (72 | (73 << 16)) / 10.0));
+  CHECK(near(d.total[COUNTER_BATTERY_DISCHARGE], (74 | (75 << 16)) / 10.0));
+  CHECK(near(d.total[COUNTER_PRODUCTION], r.production));
+  CHECK(near(d.dcTemperature, (90 - 1000) / 10.0));
+  CHECK(near(d.acTemperature, (91 - 1000) / 10.0));
+  CHECK(near(d.batteryTemperature, (182 - 1000) / 10.0));
+  for (int p = 0; p < 2; p++)
+  {
+    CHECK(near(d.gridVoltage[p], (150 + p) / 10.0));
+    CHECK(near(d.outputVoltage[p], (154 + p) / 10.0));
+    CHECK(near(d.loadVoltage[p], (157 + p) / 10.0));
+    CHECK(d.gridPower[p] == 167 + p);
+    CHECK(d.externalCtPower[p] == 170 + p);
+    CHECK(d.inverterPower[p] == 173 + p);
+    CHECK(d.loadPower[p] == 176 + p);
+  }
+  CHECK(d.gridVoltage[2] == 0 && d.loadPower[2] == 0); // no L3
+  CHECK(!d.hasInternalCt && !d.hasUps);
+  CHECK(d.gridPowerTotal == 169 && d.gridPowerTotal == r.grid);
+  CHECK(d.externalCtPowerTotal == 172);
+  CHECK(d.inverterPowerTotal == 175);
+  CHECK(near(d.outputFrequency, 193 / 100.0));
+  for (int m = 0; m < 4; m++)
+  {
+    CHECK(d.pvPower[m] == 186 + m);
+    CHECK(near(d.pvVoltage[m], (109 + 2 * m) / 10.0));
+    CHECK(near(d.pvCurrent[m], (110 + 2 * m) / 10.0));
+  }
+  size_t n = 0;
+  const RegisterBlock *blocks = deyeBlocks(DeyeModel::SINGLE_PHASE, n);
+  CHECK(n == 6);
+  (void)blocks;
+}
+
+// The bench case: L3 at 254 V, grid 0 and load 0 while run state says normal.
+static void testGridStop()
+{
+  DeyeReading r;
+  memset(&r, 0, sizeof(r));
+  bool stopped = true;
+  CHECK(!deyeGridStop(r, stopped)); // no per-phase voltages: unknown
+  CHECK(stopped);
+  r.detail.phases = 3;
+  r.detail.gridVoltage[0] = 236.0;
+  r.detail.gridVoltage[1] = 241.5;
+  r.detail.gridVoltage[2] = 254.0;
+  CHECK(deyeGridStop(r, stopped) && stopped);
+  r.detail.gridVoltage[2] = kGridStopVoltage; // the limit counts
+  CHECK(deyeGridStop(r, stopped) && stopped);
+  r.detail.gridVoltage[2] = 252.9;
+  CHECK(deyeGridStop(r, stopped) && !stopped);
+  r.detail.gridVoltage[2] = 258.0;
+  r.load = 640; // still feeding the house: not stopped
+  CHECK(deyeGridStop(r, stopped) && !stopped);
+  r.load = 0;
+  r.grid = -15;
+  CHECK(deyeGridStop(r, stopped) && !stopped);
+  r.grid = 0;
+  // Split-phase: only L1/L2 count, whatever sits in the unused L3 slot.
+  r.detail.phases = 2;
+  CHECK(deyeGridStop(r, stopped) && !stopped);
+  r.detail.gridVoltage[1] = 253.4;
+  CHECK(deyeGridStop(r, stopped) && stopped);
+}
+
+static void testSerial()
+{
+  // "2306123456" as the inverter stores it: two characters per register.
+  const uint16_t regs[] = {0x3233, 0x3036, 0x3132, 0x3334, 0x3536};
+  char sn[kDeyeSerialSize];
+  CHECK(decodeDeyeSerial(regs, 5, sn) && strcmp(sn, "2306123456") == 0);
+  const uint16_t padded[] = {0x4142, 0x3132, 0x3300, 0x0000, 0x0000};
+  CHECK(decodeDeyeSerial(padded, 5, sn) && strcmp(sn, "AB123") == 0);
+  const uint16_t spaces[] = {0x4142, 0x3220, 0x2020, 0x2020, 0x2020};
+  CHECK(decodeDeyeSerial(spaces, 5, sn) && strcmp(sn, "AB2") == 0);
+  const uint16_t empty[] = {0, 0, 0, 0, 0};
+  CHECK(!decodeDeyeSerial(empty, 5, sn) && sn[0] == 0);
+  const uint16_t garbage[] = {0x3132, 0x0133, 0x3435, 0x3637, 0x3839};
+  CHECK(!decodeDeyeSerial(garbage, 5, sn) && sn[0] == 0);
+  const uint16_t quote[] = {0x3132, 0x2233, 0x3435, 0x3637, 0x3839};
+  CHECK(!decodeDeyeSerial(quote, 5, sn));
+  CHECK(!decodeDeyeSerial(regs, 4, sn));
+  CHECK(kDeyeSerialBlock.start == 3 && kDeyeSerialBlock.count == 5);
+}
+
 // Run state, alarm and fault words: every address inside the status blocks,
 // and the Fxx numbering of the fault bits.
-static void testStatusMap(DeyeModel model, uint16_t runState, uint16_t alarm)
+static void testStatusMap(DeyeModel model, uint16_t runState, uint16_t alarm,
+                          uint16_t relay)
 {
   size_t n = 0;
   const RegisterBlock *blocks = deyeStatusBlocks(model, n);
@@ -320,7 +483,31 @@ static void testStatusMap(DeyeModel model, uint16_t runState, uint16_t alarm)
   CHECK(st.alarm[0] == alarm && st.alarm[1] == alarm + 1);
   for (uint16_t i = 0; i < 4; i++)
     CHECK(st.fault[i] == alarm + 2 + i);
+  CHECK(st.relay == relay);
   CHECK(!decodeDeyeStatus(model, regs.data(), regs.size() - 1, st));
+
+  // The grid relay: bit 2 of the 3P relay word (4..7 and 12..15 have it), any
+  // non-zero value on the 1P.
+  const bool single = model == DeyeModel::SINGLE_PHASE;
+  const struct
+  {
+    uint16_t word;
+    bool threePhase;
+    bool singlePhase;
+  } cases[] = {{0, false, false}, {1, false, true}, {3, false, true},
+               {4, true, true},   {5, true, true},  {7, true, true},
+               {8, false, true},  {12, true, true}, {0x000B, false, true}};
+  size_t at = regs.size();
+  for (size_t i = 0; i < regs.size(); i++)
+    if (regs[i] == relay)
+      at = i;
+  CHECK(at < regs.size());
+  for (const auto &c : cases)
+  {
+    regs[at] = c.word;
+    CHECK(decodeDeyeStatus(model, regs.data(), regs.size(), st));
+    CHECK(st.gridRelay == (single ? c.singlePhase : c.threePhase));
+  }
 }
 
 static void testFaultCodes()
@@ -384,8 +571,12 @@ int main()
   testHeartbeatIsSkipped();
   testThreePhaseMap();
   testSinglePhaseMap();
-  testStatusMap(DeyeModel::THREE_PHASE, 0x01F4, 0x0229);
-  testStatusMap(DeyeModel::SINGLE_PHASE, 59, 101);
+  testThreePhaseDetail();
+  testSinglePhaseDetail();
+  testGridStop();
+  testSerial();
+  testStatusMap(DeyeModel::THREE_PHASE, 0x01F4, 0x0229, 0x0228);
+  testStatusMap(DeyeModel::SINGLE_PHASE, 59, 101, 194);
   testFaultCodes();
   testModelText();
   if (failures)

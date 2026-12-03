@@ -2155,6 +2155,14 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
       {
         removeFromHomeAssistant("binary_sensor", id.c_str());
         removeFromHomeAssistant("sensor", id.c_str());
+#ifdef ESP32
+        if (match->driver == SensorDriver::DEYE_SOLARMAN
+#ifdef DEYE_BLE_SUPPORT
+            || match->driver == SensorDriver::DEYE_BLE
+#endif
+        )
+          removeDeyeFromHomeAssistant(*match);
+#endif
         sensors.erase(match);
       }
     }

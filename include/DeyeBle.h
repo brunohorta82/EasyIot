@@ -45,6 +45,7 @@ struct PollRequest
   // removed or switched to read-and-disconnect, and nobody else may connect
   // while it lingers.
   uint32_t idleDisconnectMs;
+  bool readSerial; // also read the inverter's serial number (until one is known)
 };
 
 /**

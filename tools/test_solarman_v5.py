@@ -9,6 +9,7 @@ mistake fails the quick checks instead of a poll on a real inverter.
 from __future__ import annotations
 
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -118,8 +119,24 @@ class DeyeDriverContracts(unittest.TestCase):
         for key in ("power", "pv", "grid", "batteryPower", "soc", "batteryVoltage",
                     "batteryCurrent", "voltage", "frequency", "powerImport",
                     "powerExport", "production", "status", "errorCount", "model",
-                    "runState", "faults", "faultWords", "alarmWords"):
+                    "runState", "faults", "faultWords", "alarmWords", "gridRelay",
+                    "gridStop", "serial", "pollMs", "detail"):
             self.assertIn(f'obj["{key}"]', publish, key)
+
+    def test_every_discovery_path_is_in_the_payload(self) -> None:
+        # Each Home Assistant entity reads a key the payload writes, and the
+        # entity ids follow the ESPHome bridge's (label slug == unique id).
+        discovery = (ROOT / "src" / "HomeAssistantMqttDiscovery.cpp").read_text()
+        detail = _block(self.worker, "void addDeyeDetail(")
+        rows = re.findall(r'\{"(\w+)", "([\w.\[\]]+)", "([^"]+)", ', discovery)
+        self.assertGreater(len(rows), 60)
+        for uid, path, label in rows:
+            if path.startswith("detail."):
+                key = path[len("detail."):].split("[")[0]
+                self.assertIn(f'"{key}"', detail, path)
+            if "_" in uid:
+                slug = re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")
+                self.assertEqual(uid, slug, label)
 
     def test_panel_offers_it_only_where_it_runs(self) -> None:
         self.assertIn('{ v: 98, t: "DEYE_SOLARMAN", n: "Inversor Deye (por IP)", pins: 0 }', self.panel)

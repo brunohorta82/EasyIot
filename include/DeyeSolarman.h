@@ -30,6 +30,7 @@ struct PollRequest
   uint32_t loggerSerial;
   solarman::DeyeModel model;
   uint8_t slaveId;
+  bool readSerial; // also read the inverter's serial number (until one is known)
 };
 
 struct PollResult
@@ -41,6 +42,11 @@ struct PollResult
   // false when that second read failed, which never fails the poll.
   bool hasInverterState;
   solarman::DeyeStatus inverterState;
+  // The inverter's serial number when the request asked for it and the read
+  // succeeded (best effort, like the status); empty otherwise.
+  char inverterSerial[solarman::kDeyeSerialSize];
+  // How long the poll took, connection included.
+  uint32_t durationMs;
 #ifdef DEYE_BLE_SUPPORT
   // The Bluetooth address of the logger that answered (DEYE_BLE only), so a
   // logger found by scanning can be told apart and pinned in the panel.

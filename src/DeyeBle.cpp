@@ -40,6 +40,7 @@ TaskHandle_t worker = nullptr;
 constexpr uint32_t kAbandonedResultMs = 10000;
 // NimBLE's blocking calls (scan, connect, discovery) run their state machine
 // on the host task but still need a reasonable stack on the caller.
+// A poll peaks at about 3.3 KB (bench, C6, two ~700-byte PollResults).
 constexpr uint32_t kWorkerStackBytes = 8192;
 // The Bluetooth stack is started only once a poll needs it, and only with this
 // much internal heap free: Wi-Fi, the cloud's TLS and the web panel come first.
@@ -347,22 +348,30 @@ void runPoll(const PollRequest &job, deye::PollResult &out)
     offset += blocks[i].count;
   }
 
-  // Run state and alarm/fault words: a best effort that never fails the poll.
+  // Run state, relay and alarm/fault words, then the serial number when asked
+  // for: a best effort that never fails the poll.
+  deye::PollResult ignored; // scratch for the failure text
   uint16_t statusRegisters[solarman::kMaxDeyeStatusRegisters];
   const solarman::RegisterBlock *statusBlocks = solarman::deyeStatusBlocks(job.model, blockCount);
   size_t statusOffset = 0;
   bool statusOk = true;
   for (size_t i = 0; statusOk && i < blockCount; i++)
   {
-    deye::PollResult ignored;
-    memset(&ignored, 0, sizeof(ignored));
     statusOk = statusOffset + statusBlocks[i].count <= solarman::kMaxDeyeStatusRegisters &&
                readBlock(job, statusBlocks[i], statusRegisters + statusOffset, ignored);
     statusOffset += statusBlocks[i].count;
   }
+  bool serialOk = true;
+  if (statusOk && job.readSerial)
+  {
+    uint16_t serial[solarman::kDeyeSerialBlock.count];
+    serialOk = readBlock(job, solarman::kDeyeSerialBlock, serial, ignored);
+    if (serialOk)
+      solarman::decodeDeyeSerial(serial, solarman::kDeyeSerialBlock.count, out.inverterSerial);
+  }
 
   // Read and disconnect: hand the stick back to the Deye cloud and app.
-  if (!job.keepConnected || !statusOk)
+  if (!job.keepConnected || !statusOk || !serialOk)
     disconnectLogger();
 
   if (!solarman::decodeDeye(job.model, registers, offset, out.reading))
@@ -394,7 +403,13 @@ void workerTask(void *)
     phase.store(RUNNING, std::memory_order_release);
     const PollRequest job = pending;
     deye::PollResult out;
+    const uint32_t started = millis();
     runPoll(job, out);
+    out.durationMs = millis() - started;
+#ifdef DEBUG_ONOFRE
+    Log.notice("deye-ble: poll %l ms, stack left %u" CR, static_cast<long>(out.durationMs),
+               static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+#endif
     lastPollEnd = millis();
     keepIdleLimit = job.keepConnected ? job.idleDisconnectMs : 0;
     finished = out;
@@ -431,6 +446,7 @@ void applySettings(const Settings &settings, Sensor &sensor)
   sensor.deyeSlaveId = settings.slaveId;
   sensor.deyeBleKeep = settings.keepConnected;
   sensor.delayRead = settings.delayRead;
+  sensor.deyeInverterSerial[0] = 0; // maybe another logger: read it again
 }
 
 bool sameSettings(const Settings &a, const Settings &b)
@@ -564,6 +580,7 @@ void Sensor::deyeBleLoop()
   // link is considered abandoned.
   const unsigned long idle = delayRead * 3ul;
   request.idleDisconnectMs = idle < 90000ul ? 90000ul : static_cast<uint32_t>(idle);
+  request.readSerial = deyeInverterSerial[0] == 0;
   switch (deyeble::startPoll(uniqueId, request))
   {
   case deye::StartResult::STARTED:

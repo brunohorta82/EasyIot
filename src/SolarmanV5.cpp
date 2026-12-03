@@ -45,34 +45,40 @@ bool modbusCrcMatches(const uint8_t *modbus, size_t length)
 
 // Register maps. Each block is read with one Modbus request.
 //
-// 3P: verified on a SUN-10K-SG05LP3 through the ESPHome bridge.
+// 3P: the nine blocks of the ESPHome bridge, verified on a SUN-10K-SG05LP3.
 const RegisterBlock kThreePhaseBlocks[] = {
-    {0x0202, 12}, // 0x020A..0x020D energy bought / sold
-    {0x020E, 10}, // 0x0216..0x0217 production
-    {0x024A, 6},  // battery voltage, SOC, power, current
-    {0x0256, 12}, // grid L1 voltage .. frequency (0x0261)
-    {0x0265, 13}, // 0x026B external CT total
-    {0x0280, 14}, // 0x028D load
-    {0x02A0, 12}, // 0x02A0..0x02A3 PV1..PV4 power
+    {0x0202, 12}, // battery charge/discharge, bought/sold: today and total
+    {0x020E, 10}, // load and production: today and total
+    {0x021C, 2},  // DC / AC temperature
+    {0x024A, 6},  // battery temperature, voltage, SOC, power, current
+    {0x0256, 12}, // grid L1..L3 voltage, internal CT, frequency (0x0261)
+    {0x0265, 13}, // external CT L1..L3 and total (0x026B), grid L1..L3 and total
+    {0x0273, 12}, // inverter output L1..L3 voltage and power, frequency
+    {0x0280, 14}, // UPS, load L1..L3 voltage and power, load total (0x028D)
+    {0x02A0, 12}, // PV1..PV4 power, voltage, current
 };
 // 1P: taken from the ha-solarman `deye_hybrid` definition. NOT verified on
 // hardware yet; the grid and battery signs are assumed to match the 3P.
 const RegisterBlock kSinglePhaseBlocks[] = {
-    {76, 7},   // 78/80 bought, 79 frequency, 81/82 sold
-    {96, 2},   // production
-    {150, 1},  // grid voltage
-    {169, 23}, // 169 grid .. 191 battery current
+    {70, 17},  // battery charge/discharge, bought/sold (79 frequency), load
+    {90, 2},   // DC / AC temperature
+    {96, 2},   // total production
+    {108, 9},  // today's production, PV1..PV4 voltage and current
+    {150, 9},  // grid L1/L2, output L1/L2 and load L1/L2 voltage
+    {167, 27}, // grid, CT, inverter, load power .. battery .. output frequency
 };
 
 // Status blocks (ha-solarman deye_p3 / deye_hybrid, unverified on hardware):
-// run state, then the alarm (2 words) and fault (4 words) bit fields.
+// run state, the grid relay, then the alarm (2 words) and fault (4 words) bit
+// fields.
 const RegisterBlock kThreePhaseStatusBlocks[] = {
     {0x01F4, 1}, // 500 run state
-    {0x0229, 6}, // 553..554 alarm, 555..558 fault
+    {0x0228, 7}, // 552 relay word, 553..554 alarm, 555..558 fault
 };
 const RegisterBlock kSinglePhaseStatusBlocks[] = {
     {59, 1},  // run state
     {101, 6}, // 101..102 alarm, 103..106 fault
+    {194, 1}, // grid relay
 };
 
 template <size_t N>
@@ -113,6 +119,11 @@ public:
   uint32_t u32(uint16_t low, uint16_t high) const
   {
     return static_cast<uint32_t>(u16(low)) | (static_cast<uint32_t>(u16(high)) << 16);
+  }
+  // Temperatures are stored in tenths of a degree with a 1000 offset.
+  double temperature(uint16_t address) const
+  {
+    return (static_cast<int32_t>(u16(address)) - 1000) / 10.0;
   }
 
 private:
@@ -341,8 +352,51 @@ bool decodeDeye(DeyeModel model, const uint16_t *registers, size_t count,
   size_t blockCount = 0;
   const RegisterBlock *blocks = deyeBlocks(model, blockCount);
   const RegisterView r(blocks, blockCount, registers);
+  memset(&out.detail, 0, sizeof(out.detail));
+  DeyeDetail &d = out.detail;
   if (model == DeyeModel::THREE_PHASE)
   {
+    d.phases = 3;
+    d.today[COUNTER_PRODUCTION] = r.u16(0x0211) / 10.0;
+    d.today[COUNTER_LOAD] = r.u16(0x020E) / 10.0;
+    d.today[COUNTER_BOUGHT] = r.u16(0x0208) / 10.0;
+    d.today[COUNTER_SOLD] = r.u16(0x0209) / 10.0;
+    d.today[COUNTER_BATTERY_CHARGE] = r.u16(0x0202) / 10.0;
+    d.today[COUNTER_BATTERY_DISCHARGE] = r.u16(0x0203) / 10.0;
+    d.total[COUNTER_PRODUCTION] = r.u32(0x0216, 0x0217) / 10.0;
+    d.total[COUNTER_LOAD] = r.u32(0x020F, 0x0210) / 10.0;
+    d.total[COUNTER_BOUGHT] = r.u32(0x020A, 0x020B) / 10.0;
+    d.total[COUNTER_SOLD] = r.u32(0x020C, 0x020D) / 10.0;
+    d.total[COUNTER_BATTERY_CHARGE] = r.u32(0x0204, 0x0205) / 10.0;
+    d.total[COUNTER_BATTERY_DISCHARGE] = r.u32(0x0206, 0x0207) / 10.0;
+    d.dcTemperature = r.temperature(0x021C);
+    d.acTemperature = r.temperature(0x021D);
+    d.batteryTemperature = r.temperature(0x024A);
+    for (uint16_t p = 0; p < 3; p++)
+    {
+      d.gridVoltage[p] = r.u16(0x0256 + p) / 10.0;
+      d.externalCtPower[p] = r.s16(0x0268 + p);
+      d.gridPower[p] = r.s16(0x026E + p);
+      d.outputVoltage[p] = r.u16(0x0273 + p) / 10.0;
+      d.inverterPower[p] = r.s16(0x0279 + p);
+      d.loadVoltage[p] = r.u16(0x0284 + p) / 10.0;
+      d.loadPower[p] = r.s16(0x028A + p);
+    }
+    d.hasInternalCt = true;
+    d.internalCtPower = r.s16(0x025F);
+    d.externalCtPowerTotal = r.s16(0x026B);
+    d.gridPowerTotal = r.s16(0x0271);
+    d.inverterPowerTotal = r.s16(0x027C);
+    d.outputFrequency = r.u16(0x027E) / 100.0;
+    d.hasUps = true;
+    d.upsPower = r.s16(0x0283);
+    for (uint16_t m = 0; m < kDeyeMppts; m++)
+    {
+      d.pvPower[m] = r.u16(0x02A0 + m);
+      d.pvVoltage[m] = r.u16(0x02A4 + 2 * m) / 10.0;
+      d.pvCurrent[m] = r.u16(0x02A5 + 2 * m) / 10.0;
+    }
+
     out.energyImport = r.u32(0x020A, 0x020B) / 10.0;
     out.energyExport = r.u32(0x020C, 0x020D) / 10.0;
     out.production = r.u32(0x0216, 0x0217) / 10.0;
@@ -377,7 +431,88 @@ bool decodeDeye(DeyeModel model, const uint16_t *registers, size_t count,
              r.u16(189);
     out.batteryPower = r.s16(190); // assumed: positive = discharging
     out.batteryCurrent = r.s16(191) / 100.0;
+
+    // Split-phase: L1 and L2 only, no internal CT or UPS figure.
+    d.phases = 2;
+    d.today[COUNTER_PRODUCTION] = r.u16(108) / 10.0;
+    d.today[COUNTER_LOAD] = r.u16(84) / 10.0;
+    d.today[COUNTER_BOUGHT] = r.u16(76) / 10.0;
+    d.today[COUNTER_SOLD] = r.u16(77) / 10.0;
+    d.today[COUNTER_BATTERY_CHARGE] = r.u16(70) / 10.0;
+    d.today[COUNTER_BATTERY_DISCHARGE] = r.u16(71) / 10.0;
+    d.total[COUNTER_PRODUCTION] = out.production;
+    d.total[COUNTER_LOAD] = r.u32(85, 86) / 10.0;
+    d.total[COUNTER_BOUGHT] = out.energyImport;
+    d.total[COUNTER_SOLD] = out.energyExport;
+    d.total[COUNTER_BATTERY_CHARGE] = r.u32(72, 73) / 10.0;
+    d.total[COUNTER_BATTERY_DISCHARGE] = r.u32(74, 75) / 10.0;
+    d.dcTemperature = r.temperature(90);
+    d.acTemperature = r.temperature(91);
+    d.batteryTemperature = r.temperature(182);
+    for (uint16_t p = 0; p < 2; p++)
+    {
+      d.gridVoltage[p] = r.u16(150 + p) / 10.0;
+      d.outputVoltage[p] = r.u16(154 + p) / 10.0;
+      d.loadVoltage[p] = r.u16(157 + p) / 10.0;
+      d.gridPower[p] = r.s16(167 + p);
+      d.externalCtPower[p] = r.s16(170 + p);
+      d.inverterPower[p] = r.s16(173 + p);
+      d.loadPower[p] = r.s16(176 + p);
+    }
+    d.gridPowerTotal = r.s16(169);
+    d.externalCtPowerTotal = r.s16(172);
+    d.inverterPowerTotal = r.s16(175);
+    d.outputFrequency = r.u16(193) / 100.0;
+    for (uint16_t m = 0; m < kDeyeMppts; m++)
+    {
+      d.pvPower[m] = r.u16(186 + m);
+      d.pvVoltage[m] = r.u16(109 + 2 * m) / 10.0;
+      d.pvCurrent[m] = r.u16(110 + 2 * m) / 10.0;
+    }
   }
+  return true;
+}
+
+bool deyeGridStop(const DeyeReading &reading, bool &stopped)
+{
+  const DeyeDetail &d = reading.detail;
+  if (d.phases == 0 || d.phases > kMaxDeyePhases)
+    return false;
+  bool overvoltage = false;
+  for (uint8_t p = 0; p < d.phases; p++)
+    if (d.gridVoltage[p] >= kGridStopVoltage)
+      overvoltage = true;
+  stopped = overvoltage && reading.grid == 0 && reading.load == 0;
+  return true;
+}
+
+bool decodeDeyeSerial(const uint16_t *registers, size_t count,
+                      char out[kDeyeSerialSize])
+{
+  out[0] = 0;
+  if (registers == nullptr || count < kDeyeSerialBlock.count)
+    return false;
+  char text[kDeyeSerialSize];
+  for (size_t i = 0; i < kDeyeSerialBlock.count; i++)
+  {
+    text[2 * i] = static_cast<char>(registers[i] >> 8);
+    text[2 * i + 1] = static_cast<char>(registers[i] & 0xFF);
+  }
+  size_t length = 2 * kDeyeSerialBlock.count;
+  while (length > 0 && (text[length - 1] == 0 || text[length - 1] == ' '))
+    length--;
+  if (length == 0)
+    return false;
+  for (size_t i = 0; i < length; i++)
+  {
+    const char c = text[i];
+    const bool alnum = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                       (c >= '0' && c <= '9');
+    if (!alnum)
+      return false;
+  }
+  memcpy(out, text, length);
+  out[length] = 0;
   return true;
 }
 
@@ -406,13 +541,18 @@ bool decodeDeyeStatus(DeyeModel model, const uint16_t *registers, size_t count,
   size_t blockCount = 0;
   const RegisterBlock *blocks = deyeStatusBlocks(model, blockCount);
   const RegisterView r(blocks, blockCount, registers);
-  const uint16_t runState = model == DeyeModel::SINGLE_PHASE ? 59 : 0x01F4;
-  const uint16_t alarm = model == DeyeModel::SINGLE_PHASE ? 101 : 0x0229;
+  const bool single = model == DeyeModel::SINGLE_PHASE;
+  const uint16_t runState = single ? 59 : 0x01F4;
+  const uint16_t alarm = single ? 101 : 0x0229;
   out.runState = r.u16(runState);
   for (uint16_t i = 0; i < 2; i++)
     out.alarm[i] = r.u16(alarm + i);
   for (uint16_t i = 0; i < 4; i++)
     out.fault[i] = r.u16(alarm + 2 + i);
+  // 3P "Device Relay": bit 2 is the grid relay (bit 0..1 the inverter side,
+  // bit 3 the generator). 1P: a plain on/off register.
+  out.relay = r.u16(single ? 194 : 0x0228);
+  out.gridRelay = single ? out.relay != 0 : (out.relay & 0x0004) != 0;
   return true;
 }
 

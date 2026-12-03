@@ -56,6 +56,8 @@ static void testCommands()
       {0x02A0, 12, "AT+INVDATA=8,010302A0000C4455\r\n"},
       {0x01F4, 1, "AT+INVDATA=8,010301F40001C404\r\n"},
       {0x0229, 6, "AT+INVDATA=8,01030229000615B8\r\n"},
+      {0x0228, 7, "AT+INVDATA=8,01030228000785B8\r\n"}, // relay + alarms + faults
+      {0x0003, 5, "AT+INVDATA=8,01030003000575C9\r\n"}, // serial number
   };
   for (const auto &c : cases)
   {
@@ -69,6 +71,13 @@ static void testCommands()
   CHECK(buildReadCommand(out, sizeof(out), 1, 0x0280, kMaxRegistersPerRead + 1) == 0);
   CHECK(buildReadCommand(out, 31, 1, 0x0280, 14) == 0); // no room for the terminator
   CHECK(buildReadCommand(nullptr, sizeof(out), 1, 0x0280, 14) == 0);
+
+  // The shared 3P map is exactly the bridge's nine blocks, in its order.
+  size_t n = 0;
+  const solarman::RegisterBlock *blocks = solarman::deyeBlocks(solarman::DeyeModel::THREE_PHASE, n);
+  CHECK(n == 9);
+  for (size_t i = 0; i < n && i < 9; i++)
+    CHECK(blocks[i].start == cases[i].start && blocks[i].count == cases[i].count);
 }
 
 // Battery block 0x024A x 6: registers 0, 5248, 87, 0, -1234, -2356 (the reply
@@ -253,7 +262,12 @@ static void testPollThroughTheSharedMap(solarman::DeyeModel model)
   CHECK(solarman::decodeDeye(model, regs.data(), regs.size(), d));
   if (model == solarman::DeyeModel::THREE_PHASE)
   {
-    CHECK(commands == 7); // every 3P block already fits one request
+    CHECK(commands == 9); // the bridge's nine blocks, one request each
+    CHECK(d.detail.phases == 3);
+    CHECK(d.detail.gridPowerTotal == 0x0271);
+    CHECK(d.detail.inverterPowerTotal == 0x027C);
+    CHECK(near(d.detail.dcTemperature, (0x021C - 1000) / 10.0));
+    CHECK(near(d.detail.gridVoltage[2], 0x0258 / 10.0));
     CHECK(d.load == 0x028D);
     CHECK(d.grid == 0x026B);
     CHECK(d.batteryPower == 0x024E);
@@ -263,7 +277,10 @@ static void testPollThroughTheSharedMap(solarman::DeyeModel model)
   }
   else
   {
-    CHECK(commands == 5); // four blocks; the 23-register one goes as 14 + 9
+    CHECK(commands == 8); // six blocks; 17 goes as 14 + 3 and 27 as 14 + 13
+    CHECK(d.detail.phases == 2);
+    CHECK(d.detail.externalCtPowerTotal == 172);
+    CHECK(near(d.detail.outputFrequency, 193 / 100.0));
     CHECK(d.grid == 169);
     CHECK(d.load == 178);
     CHECK(d.batteryPower == 190);

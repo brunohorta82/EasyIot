@@ -184,6 +184,17 @@ bool publishOnMqtt(const char *topic, const char *payload, bool retain)
 #endif
         return false;
     }
+#ifdef ESP32
+    // The packet buffer starts at MQTT_MAX_PACKET_SIZE (1000 bytes), and
+    // PubSubClient drops anything larger. A Deye inverter's full reading is
+    // about 1.1 kB, so grow the buffer for it (once; it never shrinks) rather
+    // than lose the message. Header: fixed byte, up to 4 length bytes, topic
+    // length. The ESP8266 keeps its fixed buffer: its RAM has no room.
+    const size_t needed = 5 + 2 + strlen(topic) + strlen(payload);
+    constexpr size_t kMaxPacket = 4096;
+    if (needed > mqttClient.getBufferSize() && needed <= kMaxPacket)
+        mqttClient.setBufferSize(static_cast<uint16_t>((needed + 255) & ~static_cast<size_t>(255)));
+#endif
     const bool published = mqttClient.publish(topic, payload, retain);
     if (published)
     {

@@ -114,7 +114,7 @@ class DeyeBleDriverContracts(unittest.TestCase):
         defaults = _block(self.worker, "void defaultSettings(Settings &settings)")
         self.assertIn("settings.keepConnected = false;", defaults)
         poll = _block(self.worker, "void runPoll(const PollRequest &job, deye::PollResult &out)")
-        self.assertIn("if (!job.keepConnected || !statusOk)", poll)
+        self.assertIn("if (!job.keepConnected || !statusOk || !serialOk)", poll)
 
     def test_panel_offers_it_only_where_it_runs(self) -> None:
         self.assertIn('{ v: 99, t: "DEYE_BLE", n: "Inversor Deye (por Bluetooth)", pins: 0 }', self.panel)
