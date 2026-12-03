@@ -361,6 +361,18 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         panel = WEB_PANEL.read_text()
         self.assertIn('data-f="sensorInverted"', panel)
 
+    def test_cloud_can_flip_a_gate_sensor_and_nothing_else(self) -> None:
+        # The apps reach a board only through the cloud. The one remote config
+        # command is a gate's sensor sense: never pins, never a whole config.
+        cloud = CLOUD_SOURCE.read_text()
+        self.assertIn('strncmp(command.payload, "SENSOR_INVERTED:", 16) == 0', cloud)
+        self.assertIn("config.setGarageSensorInverted(command.payload + 16)", cloud)
+        setter = block_after(self.config, r"ConfigUpdateResult ConfigOnofre::setGarageSensorInverted\(const char \*argument\)")
+        self.assertIn("!a.isGarage()", setter)
+        self.assertIn("(colon[1] != '0' && colon[1] != '1')", setter)
+        self.assertIn("persist()", setter)
+        self.assertNotIn("update(", setter)
+
     def test_water_meter_writes_off_the_feature_lease(self) -> None:
         persist_total = block_after(
             self.sensors, r"void\s+Sensor::persistWaterTotal\s*\(\s*\)",
