@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Builds and runs the LD2412 host test (tools/test_ld2412.cpp), and checks that the
+driver is known everywhere a sensor driver has to be.
+
+A driver missing from one of those lists does not fail to compile: the sensor is
+refused as unsupported, or created with the wrong number of pins, or announced to
+the cloud under no name. Each list is pinned here.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+TEST_SOURCE = ROOT / "tools" / "test_ld2412.cpp"
+
+
+def _compiler() -> str | None:
+    for name in ("g++", "c++", "clang++"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def _read(*parts: str) -> str:
+    return ROOT.joinpath(*parts).read_text(encoding="utf-8")
+
+
+class Ld2412HostTest(unittest.TestCase):
+    def test_frame_parser(self) -> None:
+        compiler = _compiler()
+        if compiler is None:
+            self.skipTest("no host C++ compiler")
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "test_ld2412"
+            base = [
+                compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror", "-O1",
+                "-I", str(ROOT / "include"), str(TEST_SOURCE), "-o", str(binary),
+            ]
+            build = subprocess.run(
+                base[:1] + ["-fsanitize=address,undefined"] + base[1:],
+                capture_output=True, text=True,
+            )
+            if build.returncode != 0:
+                build = subprocess.run(base, capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+            run = subprocess.run([str(binary)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+
+class Ld2412WiringTest(unittest.TestCase):
+    def test_driver_number_is_new_and_stable(self) -> None:
+        header = _read("include", "Sensors.h")
+        self.assertIn("  LD2412 = 100,", header)
+        numbers = re.findall(r"^\s+[A-Z0-9_]+ = (\d+)", header[header.index("enum SensorDriver"):header.index("};")], re.M)
+        self.assertEqual(len(numbers), len(set(numbers)), "no two sensor drivers share a number")
+        self.assertIn('{ v: 100, t: "LD2412", n: "Presença (LD2412)", pins: 2', _read("webpanel", "js", "index.js"))
+
+    def test_known_as_a_two_pin_esp32_presence_sensor(self) -> None:
+        header = _read("include", "Sensors.h")
+        self.assertIn("case LD2412:\n      return FeatureDrivers::LD2412;", header)
+        self.assertIn("case LD2420:\n    case LD2412:\n      return Family::SECURITY;", header)
+        self.assertIn("sensorDriver == LD2420 || sensorDriver == LD2412 || sensorDriver == TOFSENSE", header)
+        self.assertEqual(header.count("case LD2420:\n    case LD2412:\n    case LDC1612:\n    case TOFSENSE:"), 2)
+        self.assertIn('constexpr const char *LD2412{"LD2412"};', _read("include", "Constants.h"))
+        self.assertIn("case SensorDriver::LD2420:\n    case SensorDriver::LD2412:", _read("include", "ConfigOnofre.h"))
+        templates = _read("src", "Templates.cpp")
+        self.assertIn("prepareLD2412(name, input1, input2);", templates)
+        self.assertIn("driverCode == SensorDriver::LD2412 ||", templates)
+
+    def test_publishes_the_ld2410_keys(self) -> None:
+        loop = _read("src", "Sensors.cpp")
+        block = loop[loop.index("  case LD2412:\n  {"):]
+        block = block[:block.index("\n  break;")]
+        self.assertIn("Serial1.begin(115200, SERIAL_8N1, inputs[0], inputs[1]);", block)
+        for key in ("occupancy", "motion", "movingTargetDistance", "movingTargetEnergy",
+                    "stationaryTargetDistance", "stationaryTargetEnergy"):
+            self.assertIn('obj["%s"]' % key, block, key)
+        # Announced to Home Assistant with the LD2410, whose keys these are.
+        discovery = _read("src", "HomeAssistantMqttDiscovery.cpp")
+        self.assertRegex(discovery, r"case LD2410:\s*(?://[^\n]*\s*)?case LD2412:")
+
+    def test_only_built_for_esp32(self) -> None:
+        loop = _read("src", "Sensors.cpp")
+        start = loop.index("  case LD2412:\n  {")
+        self.assertEqual(loop[:start].rstrip().splitlines()[-1].strip(), "#ifdef ESP32")
+        self.assertIn("case LD2420:\n  case LD2412:\n    // These drivers are ESP32-only", loop)
+
+
+if __name__ == "__main__":
+    unittest.main()

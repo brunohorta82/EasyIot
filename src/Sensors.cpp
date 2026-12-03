@@ -4,6 +4,7 @@
 #include "HomeAssistantMqttDiscovery.h"
 #include "WebServer.h"
 #include "ConfigOnofre.h"
+#include "Ld2412.h"
 #include "Mqtt.h"
 #include "CoreWiFi.h"
 #include <DallasTemperature.h>
@@ -259,6 +260,48 @@ void Sensor::publishWaterState()
   notifyState();
 }
 
+void Sensor::driveMotionOutputs(bool detected)
+{
+  if (!hasMotionOutputs())
+    return;
+  const motion::Step step = motion::step(motionHold, detected, millis(), motionOffDelay);
+  if (step == motion::Step::NONE)
+    return;
+  for (uint8_t i = 0; i < motion::MAX_OUTPUTS; i++)
+  {
+    if (motionOutputs[i][0] == '\0')
+      continue;
+    for (auto &actuator : config.actuatores)
+    {
+      if (strcmp(actuator.uniqueId, motionOutputs[i]) != 0)
+        continue;
+      // Lights and switches only. A cover, a gate or a valve chosen in an older
+      // or hand-written configuration is left alone: presence must never move one.
+      if (!actuator.isLight() && !actuator.isSwitch())
+        break;
+      if (step == motion::Step::SWITCH_ON)
+      {
+        if (actuator.state != ActuatorState::ON_CLOSE)
+        {
+          actuator.changeState(StateOrigin::AUTO, ActuatorState::ON_CLOSE);
+          motionHold.owned |= static_cast<uint8_t>(1u << i);
+        }
+      }
+      else if (motionHold.owned & (1u << i))
+      {
+        actuator.changeState(StateOrigin::AUTO, ActuatorState::OFF_OPEN);
+      }
+      break;
+    }
+  }
+  if (step == motion::Step::SWITCH_OFF)
+    motionHold.owned = 0;
+#ifdef DEBUG_ONOFRE
+  Log.notice("%s presence outputs: %s" CR, tags::sensors,
+             step == motion::Step::SWITCH_ON ? "on" : "off");
+#endif
+}
+
 void Sensor::loop()
 {
   if (!ready)
@@ -435,6 +478,10 @@ void Sensor::loop()
   break;
   case PIR:
   {
+    // Every pass, not once per read interval: the interval paces what is
+    // published, and a light that waits for it feels broken.
+    if (initialized && hasMotionOutputs())
+      driveMotionOutputs(readPINToInt(inputs[0]) != 0);
     if (lastRead + delayRead < millis())
     {
       if (!isInitialized())
@@ -1120,6 +1167,9 @@ void Sensor::loop()
     if (initialized)
     {
       radar.read();
+      // A radar that stopped answering counts as an empty room, so the delay
+      // still runs and the lights do not stay on for ever.
+      driveMotionOutputs(radar.isConnected() && radar.presenceDetected());
     }
     if (lastRead + delayRead < millis())
     {
@@ -1255,6 +1305,10 @@ void Sensor::loop()
       }
     }
 
+    // The same rule as the published state below: no frame for 10 s is a radar
+    // that is unplugged, and that counts as an empty room.
+    driveMotionOutputs(present && lastFrame != 0 && millis() - lastFrame <= 10000ul);
+
     if (lastRead + delayRead < millis())
     {
       lastRead = millis();
@@ -1296,6 +1350,90 @@ void Sensor::loop()
     }
   }
   break;
+
+#ifdef ESP32
+  case LD2412:
+  {
+    // Hi-Link LD2412 (115200 8N1). It reports by itself, in frames of the
+    // LD2410's family; include/Ld2412.h reads them. The state published has
+    // the LD2410's keys, so the cloud, the apps and Home Assistant read it
+    // without knowing this is a different part.
+    static ld2412::Parser parser;
+    static ld2412::Report seen;
+    static unsigned long lastFrame = 0;
+
+    if (!isInitialized())
+    {
+      Serial1.begin(115200, SERIAL_8N1, inputs[0], inputs[1]);
+      parser = ld2412::Parser();
+      seen = ld2412::Report();
+      lastFrame = 0;
+      lastRead = millis();
+      return;
+    }
+
+    while (Serial1.available())
+    {
+      if (parser.feed(static_cast<uint8_t>(Serial1.read())))
+      {
+        seen = parser.report();
+        lastFrame = millis();
+      }
+    }
+
+    // No frame for 10 s is a radar that is unplugged or mis-wired: an empty
+    // room as far as the outputs go, and nothing to publish.
+    const bool alive = lastFrame != 0 && millis() - lastFrame <= 10000ul;
+    const bool present = alive && (seen.moving || seen.still);
+    driveMotionOutputs(present);
+
+    if (lastRead + delayRead < millis())
+    {
+      lastRead = millis();
+      if (!alive)
+      {
+#ifdef DEBUG_ONOFRE
+        Log.error("%s LD2412 sem dados" CR, tags::sensors);
+#endif
+        return;
+      }
+
+      JsonDocument doc;
+      JsonObject obj = doc.to<JsonObject>();
+      state.clear();
+
+      if (present)
+      {
+        lastBinaryState = true;
+        obj["occupancy"] = Payloads::presenceOnPayload;
+        obj["stationaryTargetDistance"] = seen.still ? seen.stillDistance : 0;
+        obj["stationaryTargetEnergy"] = seen.still ? seen.stillEnergy : 0;
+        obj["movingTargetDistance"] = seen.moving ? seen.movingDistance : 0;
+        obj["movingTargetEnergy"] = seen.moving ? seen.movingEnergy : 0;
+        obj["motion"] = seen.moving ? Payloads::motionOnPayload : Payloads::motionOffPayload;
+      }
+      else
+      {
+        if (lastBinaryState == false)
+          return;
+        lastBinaryState = false;
+        obj["stationaryTargetDistance"] = 0;
+        obj["stationaryTargetEnergy"] = 0;
+        obj["occupancy"] = Payloads::presenceOffPayload;
+        obj["movingTargetEnergy"] = 0;
+        obj["movingTargetDistance"] = 0;
+        obj["motion"] = Payloads::motionOffPayload;
+      }
+      serializeJson(doc, state);
+      doc.clear();
+      notifyState();
+#ifdef DEBUG_ONOFRE
+      Log.notice("%s %s " CR, tags::sensors, state.c_str());
+#endif
+    }
+  }
+  break;
+#endif
 
   case TOFSENSE:
   {
@@ -1750,6 +1888,7 @@ void Sensor::loop()
   case TMF882X:
   case LD2410:
   case LD2420:
+  case LD2412:
     // These drivers are ESP32-only and intentionally no-op on ESP8266 builds.
     break;
 #endif

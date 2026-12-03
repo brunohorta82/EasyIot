@@ -52,6 +52,7 @@ const DRIVERS = [
     { v: 95, t: "LDC1612", n: "Contador de água (LDC1612)", pins: 2 },
     { v: 94, t: "LD2410", n: "Presença (LD2410)", pins: 2, l: ["PINO RX", "PINO TX"] },
     { v: 96, t: "LD2420", n: "Presença (LD2420)", pins: 2, l: ["PINO RX", "PINO TX"] },
+    { v: 100, t: "LD2412", n: "Presença (LD2412)", pins: 2, l: ["PINO RX", "PINO TX"] },
     { v: 97, t: "TOFSENSE", n: "Distância laser (TOFSense)", pins: 2, l: ["PINO RX", "PINO TX"] },
     { v: 71, t: "PZEM_004T_V03", n: "Contador PZEM v3", pins: 2 },
     { v: 72, t: "PZEM_004T_V01", n: "Contador PZEM v1", pins: 2 },
@@ -2584,7 +2585,7 @@ function sensorText(state, driver) {
 }
 
 /* Numeric readings deserve the width; binary states do not. */
-const MEASURE_DRIVERS = ["LTR303", "HCSR04", "LD2410", "LD2420", "TMF882X", "LDC1612", "TOFSENSE"];
+const MEASURE_DRIVERS = ["LTR303", "HCSR04", "LD2410", "LD2420", "LD2412", "TMF882X", "LDC1612", "TOFSENSE"];
 const CLIMATE_DRIVERS = ["DS18B20", "SHT4X", "DHT_11", "DHT_21", "DHT_22"];
 const CLIMATE_MAX_SAMPLES = 360;
 const isClimate = (f) => CLIMATE_DRIVERS.indexOf(f.driver) >= 0;
@@ -2829,6 +2830,33 @@ const DEYE_FIELDS = { deyeHost: "host", deyeSerial: "serial", deyeModel: "model"
 /* The Bluetooth reader: the logger is found by its address, or by scanning
    when that is empty. Read-and-disconnect is the default because the stick
    takes one Bluetooth client at a time and the Deye app needs it too. */
+// A presence sensor can switch outputs of this same device by itself, with no
+// broker or cloud in between. Only lights and switches are offered: presence
+// must never move a cover, a gate or a valve.
+const PRESENCE_DRIVERS = ["PIR", "LD2410", "LD2420", "LD2412"];
+const MOTION_MAX_OUTPUTS = 4;
+function motionTargets() {
+  return (config.features || []).filter((o) => isActuator(o) && o.id && /^(LIGHT|SWITCH)_/.test(String(o.driver)));
+}
+function motionEditor(f, i) {
+  const outs = motionTargets();
+  const chosen = Array.isArray(f.motionOutputs) ? f.motionOutputs : [];
+  if (!outs.length) {
+    return '<p class="note" style="margin:0 2px 10px">Este dispositivo não tem luzes nem interruptores que este sensor possa ligar.</p>';
+  }
+  const full = chosen.length >= MOTION_MAX_OUTPUTS;
+  return '<div class="field"><label>AO DETETAR PRESENÇA, LIGAR</label>' +
+    outs.map((o) => {
+      const on = chosen.indexOf(o.id) >= 0;
+      return '<label class="f-check"><input type="checkbox" data-f="motionOutput" data-i="' + i +
+        '" data-out="' + esc(o.id) + '"' + (on ? " checked" : "") + (!on && full ? " disabled" : "") + '> ' + esc(o.name) + '</label>';
+    }).join("") + '</div>' +
+    '<div class="field"><label>DESLIGAR AO FIM DE (segundos sem presença, 0 = não desligar)</label>' +
+    '<input type="number" min="0" max="86400" data-f="motionOffDelay" data-i="' + i + '" value="' + (f.motionOffDelay || 0) + '"></div>' +
+    '<p class="note" style="margin:0 2px 10px">Funciona no próprio dispositivo, sem rede nem cloud. ' +
+    'Só desliga o que foi este sensor a ligar: uma luz que já estava acesa fica como estava. Até ' + MOTION_MAX_OUTPUTS + ' saídas.</p>';
+}
+
 function deyeBleEditor(f, i) {
   const attr = (k) => 'data-f="' + k + '" data-i="' + i + '"';
   return '<div class="row2"><div class="field"><label>ENDEREÇO BLUETOOTH DO LOGGER</label>' +
@@ -2914,6 +2942,7 @@ function renderFeatures() {
         'mostrador: os <b>pretos</b> são metros cúbicos, os <b>vermelhos</b> são litros. ' +
         'Os litros por volta estão marcados na face do contador — no Itron Aquadis+ é ' +
         '<b>HF 1L</b>.</p>' : "") +
+      (PRESENCE_DRIVERS.indexOf(f.driver) >= 0 ? motionEditor(f, i) : "") +
       (f.driver === "DEYE_SOLARMAN" ? deyeEditor(f, i) : "") +
       (f.driver === "DEYE_BLE" ? deyeBleEditor(f, i) : "") +
       (f.driver === "GARAGE_PUSH" ? '<div class="field"><label class="f-check"><input type="checkbox" data-f="sensorInverted" data-i="' + i + '"' +
@@ -3761,6 +3790,26 @@ document.addEventListener("change", (ev) => {
       if (deye.err) { toast(deye.err, "err"); return; }
       Object.assign(feat, deye);
       markDirty();
+      return;
+    }
+    if (key === "motionOutput") {
+      // One checkbox per output; the model is the list of chosen ids.
+      const feat = config.features[i];
+      if (feat) {
+        const id = f.dataset.out;
+        const list = (Array.isArray(feat.motionOutputs) ? feat.motionOutputs : []).filter((x) => x !== id);
+        if (f.checked && list.length < MOTION_MAX_OUTPUTS) list.push(id);
+        feat.motionOutputs = list;
+        markDirty();
+        renderFeatures();   // the limit greys out the rest
+      }
+      return;
+    }
+    if (key === "motionOffDelay") {
+      if (config.features[i]) {
+        config.features[i].motionOffDelay = Math.min(86400, Math.max(0, parseInt(f.value, 10) || 0));
+        markDirty();
+      }
       return;
     }
     if (f.type === "checkbox") {
