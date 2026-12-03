@@ -751,6 +751,14 @@ void drainCloudIOCommands()
     {
       config.requestAutoUpdate();
     }
+    else if (strncmp(command.payload, "SENSOR_INVERTED:", 16) == 0)
+    {
+      // SENSOR_INVERTED:<uniqueId>:<0|1>, sent by the apps through the cloud.
+      // Older firmware ignores it, matching only REBOOT and UPDATE.
+      if (config.setGarageSensorInverted(command.payload + 16) ==
+          ConfigUpdateResult::PERSISTENCE_FAILED)
+        config.reportControlPersistenceFailure(StateOrigin::CLOUDIO, command.payload);
+    }
   }
   else if (strcmp(command.topic, config.cloudIOIrrigationWriteTopic) == 0)
   {

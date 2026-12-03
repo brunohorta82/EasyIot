@@ -947,6 +947,37 @@ ConfigUpdateResult ConfigOnofre::controlFeature(StateOrigin origin, String uniqu
   return ConfigUpdateResult::INVALID_REQUEST;
 }
 
+ConfigUpdateResult ConfigOnofre::setGarageSensorInverted(const char *argument)
+{
+  // The apps only reach a board through the cloud, and the cloud may change
+  // this one setting and nothing else: no pins, no driver. Anything that is not
+  // exactly "<uniqueId>:0" or "<uniqueId>:1" for a gate is refused.
+  if (argument == nullptr)
+    return ConfigUpdateResult::INVALID_REQUEST;
+  const char *colon = strrchr(argument, ':');
+  if (colon == nullptr || colon == argument || strlen(colon + 1) != 1 ||
+      (colon[1] != '0' && colon[1] != '1'))
+    return ConfigUpdateResult::INVALID_REQUEST;
+  const size_t idLength = static_cast<size_t>(colon - argument);
+  const bool inverted = colon[1] == '1';
+  for (auto &a : actuatores)
+  {
+    if (!a.ready || !a.isGarage() || strlen(a.uniqueId) != idLength ||
+        strncmp(a.uniqueId, argument, idLength) != 0)
+      continue;
+    if (a.sensorInverted != inverted)
+    {
+      a.sensorInverted = inverted;
+      a.rebuildInputHandlers();
+    }
+    // Reported even when unchanged, so an app waiting on it sees the state.
+    a.notifyState(StateOrigin::INTERNAL);
+    return persist() ? ConfigUpdateResult::OK
+                     : ConfigUpdateResult::PERSISTENCE_FAILED;
+  }
+  return ConfigUpdateResult::INVALID_REQUEST;
+}
+
 void ConfigOnofre::reportControlPersistenceFailure(StateOrigin origin,
                                                     const char *featureId)
 {

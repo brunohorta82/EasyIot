@@ -276,6 +276,8 @@ public:
   ConfigUpdateResult controlFeature(StateOrigin origin, JsonObject &action, JsonVariant &result);
   ConfigUpdateResult controlFeature(StateOrigin origin, String topic, String payload);
   ConfigUpdateResult controlFeature(StateOrigin origin, String uniqueId, int state);
+  /** "<uniqueId>:<0|1>" from the cloud: read a gate's sensor the other way round. */
+  ConfigUpdateResult setGarageSensorInverted(const char *argument);
   void reportControlPersistenceFailure(StateOrigin origin, const char *featureId);
 
 private:
