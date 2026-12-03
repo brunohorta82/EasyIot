@@ -25,9 +25,17 @@ enum SensorDriver
   LD2410 = 94,
   LDC1612 = 95,
   LD2420 = 96,
-  TOFSENSE = 97
+  TOFSENSE = 97,
+  DEYE_SOLARMAN = 98 // Deye inverter via its Solarman logger: LAN only and no GPIO (ESP32)
 
 };
+
+#ifdef ESP32
+namespace deye
+{
+struct PollResult;
+}
+#endif
 
 namespace SensorRuntimePins
 {
@@ -44,9 +52,18 @@ constexpr unsigned int PZEM_V01_TX{26u};
 class Sensor
 {
 public:
+  // Drivers that talk to their device over the network and own no GPIO. Their
+  // stored input array is always empty, so expectedInputCount() returns 0 for
+  // them too: a caller that reads 0 as "unknown driver" must ask this first.
+  static bool isPinless(SensorDriver sensorDriver)
+  {
+    return sensorDriver == DEYE_SOLARMAN;
+  }
+
   // Configuration topology is part of the driver contract. Keep it in one
   // place so live updates cannot validate a different shape from the runtime
-  // reader. A zero count means the driver is unknown/invalid, not pinless.
+  // reader. A zero count means the driver is unknown/invalid, not pinless,
+  // unless isPinless() says otherwise.
   static size_t expectedInputCount(SensorDriver sensorDriver)
   {
     switch (sensorDriver)
@@ -72,6 +89,12 @@ public:
     case LDC1612:
     case TOFSENSE:
       return 2;
+#ifdef ESP32
+    // Guarded throughout: a case label that widens a switch's jump table
+    // costs ESP8266 static RAM, and the driver never exists there.
+    case DEYE_SOLARMAN:
+      return 0; // pinless, not unknown: isPinless() is true
+#endif
     case INVALID_SENSOR:
     default:
       return 0;
@@ -105,12 +128,18 @@ public:
     case LD2420:
     case LDC1612:
     case TOFSENSE:
+#ifdef ESP32
+    case DEYE_SOLARMAN:
+#endif
       break;
     case INVALID_SENSOR:
     default:
       return false;
     }
 #ifdef ESP8266
+    // DEYE_SOLARMAN never reaches this point: it polls a TCP socket with
+    // blocking timeouts, which the single cooperative ESP8266 loop cannot
+    // afford, so the switch above only accepts it on ESP32.
     if (sensorDriver == TMF882X || sensorDriver == LD2410 ||
         sensorDriver == LD2420 || sensorDriver == TOFSENSE)
       return false;
@@ -149,6 +178,9 @@ public:
     case PZEM_004T_V01:
       runtimeInputs = {SensorRuntimePins::PZEM_V01_RX,
                        SensorRuntimePins::PZEM_V01_TX};
+      return true;
+    case DEYE_SOLARMAN:
+      // Network only: no pin is claimed, whatever a stored array says.
       return true;
 #endif
     default:
@@ -293,6 +325,10 @@ public:
     case LDC1612:
     case TOFSENSE:
       return Family::LEVEL_METER;
+#ifdef ESP32
+    case DEYE_SOLARMAN:
+      return Family::ENERGY;
+#endif
     case INVALID_SENSOR:
       return Family::NONE;
     default:
@@ -343,6 +379,10 @@ public:
       return FeatureDrivers::LDC1612;
     case TOFSENSE:
       return FeatureDrivers::TOFSENSE;
+#ifdef ESP32
+    case DEYE_SOLARMAN:
+      return FeatureDrivers::DEYE_SOLARMAN;
+#endif
     case INVALID_SENSOR:
       return FeatureDrivers::INVALID;
     }
@@ -358,6 +398,27 @@ public:
   void updateWaterFloor();
   /** Writes the running total to flash. Rare on purpose. */
   void persistWaterTotal();
+
+#ifdef ESP32
+  /**
+   * Deye inverter behind a Solarman logger (DEYE_SOLARMAN only).
+   *
+   * The logger host is an IPv4 address or a LAN hostname; the serial is the
+   * number printed on the stick and travels inside every V5 frame, so a wrong
+   * one gets no answer. The model picks the register map (solarman::DeyeModel:
+   * 1 = single-phase, 3 = three-phase LV). Guarded: the ESP8266 cannot run the
+   * driver and has no RAM to spare for its settings.
+   */
+  char deyeHost[64] = {0};
+  uint32_t deyeSerial = 0;
+  uint8_t deyeModel = 3;
+  uint8_t deyeSlaveId = 1;
+  /** The previous poll failed; the device log records transitions only. */
+  bool deyeLastFailed = false;
+  /** Hands a poll to the worker or publishes the one that finished. */
+  void deyeSolarmanLoop();
+  void publishDeyeState(const deye::PollResult &result);
+#endif
 
   const bool isInitialized()
   {
@@ -464,6 +525,12 @@ private:
       return inputs.size() == 2;
 #else
       return true;
+#endif
+#ifdef ESP32
+    // Pinless network driver: a stored pin array would be a corrupt record.
+    // (On ESP8266 it is unsupported and already refused above.)
+    case DEYE_SOLARMAN:
+      return inputs.empty();
 #endif
     case INVALID_SENSOR:
       return true;

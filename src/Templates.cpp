@@ -7,6 +7,9 @@
 #if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "Boiler.h"
 #endif
+#ifdef ESP32
+#include "DeyeSolarman.h"
+#endif
 #include <algorithm>
 extern ConfigOnofre config;
 
@@ -400,6 +403,45 @@ int prepareNewFeature(String name, unsigned int input1, unsigned int input2, int
     }
     return 0;
 }
+#ifdef ESP32
+int prepareDeyeSolarman(JsonVariantConst json)
+{
+    // Same result codes as prepareNewFeature(), plus 8 for logger settings the
+    // driver cannot use and 9 for a name that collides with another feature.
+    const char *name = json["name"] | "";
+    if (name[0] == 0 || strlen(name) >= sizeof(Sensor{}.name))
+        return 1;
+    if (!Sensor::isSupportedOnCurrentTarget(SensorDriver::DEYE_SOLARMAN))
+        return 3;
+    // The model picks the register map; guessing it would publish plausible
+    // numbers read from the wrong registers, so it is required.
+    if (json["deyeModel"].isNull())
+        return 8;
+    deye::Settings settings;
+    deye::defaultSettings(settings);
+    if (!deye::readSettings(json, settings))
+        return 8;
+
+    Sensor sensor;
+    strlcpy(sensor.name, name, sizeof(sensor.name));
+    sensor.driver = SensorDriver::DEYE_SOLARMAN;
+    deye::applySettings(settings, sensor);
+    String idStr;
+    // No pin to tell two inverters apart: the logger serial stands in for it.
+    config.generateId(idStr, sensor.name, sensor.driver,
+                      static_cast<int>(settings.loggerSerial % 10000u),
+                      sizeof(sensor.uniqueId));
+    strlcpy(sensor.uniqueId, idStr.c_str(), sizeof(sensor.uniqueId));
+    for (const auto &actuator : config.actuatores)
+        if (strcmp(actuator.uniqueId, sensor.uniqueId) == 0)
+            return 9;
+    for (const auto &other : config.sensors)
+        if (strcmp(other.uniqueId, sensor.uniqueId) == 0)
+            return 9;
+    config.sensors.push_back(sensor);
+    return 0;
+}
+#endif
 int prepareVirtualSwitch(String name, unsigned int input1, unsigned int input2, ActuatorDriver driver)
 {
     Actuator actuator;

@@ -4,11 +4,44 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Deye hybrid inverter read over the LAN through its Solarman Wi-Fi logger
+  (TCP 8899, Solarman V5 framing around Modbus RTU), as a new sensor driver
+  `DEYE_SOLARMAN` (98, family ENERGY). ESP32, C3 and C6 only: the ESP8266
+  build does not carry it. No pins: each feature stores the logger host,
+  the logger serial, the model (`3P` three-phase LV, verified on a
+  SUN-10K-SG05LP3; `1P` single-phase, from the ha-solarman map and not yet
+  verified on hardware), the Modbus slave id and the poll interval (30 s by
+  default, 10 s minimum). The socket work runs on its own task, so a slow or
+  absent logger never holds the feature lease that buttons and the web
+  handlers wait on.
+- Each poll publishes one JSON message with load, PV, grid and battery power,
+  SOC, battery voltage and current, grid voltage and frequency and the
+  lifetime import, export and production in kWh, tagged `"inverter":"DEYE"`;
+  a failed poll publishes only the reason. Home Assistant gets one entity per
+  value. The panel offers «Inversor Deye (por IP)» on ESP32 boards, edits its
+  settings and shows consumption, solar, grid and battery in the energy card.
+- Host test for the protocol (`tools/test_solarman_v5.cpp`, built and run by
+  `tools/test_solarman_v5.py`).
+
 ### Documentation
 
 - Expand the firmware-signing TODO into a phased proposal covering design review,
   separate ESP8266/ESP32 validation, key custody, fleet migration, and physical
   serial recovery. Planning only: no signature enforcement or signing keys added.
+
+### Para testers
+
+- **Inversor Deye pela rede**: nos ESP32 (incluindo C3 e C6) há uma função
+  nova, «Inversor Deye (por IP)», em Funções → Nova função. Não usa pinos:
+  pede o IP (ou nome) do logger Solarman ligado ao inversor, o número de
+  série impresso no logger e o modelo (trifásico ou monofásico). A placa lê
+  o inversor a cada 30 segundos e mostra consumo, produção solar, rede e
+  bateria no cartão de energia, também no Home Assistant. O modelo
+  trifásico foi validado num SUN-10K-SG05LP3; o monofásico ainda não foi
+  testado num inversor real — digam-nos se os valores (sobretudo os sinais
+  da rede e da bateria) batem certo com a app da Deye.
 
 ## [9.239] - 2026-12-01
 

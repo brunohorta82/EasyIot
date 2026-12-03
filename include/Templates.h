@@ -6,6 +6,11 @@ bool templateSelect(enum Template _template);
 void prepareTofSense();
 void preparePzem(String name, unsigned int tx, unsigned int rx, int hwAddress, SensorDriver driver);
 int prepareNewFeature(String name, unsigned int input1, unsigned int input2, int driverCode);
+#ifdef ESP32
+/** Creates a DEYE_SOLARMAN feature from POST /features (name, deyeHost,
+ *  deyeSerial, deyeModel, optional deyeSlaveId and delayRead). 0 on success. */
+int prepareDeyeSolarman(JsonVariantConst json);
+#endif
 void prepareActuator(String name, unsigned int output, unsigned int input, ActuatorDriver driver, ActuatorControlType type);
 int prepareVirtualSwitch(String name, unsigned int input1, unsigned int input2, ActuatorDriver driver);
 void prepareCover(String name, unsigned int outputDown, unsigned int outputUp, unsigned int inputDown, unsigned int inputUp, ActuatorDriver driver, ActuatorControlType type);

@@ -1,0 +1,166 @@
+#pragma once
+/**
+ * Solarman V5 framing and the Deye register maps, as pure functions.
+ *
+ * A Solarman Wi-Fi stick (the logger plugged into a Deye inverter) listens on
+ * TCP 8899 and tunnels Modbus RTU inside its own "V5" frame. Nothing in here
+ * touches the network, the clock or Arduino: every function takes and returns
+ * byte buffers, so the whole protocol is unit-tested on the host
+ * (tools/test_solarman_v5.cpp). The socket side lives in DeyeSolarman.cpp.
+ */
+#include <stddef.h>
+#include <stdint.h>
+
+namespace solarman
+{
+constexpr uint16_t kLoggerPort = 8899;
+
+// Fixed parts of a V5 frame. A frame is start(1) + length(2) + control(2) +
+// sequence(2) + serial(4) = 11 header bytes, the payload, then checksum(1) and
+// end(1). The length field counts the payload only.
+constexpr uint8_t kFrameStart = 0xA5;
+constexpr uint8_t kFrameEnd = 0x15;
+constexpr size_t kHeaderSize = 11;
+constexpr size_t kFrameOverhead = 13;
+// Control codes, as they appear on the wire (little endian 0x4510 -> 10 45).
+constexpr uint16_t kControlRequest = 0x4510;
+constexpr uint16_t kControlResponse = 0x1510;
+// Request payload: frame type, sensor type(2) and three 4-byte timers ahead of
+// the Modbus RTU frame.
+constexpr size_t kRequestPayloadPrefix = 15;
+// Response payload: frame type, status and the same three timers; the Modbus
+// RTU response starts right after them, at absolute offset 25.
+constexpr size_t kResponsePayloadPrefix = 14;
+constexpr size_t kResponseModbusOffset = kHeaderSize + kResponsePayloadPrefix;
+// A Modbus "read holding registers" request is always 8 bytes.
+constexpr size_t kModbusReadRequestSize = 8;
+constexpr size_t kRequestFrameSize =
+    kFrameOverhead + kRequestPayloadPrefix + kModbusReadRequestSize; // 36
+// Largest response frame the client accepts. 3P blocks are at most 14
+// registers (a 33-byte Modbus reply), 1P reads 23 in one go; 125 registers is
+// the Modbus ceiling and still fits.
+constexpr size_t kMaxFrameSize = 300;
+constexpr uint16_t kMaxRegistersPerRead = 125;
+
+/** CRC-16/MODBUS (poly 0xA001 reflected, init 0xFFFF). */
+uint16_t modbusCrc16(const uint8_t *data, size_t length);
+
+/** V5 checksum: sum of every byte from index 1 up to the byte before it. */
+uint8_t frameChecksum(const uint8_t *frame, size_t length);
+
+/**
+ * Builds a V5 frame carrying a Modbus "read holding registers" (0x03) request.
+ * Returns the frame length (kRequestFrameSize), or 0 when `capacity` is too
+ * small or `count` is outside 1..kMaxRegistersPerRead.
+ */
+size_t buildReadRequest(uint8_t *out, size_t capacity, uint32_t loggerSerial,
+                        uint8_t sequence, uint8_t slaveId, uint16_t start,
+                        uint16_t count);
+
+enum class FrameStatus : uint8_t
+{
+  OK,               // registers decoded, `consumed` bytes used
+  NEED_MORE,        // the frame is not complete yet; read more bytes
+  SKIPPED,          // a valid frame of another kind (heartbeat...): drop `consumed`
+  RESYNC,           // not a frame start: drop `consumed` bytes and look again
+  STALE_SEQUENCE,   // a reply to an older request: drop `consumed`, keep reading
+  BAD_LENGTH,       // the length field exceeds what the client accepts
+  BAD_CHECKSUM,     // V5 checksum mismatch
+  BAD_SERIAL,       // the frame names another logger serial
+  NO_MODBUS,        // the logger answered but carried no inverter reply
+  BAD_MODBUS_CRC,   // Modbus CRC mismatch
+  BAD_MODBUS_FRAME, // wrong slave, function, byte count or length
+  MODBUS_EXCEPTION, // the inverter refused the read (function 0x83)
+};
+
+struct ExpectedReply
+{
+  uint32_t loggerSerial;
+  uint8_t sequence; // byte 5 of the request; byte 6 is not compared
+  uint8_t slaveId;
+  uint16_t count; // registers requested
+};
+
+struct ParseResult
+{
+  FrameStatus status;
+  // Bytes the caller should drop from the front of its buffer. For SKIPPED
+  // this is the whole frame length and may exceed what is buffered: the rest
+  // is still on its way and must be discarded as it arrives.
+  size_t consumed;
+  uint8_t exceptionCode; // MODBUS_EXCEPTION only
+};
+
+/**
+ * Parses the first frame in `buffer`. On OK, `registers` receives `count`
+ * big-endian words from the Modbus reply. Tolerates the two extra `00 00`
+ * bytes some Deye loggers append after the Modbus CRC.
+ */
+ParseResult parseReadResponse(const uint8_t *buffer, size_t length,
+                              const ExpectedReply &expected,
+                              uint16_t *registers);
+
+/** True when a status ends the request as failed rather than "keep reading". */
+bool isFatal(FrameStatus status);
+
+// Longest logger host the configuration stores (IPv4 or a DNS name).
+constexpr size_t kMaxHostLength = 63;
+
+/**
+ * Accepts an IPv4 address or a hostname: 1..63 characters of letters, digits,
+ * '.' and '-', not starting or ending with '.' or '-'. Rejects anything that
+ * could smuggle a port, a path or whitespace into the connect call.
+ */
+bool validLoggerHost(const char *host);
+
+// ---------------------------------------------------------------------------
+// Deye hybrid inverters
+// ---------------------------------------------------------------------------
+
+enum class DeyeModel : uint8_t
+{
+  SINGLE_PHASE = 1, // "1P", e.g. SUN-5K-SG04LP1
+  THREE_PHASE = 3,  // "3P", low-voltage three-phase, e.g. SUN-10K-SG05LP3
+};
+
+/** "1P"/"3P" <-> model. Returns false for anything else. */
+bool deyeModelFromText(const char *text, DeyeModel &model);
+const char *deyeModelText(DeyeModel model);
+
+struct RegisterBlock
+{
+  uint16_t start;
+  uint8_t count;
+};
+
+/** The holding-register blocks one poll reads, in order. */
+const RegisterBlock *deyeBlocks(DeyeModel model, size_t &blockCount);
+/** Sum of the block sizes for a model (the register buffer the poll needs). */
+size_t deyeRegisterCount(DeyeModel model);
+constexpr size_t kMaxDeyeRegisters = 80;
+
+/** One poll, already scaled. Signs follow the inverter: grid > 0 is buying,
+ *  batteryPower > 0 is discharging into the house. */
+struct DeyeReading
+{
+  int32_t load;         // W
+  int32_t pv;           // W, all MPPTs
+  int32_t grid;         // W, signed
+  int32_t batteryPower; // W, signed
+  uint16_t soc;         // %
+  double batteryVoltage;
+  double batteryCurrent; // A, signed like batteryPower
+  double gridVoltage;    // V, L1
+  double frequency;      // Hz
+  double energyImport;   // kWh, lifetime
+  double energyExport;   // kWh, lifetime
+  double production;     // kWh, lifetime
+};
+
+/**
+ * Decodes the registers of one poll. `registers` holds the blocks of
+ * deyeBlocks(model) back to back. Returns false when the buffer is short.
+ */
+bool decodeDeye(DeyeModel model, const uint16_t *registers, size_t count,
+                DeyeReading &out);
+} // namespace solarman
