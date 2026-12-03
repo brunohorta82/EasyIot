@@ -753,6 +753,11 @@ void addToHomeAssistant(Sensor &s)
     // total_increasing like the bridge's (the midnight drop reads as a reset),
     // which keeps their long-term statistics continuous across the swap.
     const uint8_t phases = deyePhases(s);
+    // Failed polls are not published here (see publishDeyeState), so a value
+    // would otherwise stand forever while the logger is unreachable. Five
+    // missed polls, never under five minutes, and it turns unknown.
+    const unsigned long expireSeconds = s.delayRead * 5ul / 1000ul;
+    object["exp_aft"] = expireSeconds < 300ul ? 300ul : expireSeconds;
     for (const auto &entity : deyeEntities)
     {
       if (entity.minPhases > phases)

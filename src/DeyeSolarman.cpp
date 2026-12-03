@@ -540,7 +540,15 @@ void Sensor::publishDeyeState(const deye::PollResult &result)
   obj["errorCount"] = errorCounter;
   state.clear();
   serializeJson(obj, state);
-  notifyState();
+  // A failed poll carries no figures. Sent to Home Assistant it turned every
+  // inverter entity unknown until the next good read (the wall panel's solar
+  // card dropped to 0 for that minute); there the last good values stand, and
+  // discovery's expire_after marks them unknown once the failures last. The
+  // cloud and the web panel still get the status and the error count.
+  if (result.ok)
+    notifyState();
+  else
+    notifyStateExceptLocalMqtt();
 #ifdef DEBUG_ONOFRE
   Log.notice("%s %s " CR, tags::sensors, state.c_str());
 #endif
