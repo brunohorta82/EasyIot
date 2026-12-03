@@ -1,4 +1,5 @@
 #pragma once
+#include "MotionOutputs.h"
 #include <Arduino.h>
 #include <vector>
 #include "Constants.h"
@@ -239,6 +240,24 @@ public:
   // CONTROL VARIABLES
   int lastBinaryState = -1;
   unsigned long delayRead = 5000ul;
+
+  /**
+   * Presence sensors only (PIR, LD2410, LD2420): outputs of this same device to
+   * switch on when somebody is detected, by their ids, packed from index 0. It
+   * runs on the device, with no broker or cloud in between. Empty = nothing.
+   */
+  char motionOutputs[motion::MAX_OUTPUTS][24]{};
+  /** Seconds without presence before those outputs are switched off again;
+   *  0 leaves them on. */
+  unsigned long motionOffDelay = 0ul;
+  motion::Hold motionHold;
+  bool isPresenceDriver() const
+  {
+    return driver == PIR || driver == LD2410 || driver == LD2420;
+  }
+  bool hasMotionOutputs() const { return motionOutputs[0][0] != '\0'; }
+  /** Called on every pass with what the sensor sees now. */
+  void driveMotionOutputs(bool detected);
 
   /**
    * Water-meter pickup state (LDC1612 only).

@@ -26,6 +26,57 @@
 #endif
 #include <algorithm>
 
+/**
+ * A presence sensor's own automation: which outputs of this device it switches,
+ * and how long after the room empties it switches them off again.
+ *
+ * Both fields are optional everywhere. A configuration written before they
+ * existed loads with no outputs, which is the old behaviour.
+ */
+static void readMotionOutputs(JsonVariantConst value, Sensor &sensor)
+{
+  memset(sensor.motionOutputs, 0, sizeof(sensor.motionOutputs));
+  if (!value.is<JsonArrayConst>())
+    return;
+  uint8_t count = 0;
+  for (JsonVariantConst item : value.as<JsonArrayConst>())
+  {
+    const char *id = item | "";
+    if (id[0] == '\0' || strlen(id) >= sizeof(sensor.motionOutputs[0]))
+      continue;
+    bool repeated = false;
+    for (uint8_t i = 0; i < count; i++)
+      repeated = repeated || strcmp(sensor.motionOutputs[i], id) == 0;
+    if (repeated || count >= motion::MAX_OUTPUTS)
+      continue;
+    strlcpy(sensor.motionOutputs[count++], id, sizeof(sensor.motionOutputs[0]));
+  }
+}
+
+static unsigned long readMotionOffDelay(JsonVariantConst value, unsigned long fallback)
+{
+  if (!value.is<unsigned long>())
+    return fallback;
+  const unsigned long seconds = value.as<unsigned long>();
+  return seconds > motion::MAX_OFF_DELAY_SECONDS ? motion::MAX_OFF_DELAY_SECONDS : seconds;
+}
+
+static void writeMotionOutputs(const Sensor &sensor, JsonObject out)
+{
+  if (!sensor.isPresenceDriver())
+    return;
+  out["motionOffDelay"] = sensor.motionOffDelay;
+  JsonArray ids = out["motionOutputs"].to<JsonArray>();
+  for (const auto &id : sensor.motionOutputs)
+  {
+    // As a pointer, so ArduinoJson copies the text: the array form is linked,
+    // and the callers hand in copies of the sensor that die before the
+    // document is serialised.
+    if (id[0] != '\0')
+      ids.add(static_cast<const char *>(id));
+  }
+}
+
 static constexpr const char *kFirmwareBuildDate = __DATE__ " " __TIME__;
 static constexpr uint32_t kFeatureAccessYieldMs = 100;
 // A hardware-random boot identity lets the WebUI distinguish a restarted
@@ -643,6 +694,11 @@ ConfigOnofre &ConfigOnofre::load()
       sensor.litersPerTurn = d["litersPerTurn"] | 1.0;
       if (sensor.litersPerTurn <= 0.0)
         sensor.litersPerTurn = 1.0;
+      if (sensor.isPresenceDriver())
+      {
+        readMotionOutputs(d["motionOutputs"], sensor);
+        sensor.motionOffDelay = readMotionOffDelay(d["motionOffDelay"], 0ul);
+      }
 #ifdef ESP32
       if (sensor.driver == SensorDriver::DEYE_SOLARMAN)
       {
@@ -802,6 +858,7 @@ bool ConfigOnofre::persist()
       a["waterLiters"] = ss.waterLiters;
       a["litersPerTurn"] = ss.litersPerTurn;
     }
+    writeMotionOutputs(ss, a);
 #ifdef ESP32
     if (ss.driver == SensorDriver::DEYE_SOLARMAN)
     {
@@ -907,6 +964,7 @@ void ConfigOnofre::backup(JsonVariant &root)
       item["waterLiters"] = sensor.waterLiters;
       item["litersPerTurn"] = sensor.litersPerTurn;
     }
+    writeMotionOutputs(sensor, item);
 #ifdef ESP32
     if (sensor.driver == SensorDriver::DEYE_SOLARMAN)
     {
@@ -1828,6 +1886,17 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
       storedFeature["driver"] = plan.sensorDriver;
       storedFeature["hwAddress"] = addressValue.as<unsigned int>();
       storedFeature["delayRead"] = delayValue.as<unsigned long>();
+      if (plan.sensorDriver == SensorDriver::PIR || plan.sensorDriver == SensorDriver::LD2410 ||
+          plan.sensorDriver == SensorDriver::LD2420)
+      {
+        // Through a scratch sensor, so a restored backup is cleaned by the same
+        // rules as a stored configuration: four ids at most, none repeated.
+        Sensor scratch;
+        scratch.driver = plan.sensorDriver;
+        readMotionOutputs(feature["motionOutputs"], scratch);
+        scratch.motionOffDelay = readMotionOffDelay(feature["motionOffDelay"], 0ul);
+        writeMotionOutputs(scratch, storedFeature);
+      }
 #ifdef ESP32
       if (plan.sensorDriver == SensorDriver::DEYE_SOLARMAN)
       {
@@ -2339,6 +2408,21 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
           if (strlen(feature["name"] | I18N::NO_NAME) > 0)
             strlcpy(sensor.name, feature["name"] | I18N::NO_NAME, sizeof(sensor.name));
 
+          // Absent means "leave it alone", as for every optional field: an app
+          // that does not know the automation must not wipe it on a rename.
+          if (sensor.isPresenceDriver())
+          {
+            JsonVariantConst outputs = feature["motionOutputs"];
+            if (outputs.is<JsonArrayConst>())
+            {
+              readMotionOutputs(outputs, sensor);
+              // A new list starts from scratch: what the old one had switched on
+              // is no longer this automation's to switch off.
+              sensor.motionHold = motion::Hold();
+            }
+            sensor.motionOffDelay = readMotionOffDelay(feature["motionOffDelay"], sensor.motionOffDelay);
+          }
+
           // A water totaliser is set by hand from the meter's own dial, so it is one
           // of the very few live values a configuration save is allowed to overwrite.
           // Absent means "leave it alone": a panel or app that does not know the
@@ -2639,6 +2723,10 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
       a["waterLiters"] = s.waterLiters;
       a["litersPerTurn"] = s.litersPerTurn;
     }
+    // For the panel, which edits it. The cloud has no use for it and its sync
+    // is not sent a field it does not know.
+    if (allFields)
+      writeMotionOutputs(s, a);
 #ifdef ESP32
     if (allFields && s.driver == SensorDriver::DEYE_SOLARMAN)
     {

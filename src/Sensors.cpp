@@ -259,6 +259,48 @@ void Sensor::publishWaterState()
   notifyState();
 }
 
+void Sensor::driveMotionOutputs(bool detected)
+{
+  if (!hasMotionOutputs())
+    return;
+  const motion::Step step = motion::step(motionHold, detected, millis(), motionOffDelay);
+  if (step == motion::Step::NONE)
+    return;
+  for (uint8_t i = 0; i < motion::MAX_OUTPUTS; i++)
+  {
+    if (motionOutputs[i][0] == '\0')
+      continue;
+    for (auto &actuator : config.actuatores)
+    {
+      if (strcmp(actuator.uniqueId, motionOutputs[i]) != 0)
+        continue;
+      // Lights and switches only. A cover, a gate or a valve chosen in an older
+      // or hand-written configuration is left alone: presence must never move one.
+      if (!actuator.isLight() && !actuator.isSwitch())
+        break;
+      if (step == motion::Step::SWITCH_ON)
+      {
+        if (actuator.state != ActuatorState::ON_CLOSE)
+        {
+          actuator.changeState(StateOrigin::AUTO, ActuatorState::ON_CLOSE);
+          motionHold.owned |= static_cast<uint8_t>(1u << i);
+        }
+      }
+      else if (motionHold.owned & (1u << i))
+      {
+        actuator.changeState(StateOrigin::AUTO, ActuatorState::OFF_OPEN);
+      }
+      break;
+    }
+  }
+  if (step == motion::Step::SWITCH_OFF)
+    motionHold.owned = 0;
+#ifdef DEBUG_ONOFRE
+  Log.notice("%s presence outputs: %s" CR, tags::sensors,
+             step == motion::Step::SWITCH_ON ? "on" : "off");
+#endif
+}
+
 void Sensor::loop()
 {
   if (!ready)
@@ -435,6 +477,10 @@ void Sensor::loop()
   break;
   case PIR:
   {
+    // Every pass, not once per read interval: the interval paces what is
+    // published, and a light that waits for it feels broken.
+    if (initialized && hasMotionOutputs())
+      driveMotionOutputs(readPINToInt(inputs[0]) != 0);
     if (lastRead + delayRead < millis())
     {
       if (!isInitialized())
@@ -1120,6 +1166,9 @@ void Sensor::loop()
     if (initialized)
     {
       radar.read();
+      // A radar that stopped answering counts as an empty room, so the delay
+      // still runs and the lights do not stay on for ever.
+      driveMotionOutputs(radar.isConnected() && radar.presenceDetected());
     }
     if (lastRead + delayRead < millis())
     {
@@ -1254,6 +1303,10 @@ void Sensor::loop()
         lineLen = 0; // overflow: drop the line and resync
       }
     }
+
+    // The same rule as the published state below: no frame for 10 s is a radar
+    // that is unplugged, and that counts as an empty room.
+    driveMotionOutputs(present && lastFrame != 0 && millis() - lastFrame <= 10000ul);
 
     if (lastRead + delayRead < millis())
     {

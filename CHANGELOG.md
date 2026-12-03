@@ -2,6 +2,42 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- A presence sensor (`PIR`, `LD2410`, `LD2420`) can switch outputs of its own
+  device, with no broker or cloud in between. Two new optional sensor fields:
+  `motionOutputs`, the ids of up to four lights or switches of the same device
+  to switch on when presence is detected, and `motionOffDelay`, the seconds
+  without presence after which they are switched off again (0, the default,
+  leaves them on). Only what the sensor switched on itself is switched off: an
+  output that was already on is left as it was. A detection during the delay
+  cancels it, and an output switched off by hand while the room is occupied
+  stays off. Covers, gates and valves are never driven. A PIR is now read on
+  every loop pass for this, instead of once per `delayRead`; what it publishes
+  is unchanged. Both fields travel with the stored configuration and with a
+  backup, are shown only to the web panel (the cloud sync does not carry
+  them), and an update that omits them leaves them as they are. The decision
+  lives in `include/MotionOutputs.h` with a host test
+  (`tools/test_motion_outputs.cpp`).
+- Web panel: «Ao detetar presença, ligar» and «Desligar ao fim de» on the three
+  presence sensors, in Funções.
+
+### Fixed
+
+- Web panel: a checkbox inside a form field was drawn as a full-width input
+  with its label underneath.
+
+### Para testers
+
+- **Sensor de presença liga luzes sozinho**: nos sensores PIR, LD2410 e
+  LD2420 há uma opção nova em Funções, «Ao detetar presença, ligar». Escolhes
+  até quatro luzes ou interruptores da mesma placa e, se quiseres, ao fim de
+  quantos segundos sem presença se desligam (0 = não desligar). Funciona na
+  própria placa, sem Wi-Fi, MQTT nem cloud. Só desliga o que foi o sensor a
+  ligar: uma luz que já estava acesa fica como estava.
+
 ## [9.242] - 2026-12-03
 
 ### Added
