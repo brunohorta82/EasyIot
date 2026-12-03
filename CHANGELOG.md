@@ -81,6 +81,33 @@ All notable changes to this project are documented in this file.
   `ESP32-C6-DEYE`, added to the release matrix. Moving a board to it from any
   other table needs a USB erase (Wi-Fi and features are lost).
 
+- Garage gates: `sensorInverted`, per gate, for a limit sensor that reads
+  the other way round (a normally closed contact, or one fitted at the open
+  end), which made the apps, Alexa/Google and Home Assistant show the gate
+  open when closed. Off by default and only stored when set, so every
+  existing gate reads as before; applied at boot and on every sensor change.
+  A config update without the field leaves it alone; one that flips it
+  re-reads the sensor and reports the state at once. It is in the gates'
+  feature payload and on the device panel (Funções → the gate →
+  «Inverter o sensor do portão»). The cloud can set it too, and nothing else
+  of the config: `SENSOR_INVERTED:<uniqueId>:<0|1>` on `config/set`, applied
+  only to a `GARAGE_PUSH` feature. Older firmware ignores the command.
+- Setup access point: a JSON API for the OnOfre apps to set up Wi-Fi on a new
+  board without the HTML form, on every board that sets up Wi-Fi through the
+  access point (not ESP32C3_HAN, which uses Bluetooth). `GET /api/info`
+  (chip, version, model, templates), `GET /api/scan` (networks, strongest
+  first), `POST /api/wifi` (tries the network with the access point still up
+  and stores nothing unless it joins) and `GET /api/wifi/status`
+  (`connecting`, `connected`, `wrong_password`, `no_ap`, `failed`). Reachable
+  only from the access point, like the portal. Passwords never reach a log.
+- mDNS on the ESP8266: the board type is published as `mcu`, as on the ESP32,
+  instead of as a second `wifi` record.
+
+### Changed
+
+- Setup portal form: the Wi-Fi password field takes 63 characters (it took
+  24).
+
 ### Para testers
 
 - **Inversor Deye por Bluetooth**: para quem tem um inversor Deye com o
@@ -119,6 +146,14 @@ All notable changes to this project are documented in this file.
   atualizações pela cloud. Não tem rega, KNX, contador HAN nem ecrã OLED.
   Para passar uma placa para este firmware é preciso apagá-la por USB, e
   perde-se o Wi-Fi e as funções configuradas.
+- **Portão de garagem ao contrário**: se a app mostra o portão aberto
+  quando está fechado (e ao contrário), o sensor de fim de curso lê ao
+  contrário do que a placa esperava. No painel do dispositivo, em Funções →
+  o portão, liguem «Inverter o sensor do portão» e gravem: o estado fica
+  logo certo na app, na Alexa/Google e no Home Assistant. A opção chega
+  também às apps numa próxima versão delas.
+- No portal de configuração (a rede «OnOfre-…»), a palavra-passe do Wi-Fi
+  pode agora ter até 63 caracteres; até aqui ficava cortada nos 24.
 
 ## [9.241] - 2026-12-03
 
