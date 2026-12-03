@@ -340,6 +340,11 @@ void setup()
   logBootBanner();
 #endif
   setupWiFi();
+#if defined(ONOFRE_BLE_BEACON) && defined(ESP32)
+  // Measurement probe only: see src/BleBeacon.cpp.
+  extern void beginBleBeacon();
+  beginBleBeacon();
+#endif
   setupCors();
 #ifdef ESP32
 #ifndef HAN_MODE
