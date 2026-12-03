@@ -57,10 +57,11 @@ Na janela da rodinha, em **Ajuste de cores**:
   domina se o branco sair com cor. O consumo estimado e o limite de corrente já contam com estes ajustes.
 - Por MQTT: `"colorOrder": 0..5`, `"gamma": 10|22|28` e `"cal": [100, 90, 80]`.
 
-## Efeitos (24)
+## Efeitos (31)
 Fixo, Piscar, Respirar, Arco-íris, Varrimento, Perseguição, Scanner, Cintilar, Fogo, Meteoro, Estroboscópio,
 Ciclo de cor, Teatro arco-íris, Luzes em movimento, Faíscas, Plasma, Confetti, Relâmpago, Vela, Polícia,
-Batimento, Malabarismo, Gradiente e Nuvens. Os efeitos novos estão no fim da lista, por isso o que já tinhas
+Batimento, Malabarismo, Gradiente, Nuvens, Sinelon, Bolas Saltitantes, Fogo de Artifício, Pacifica, Ondas de Cor,
+TwinkleFox e TwinkleCat. Os efeitos novos estão no fim da lista, por isso o que já tinhas
 guardado mantém-se. A **velocidade** e a **intensidade** mexem em cada efeito à sua maneira (por exemplo, no
 Relâmpago a intensidade é a frequência dos clarões). O Fogo, a Polícia e o Arco-íris usam as suas próprias cores.
 Para acrescentar mais, edita `include/LedEffects.h` (o motor, que se testa no PC com `tools/test_led_effects.cpp`) e a
@@ -73,7 +74,7 @@ API: `GET /led/state` e `POST /led/set` (o mesmo JSON do MQTT).
 
 ## Home Assistant
 Aparecem sozinhos: uma luz **Fita LED** (cor, brilho, efeito) e dois sliders, **Velocidade** e **Intensidade**.
-Efeitos: Static, Blink, Breathe, Rainbow, Color Wipe, Chase, Scan, Twinkle, Fire, Meteor.
+Os 31 efeitos aparecem na lista de efeitos da luz, com os nomes em inglês (Static, Blink, Breathe, …, TwinkleFox, TwinkleCat).
 Para a Alexa, a integração é pela nuvem: depois de adotada, a fita aparece como luz com ligar/desligar,
 brilho e cor. Efeitos e segmentos não têm vocabulário na Alexa e ficam no painel e no Home Assistant.
 

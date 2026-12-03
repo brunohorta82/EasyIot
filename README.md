@@ -133,7 +133,7 @@ placa própria, compila e grava — ver [Compilar](#compilar).
 | Palavra-passe do ponto de acesso | `bhonofre` |
 | Painel web | `admin` / `xpto` |
 
-Ambos se mudam no painel, em **Sistema → Acesso**. Muda-os.
+O utilizador e a palavra-passe do painel mudam-se no próprio painel, em **Sistema → Acesso e cópia**. Muda-os. A palavra-passe do ponto de acesso não se muda no painel.
 
 ## Hardware
 
