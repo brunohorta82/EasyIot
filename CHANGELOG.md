@@ -2,6 +2,41 @@
 
 All notable changes to this project are documented in this file.
 
+## [9.247] - 2026-12-04
+
+### Added
+
+- New env and OTA variant `ESP32C6_DEYE_8M` / `ESP32-C6-DEYE-8M`: the Deye
+  bridge on an 8 MB ESP32-C6 with Wi-Fi provisioning over Bluetooth
+  (WiFiProv, Security 1) instead of the access point, so the OnOfre apps find
+  and set up the board by themselves. Own partition table
+  (`partitions_custom_c6_deye_8m.csv`, two 3.2 MB app slots and a core dump).
+
+### Fixed
+
+- BLE provisioning with NimBLE-Arduino as the Bluetooth host:
+  - The precompiled `libprotocomm.a` is built against the IDF NimBLE headers,
+    where `ble_gatt_chr_flags` is `uint32_t`; NimBLE-Arduino has `uint16_t`,
+    so it walked the characteristic array 28 bytes at a time instead of 32,
+    registered only `prov-ctrl` and the apps waited forever for the other
+    endpoints. IDF v5.5.5 `protocomm_nimble.c` is now built in the project
+    against the NimBLE-Arduino headers (`src/protocomm_nimble_arduino.c`).
+  - NimBLE-Arduino's `nimble_port_init()` does not start the radio
+    controller; `beginBleProvison()` starts it before WiFiProv.
+  - The security manager stays in this build: with it compiled out, a phone
+    holding a bond for the board's address started link encryption and
+    nothing answered the controller's LTK request, so the link stalled.
+  - Provisioning advertises under a static random address derived from the
+    Bluetooth MAC, so stale bonds and GATT caches for the public address are
+    not reused.
+- `beginBleProvison()` passed an uninitialised `service_key` pointer.
+
+### Para testers
+
+- Nova ponte Deye para placas ESP32-C6 de 8 MB: a app OnOfre encontra a placa
+  por Bluetooth e configura o Wi-Fi sozinha, sem ter de passar pela rede
+  «OnOfre-…» da placa. As pontes Deye de 4 MB continuam como estavam.
+
 ## [9.246] - 2026-12-04
 
 ### Fixed
