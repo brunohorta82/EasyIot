@@ -9,6 +9,9 @@
 #ifdef ONOFRE_PROV_STARTS_BT_CONTROLLER
 #include "esp_bt.h"
 #endif
+#ifdef ONOFRE_BLE_PROV_DEBUG
+void bleProvDebugStart();
+#endif
 // Arduino 3.x renamed the provisioning constants and, on chips whose core
 // brings its own Bluetooth host, offers a handler that keeps the radio's
 // memory: this firmware starts another Bluetooth user after provisioning.
@@ -621,6 +624,9 @@ void beginBleProvison()
 #endif
   WiFiProv.beginProvision(WIFI_PROV_SCHEME_BLE, ONOFRE_PROV_SCHEME_HANDLER, WIFI_PROV_SECURITY_1, Provision::pop, snapshot.provisionId, service_key, uuid, false);
   WiFiProv.printQR(snapshot.provisionId, Provision::pop, "ble");
+#ifdef ONOFRE_BLE_PROV_DEBUG
+  bleProvDebugStart();
+#endif
 #ifdef DEBUG_ONOFRE
   Log.info("%s Begin Provisioning using BLE" CR, tags::wifi);
 #endif
