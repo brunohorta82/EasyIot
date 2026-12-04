@@ -18,6 +18,7 @@
 #include "DHT.h"
 #include <NewPing.h>
 #include <vector>
+#include <new> // std::nothrow
 #ifdef ESP32
 #include <OpenTherm.h>
 // NO_LD2410 / NO_TMF882X leave a driver and its library out of a build that
@@ -34,6 +35,61 @@ extern ConfigOnofre config;
 
 namespace
 {
+#if defined(ESP8266)
+// The PZEM's serial port, built once per boot and kept. It used to be built for
+// every reading -- every five seconds -- and each time SoftwareSerial allocated
+// ~2.5 KB of buffers (2564 bytes) and freed them at the end of the read. That
+// churn fragmented the heap, and once a local MQTT broker was connected too a
+// read found no 2564 contiguous bytes, new[] failed and the board aborted: a
+// PZEM restarting every thirty seconds (4 Dec 2026), named by the crash report.
+// One meter per kind is the norm; another one on different pins takes the slot
+// over and is rebuilt when it changes, as every read used to be.
+//
+// Nothing is built unless the largest free block can hold it: a read that has
+// to wait for memory is skipped, where an allocation that fails is an abort.
+constexpr uint32_t kPzemSerialHeapNeed = 4096;
+PZEM004T *pzemV01 = nullptr;
+uint8_t pzemV01Rx = 0xFF;
+uint8_t pzemV01Tx = 0xFF;
+SoftwareSerial *pzemV03Serial = nullptr;
+PZEM004Tv30 *pzemV03 = nullptr;
+uint8_t pzemV03Rx = 0xFF;
+uint8_t pzemV03Tx = 0xFF;
+
+PZEM004T *pzemV01On(uint8_t rx, uint8_t tx)
+{
+  if (pzemV01 != nullptr && pzemV01Rx == rx && pzemV01Tx == tx)
+    return pzemV01;
+  delete pzemV01; // other pins: release before building, it needs the room
+  pzemV01 = nullptr;
+  if (ESP.getMaxFreeBlockSize() < kPzemSerialHeapNeed)
+    return nullptr;
+  pzemV01 = new (std::nothrow) PZEM004T(rx, tx);
+  pzemV01Rx = rx;
+  pzemV01Tx = tx;
+  return pzemV01;
+}
+
+PZEM004Tv30 *pzemV03On(uint8_t rx, uint8_t tx)
+{
+  if (pzemV03 != nullptr && pzemV03Rx == rx && pzemV03Tx == tx)
+    return pzemV03;
+  delete pzemV03;
+  pzemV03 = nullptr;
+  delete pzemV03Serial;
+  pzemV03Serial = nullptr;
+  if (ESP.getMaxFreeBlockSize() < kPzemSerialHeapNeed)
+    return nullptr;
+  pzemV03Serial = new (std::nothrow) SoftwareSerial(rx, tx);
+  if (pzemV03Serial == nullptr)
+    return nullptr;
+  pzemV03 = new (std::nothrow) PZEM004Tv30(*pzemV03Serial);
+  pzemV03Rx = rx;
+  pzemV03Tx = tx;
+  return pzemV03;
+}
+#endif
+
 struct DallasBus
 {
   unsigned int pin;
@@ -1643,8 +1699,14 @@ void Sensor::loop()
         // discovery only after this range-for and its feature lease end.
         config.requestI2cDiscovery();
       }
-      SoftwareSerial softwareSerial = SoftwareSerial(inputs[0], inputs[1]);
-      PZEM004Tv30 pzemv03(softwareSerial);
+      PZEM004Tv30 *pzemv03Kept = pzemV03On(inputs[0], inputs[1]);
+      if (pzemv03Kept == nullptr)
+      {
+        lastRead = millis();
+        deviceLog("pzem: sem memoria (%u B)", (unsigned)ESP.getMaxFreeBlockSize());
+        break;
+      }
+      PZEM004Tv30 &pzemv03 = *pzemv03Kept;
 #endif
 #if defined(ESP32)
       if (!isInitialized())
@@ -1791,7 +1853,14 @@ void Sensor::loop()
     {
 
 #ifdef ESP8266
-      PZEM004T pzem = PZEM004T(inputs[0], inputs[1]);
+      PZEM004T *pzemKept = pzemV01On(inputs[0], inputs[1]);
+      if (pzemKept == nullptr)
+      {
+        lastRead = millis();
+        deviceLog("pzem: sem memoria (%u B)", (unsigned)ESP.getMaxFreeBlockSize());
+        break;
+      }
+      PZEM004T &pzem = *pzemKept;
 #endif
 #ifdef ESP32
       static PZEM004T pzem = PZEM004T(&Serial1,
