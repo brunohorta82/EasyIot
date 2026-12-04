@@ -1,6 +1,7 @@
 #include "DeviceLog.h"
 #include <stdarg.h>
 #include <stdlib.h>
+#include <string.h>
 #ifdef ESP32
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -133,6 +134,46 @@ String deviceLogText()
     out += '\n';
   }
   return out;
+}
+
+size_t deviceLogTailInto(char *out, size_t size)
+{
+  if (out == nullptr || size == 0)
+    return 0;
+  out[0] = '\0';
+#ifdef ESP8266
+  if (buffer == nullptr)
+    return 0; // released for an update, or never allocated
+#endif
+  const size_t count = wrapped ? kDeviceLogLines : nextLine;
+  const size_t start = wrapped ? nextLine : 0;
+  // From the newest back, how many lines fit with their separators.
+  size_t take = 0;
+  size_t needed = 0;
+  for (size_t k = 0; k < count; k++)
+  {
+    const size_t length = strnlen(lineAt((start + count - 1 - k) % kDeviceLogLines), kDeviceLogLineSize);
+    const size_t cost = length == 0 ? 0 : length + (needed > 0 ? 1 : 0);
+    if (needed + cost + 1 > size)
+      break;
+    needed += cost;
+    take++;
+  }
+  // Then copy them oldest first.
+  size_t used = 0;
+  for (size_t k = take; k > 0; k--)
+  {
+    const char *line = lineAt((start + count - k) % kDeviceLogLines);
+    const size_t length = strnlen(line, kDeviceLogLineSize);
+    if (length == 0)
+      continue;
+    if (used > 0)
+      out[used++] = '\n';
+    memcpy(out + used, line, length);
+    used += length;
+  }
+  out[used] = '\0';
+  return used;
 }
 
 void deviceLogClear()

@@ -9,8 +9,11 @@
 // explaining). The next boot reads it once and sends it to the cloud with its
 // configuration, where it shows on the device's page.
 //
-// A crash or a watchdog never gets to write anything; for those the boot still
-// knows the chip's own reset reason, and that is reported instead.
+// On the ESP8266 a crash writes one too, from the core's crash handler: what
+// kind of crash, where, the code addresses found on the stack (decoded against
+// the release's .elf they give the call chain) and the log tail. A hardware
+// watchdog never gets to run anything; for that, and for a crash on the ESP32,
+// the boot still knows the chip's own reset reason, and that is reported.
 #include <stddef.h>
 #include <stdint.h>
 
@@ -30,6 +33,11 @@ namespace restartreport
 
   constexpr uint32_t MAGIC = 0x52535450; // "RSTP"
 
+  /** Code addresses kept from the stack of a crash. */
+  constexpr size_t MAX_TRACE = 12;
+  /** How far up the stack to look for them, in words. */
+  constexpr size_t MAX_SCAN_WORDS = 1024;
+
   /** FNV-1a over the text up to its NUL. */
   inline uint32_t checksumOf(const char *text, size_t size)
   {
@@ -40,6 +48,14 @@ namespace restartreport
       hash *= 16777619u;
     }
     return hash;
+  }
+
+  /** Marks a filled-in text as a report: what valid() checks. */
+  inline void seal(Image &image)
+  {
+    image.text[TEXT_SIZE - 1] = '\0';
+    image.magic = MAGIC;
+    image.checksum = checksumOf(image.text, TEXT_SIZE);
   }
 
   /**
@@ -78,8 +94,143 @@ namespace restartreport
           image.text[used++] = lines[i];
       }
     }
-    image.magic = MAGIC;
-    image.checksum = checksumOf(image.text, TEXT_SIZE);
+    seal(image);
+  }
+
+  /** What the chip and the core know when the ESP8266 crashes. */
+  struct CrashFacts
+  {
+    uint32_t reason;            // rst_info.reason: 1 hw wdt, 2 exception, 3 sw wdt, 253 stack smash, 254 abort/panic
+    uint32_t exccause;          // Xtensa exception cause (28/29: bad load/store address, 0: illegal instruction...)
+    uint32_t epc1;              // where the exception or the soft watchdog struck
+    uint32_t excvaddr;          // the address an exception tried to use
+    uint32_t failedAllocCaller; // who last asked for memory and got none (0: nobody)
+    uint32_t failedAllocSize;
+    uint32_t trace[MAX_TRACE];
+    size_t traceCount;
+  };
+
+  /** Flash-mapped code (irom) or IRAM: what a return address on the stack looks like. */
+  inline bool isCodeAddress(uint32_t value)
+  {
+    return (value >= 0x40200000u && value < 0x40300000u) || (value >= 0x40100000u && value < 0x40108000u);
+  }
+
+  /**
+   * Walks the stack from where the crash left it towards its top and keeps the
+   * first values that look like code addresses, without repeating one twice in
+   * a row. Not every one is a live return address -- the stack holds stale ones
+   * too -- which is how the usual exception decoder reads a dump as well.
+   */
+  inline size_t collectTrace(const uint32_t *from, const uint32_t *to, uint32_t *trace, size_t max)
+  {
+    size_t count = 0;
+    for (size_t i = 0; from != nullptr && from + i < to && i < MAX_SCAN_WORDS && count < max; i++)
+    {
+      const uint32_t value = from[i];
+      if (isCodeAddress(value) && (count == 0 || trace[count - 1] != value))
+        trace[count++] = value;
+    }
+    return count;
+  }
+
+  /** Bounded writer for the crash path: no printf, no allocation. */
+  struct TextOut
+  {
+    char *out;
+    size_t size;
+    size_t used;
+
+    void put(char c)
+    {
+      if (used + 1 < size)
+      {
+        out[used++] = c;
+        out[used] = '\0';
+      }
+    }
+    void text(const char *s)
+    {
+      while (*s != '\0')
+        put(*s++);
+    }
+    void hex(uint32_t value, int digits)
+    {
+      for (int shift = (digits - 1) * 4; shift >= 0; shift -= 4)
+        put("0123456789abcdef"[(value >> shift) & 0xF]);
+    }
+    void dec(uint32_t value)
+    {
+      char digits[10];
+      int n = 0;
+      do
+      {
+        digits[n++] = static_cast<char>('0' + value % 10);
+        value /= 10;
+      } while (value != 0);
+      while (n > 0)
+        put(digits[--n]);
+    }
+  };
+
+  /**
+   * One line saying what crashed, e.g.
+   *   "falha exc 28 pc 4020a1b2 addr 00000000 oom 1024B @4020c3d4 bt 20a1b2 21f00c"
+   * The trace drops the "40" every code address starts with, so twelve of them
+   * leave room for the log tail. Returns the length written.
+   */
+  inline size_t describeCrash(char *out, size_t size, const CrashFacts &facts)
+  {
+    if (out == nullptr || size == 0)
+      return 0;
+    out[0] = '\0';
+    TextOut line{out, size, 0};
+    line.text("falha ");
+    switch (facts.reason)
+    {
+    case 2:
+      line.text("exc ");
+      line.dec(facts.exccause);
+      line.text(" pc ");
+      line.hex(facts.epc1, 8);
+      line.text(" addr ");
+      line.hex(facts.excvaddr, 8);
+      break;
+    case 3:
+      line.text("wdt-sw pc ");
+      line.hex(facts.epc1, 8);
+      break;
+    case 1:
+      line.text("wdt-hw");
+      break;
+    case 253:
+      line.text("pilha");
+      break;
+    case 254:
+      line.text("abort");
+      break;
+    default:
+      line.text("reset ");
+      line.dec(facts.reason);
+      break;
+    }
+    if (facts.failedAllocCaller != 0)
+    {
+      line.text(" oom ");
+      line.dec(facts.failedAllocSize);
+      line.text("B @");
+      line.hex(facts.failedAllocCaller, 8);
+    }
+    if (facts.traceCount > 0)
+    {
+      line.text(" bt");
+      for (size_t i = 0; i < facts.traceCount && i < MAX_TRACE; i++)
+      {
+        line.put(' ');
+        line.hex(facts.trace[i] & 0x00FFFFFFu, 6);
+      }
+    }
+    return line.used;
   }
 
   /** True when the image is one this firmware wrote and nothing has damaged it. */
@@ -99,6 +250,6 @@ namespace restartreport
   /** At boot, once: the stored report, or empty when there is none. Clears it. */
   void takeAtBoot();
   /** What takeAtBoot found, for this whole boot: the reason, a newline, the log
-   *  tail. Empty after a power-on or a crash. */
+   *  tail. Empty after a power-on, a hardware watchdog or an ESP32 crash. */
   const char *previous();
 } // namespace restartreport

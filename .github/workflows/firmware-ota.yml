@@ -249,6 +249,16 @@ jobs:
           name: ${{ steps.webflash.outputs.name }}
           path: webflash/${{ steps.webflash.outputs.name }}
 
+      - name: Upload debug symbols
+        # A crash report (RestartReport) carries code addresses; only the .elf of
+        # exactly this build turns them into function and line.
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.bin.outputs.name }}.elf
+          path: .pio/build/${{ matrix.env }}/*.elf
+          retention-days: 90
+          if-no-files-found: warn
+
       - name: Publish to OTA folder
         if: ${{ steps.ver.outputs.deploy == 'true' }}
         uses: appleboy/scp-action@v0.1.7

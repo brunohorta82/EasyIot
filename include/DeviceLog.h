@@ -35,6 +35,12 @@ void deviceLog(const char *format, ...);
 /** The whole buffer, oldest first, one entry per line, ready to be copied. */
 String deviceLogText();
 
+/** The newest whole lines that fit in `size` bytes, oldest first, separated by
+ *  newlines, NUL-terminated; returns the length. Takes no lock and allocates
+ *  nothing, because it is what the ESP8266 crash handler reads the log with
+ *  (RestartReport), when the heap may be what failed. */
+size_t deviceLogTailInto(char *out, size_t size);
+
 /** Uptime-stamped so the reader can tell a boot-time line from a later one. */
 void deviceLogClear();
 

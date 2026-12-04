@@ -2,6 +2,31 @@
 
 All notable changes to this project are documented in this file.
 
+## [9.244] - 2026-12-04
+
+### Added
+
+- Restart report on a crash (ESP8266). The core's crash handler now writes
+  the report too (`custom_crash_callback`), so a board that crashes in a loop
+  explains itself to the cloud on the next boot instead of only with a USB
+  cable. Its first line says what crashed and where, e.g.
+  `falha exc 28 pc 4020a1b2 addr 00000000 oom 1024B @4020c3d4 bt 20a1b2 ...`:
+  the kind (`exc <cause>`, `abort` for abort/panic/assert, `wdt-sw`, `pilha`
+  for stack smashing), the program counter and faulting address of an
+  exception, the last allocation that came back empty, and up to twelve code
+  addresses from the stack with their leading `40` dropped, to decode against
+  the release's `.elf`. The log tail follows, as for a requested restart.
+  Nothing on that path allocates: the image is on the stack and the log is
+  read in place (`deviceLogTailInto`). The cloud already stores and shows it
+  (cloudio#86). A hardware watchdog still leaves only the chip's reset reason,
+  and so does a crash on the ESP32.
+
+### Para testers
+
+- Se uma placa ESP8266 (PZEM, HAN, interruptores) reiniciar sozinha por uma
+  falha, o painel do CloudIO passa a mostrar onde foi, sem ser preciso ligar
+  um cabo.
+
 ## [9.243] - 2026-12-04
 
 ### Added
