@@ -2,6 +2,25 @@
 
 All notable changes to this project are documented in this file.
 
+## [9.245] - 2026-12-04
+
+### Fixed
+
+- Restart report: release firmware never sent it. The boot step that reads it
+  from RTC memory (`restartreport::takeAtBoot()`), and the log's own
+  `arranque fw … motivo …` line, sat in the debug-only boot banner, so
+  9.243 and 9.244 wrote a report before every requested restart and (ESP8266)
+  crash, and the next boot never took it. They now run in every build
+  (`recordBoot()` in `src/main.cpp`), and the wiring test checks that the call
+  is outside any `#ifdef DEBUG_ONOFRE` instead of only that it exists. A report
+  already sitting in a board's RTC memory from 9.243/9.244 is sent by the
+  first 9.245 boot after a software restart.
+
+### Para testers
+
+- O motivo do último reinício passa mesmo a aparecer no painel do CloudIO. Na
+  9.243 e na 9.244 a placa guardava-o mas não o enviava.
+
 ## [9.244] - 2026-12-04
 
 ### Added
