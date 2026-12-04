@@ -23,6 +23,35 @@
 #endif
 ConfigOnofre config;
 
+namespace
+{
+/**
+ * The device's own record of this boot, in every build. It used to live in the
+ * debug banner, so release firmware -- everything in the field -- never wrote
+ * the "arranque" line and never read the restart report (RestartReport): it was
+ * written before each restart and crash, and nobody ever took it (9.243, 9.244).
+ */
+void recordBoot()
+{
+  const String resetReason = deviceResetReason();
+  // First line of the buffer, always: without it a log is a set of events with no
+  // idea which boot they belong to.
+  deviceLog("arranque fw %s motivo %s", VERSION, resetReason.c_str());
+  // The previous boot's own account of why it restarted: a restart it asked for,
+  // or (ESP8266) a crash.
+  restartreport::takeAtBoot();
+  if (restartreport::previous()[0] != '\0')
+  {
+    char first[64];
+    strlcpy(first, restartreport::previous(), sizeof(first));
+    char *newline = strchr(first, '\n');
+    if (newline != nullptr)
+      *newline = '\0';
+    deviceLog("reinicio anterior: %s", first);
+  }
+}
+} // namespace
+
 #ifdef DEBUG_ONOFRE
 namespace
 {
@@ -49,20 +78,6 @@ void logBootBanner()
   const String firmwareVersion = String(VERSION);
   const String firmwareBuildDate = String(__DATE__ " " __TIME__);
   const String resetReason = deviceResetReason();
-  // First line of the buffer, always: without it a log is a set of events with no
-  // idea which boot they belong to.
-  deviceLog("arranque fw %s motivo %s", firmwareVersion.c_str(), resetReason.c_str());
-  // The previous boot's own account of why it restarted, when it asked for it.
-  restartreport::takeAtBoot();
-  if (restartreport::previous()[0] != '\0')
-  {
-    char first[64];
-    strlcpy(first, restartreport::previous(), sizeof(first));
-    char *newline = strchr(first, '\n');
-    if (newline != nullptr)
-      *newline = '\0';
-    deviceLog("reinicio anterior: %s", first);
-  }
 
   Log.info("----------------------------------------------" CR);
   Log.info("%s Reset reason: %s" CR, tags::system, resetReason.c_str());
@@ -353,6 +368,7 @@ void setup()
   // Authentication credentials stay immutable for this boot. Credential edits
   // request a controlled restart before the new snapshot becomes active.
   initializeWebAuthCredentials();
+  recordBoot();
 #ifdef DEBUG_ONOFRE
   logBootBanner();
 #endif

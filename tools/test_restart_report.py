@@ -31,6 +31,23 @@ def _read(*parts: str) -> str:
     return ROOT.joinpath(*parts).read_text(encoding="utf-8")
 
 
+def _debug_only_lines(source: str) -> set[int]:
+    """Line numbers that only exist in a build with DEBUG_ONOFRE defined."""
+    stack: list[bool] = []  # per open #if: is this branch debug-only?
+    debug_only: set[int] = set()
+    for number, raw in enumerate(source.splitlines(), 1):
+        line = raw.strip()
+        if line.startswith(("#ifdef", "#ifndef", "#if ")) or line == "#if":
+            stack.append(line.startswith("#ifdef") and "DEBUG_ONOFRE" in line)
+        elif line.startswith("#else") and stack:
+            stack[-1] = False
+        elif line.startswith("#endif") and stack:
+            stack.pop()
+        elif any(stack):
+            debug_only.add(number)
+    return debug_only
+
+
 class RestartReportHostTest(unittest.TestCase):
     def test_image(self) -> None:
         compiler = _compiler()
@@ -68,6 +85,16 @@ class RestartReportWiringTest(unittest.TestCase):
 
     def test_taken_once_at_boot_and_sent_with_the_sync(self) -> None:
         self.assertEqual(_read("src", "main.cpp").count("restartreport::takeAtBoot();"), 1)
+        # In every build, not only debug ones: 9.243 and 9.244 took the report
+        # inside the debug banner, so release firmware wrote it and never sent it.
+        main = _read("src", "main.cpp")
+        lines = main.splitlines()
+        debug_only = _debug_only_lines(main)
+        take = next(i for i, l in enumerate(lines, 1) if "restartreport::takeAtBoot();" in l)
+        self.assertNotIn(take, debug_only, "the report is only read in debug builds")
+        call = next(i for i, l in enumerate(lines, 1) if l.strip() == "recordBoot();")
+        self.assertNotIn(call, debug_only, "recordBoot() only runs in debug builds")
+        self.assertGreater(main.index("recordBoot();"), main.index("void setup()"))
         cloud = _read("src", "CloudIO.cpp")
         self.assertIn('root["resetReason"] = deviceResetReason();', cloud)
         self.assertIn('root["lastRestart"] = restartreport::previous();', cloud)
