@@ -80,6 +80,17 @@ class RestartReportWiringTest(unittest.TestCase):
         # The cloud's restart counter lives at block 0 and must not be overlapped.
         self.assertIn("ESP.rtcUserMemoryWrite(0, cells, sizeof(cells));", _read("src", "CloudIO.cpp"))
 
+    def test_esp8266_crash_handler_writes_the_report_without_allocating(self) -> None:
+        source = _read("src", "RestartReport.cpp")
+        start = source.index("void custom_crash_callback(struct rst_info *info, uint32_t stack, uint32_t stack_end)")
+        self.assertIn('extern "C"', source[:start])
+        body = source[start:source.index("#endif", start)]
+        self.assertIn("write(image);", body)
+        self.assertIn("deviceLogTailInto(", body)
+        # The heap may be what failed.
+        for forbidden in ("String", "malloc", "strdup", "new ", "printf", "deviceLogText"):
+            self.assertNotIn(forbidden, body, forbidden)
+
     def test_no_static_buffer_on_the_esp8266(self) -> None:
         # Its static RAM is within a few hundred bytes of the budget.
         source = _read("src", "RestartReport.cpp")
