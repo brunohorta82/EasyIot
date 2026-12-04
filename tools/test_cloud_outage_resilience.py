@@ -99,7 +99,7 @@ class CloudOutageResilience(unittest.TestCase):
         # Past the cap it returns WITHOUT restarting: the device runs locally
         # rather than rebooting into the same outage forever.
         give_up = recovery[recovery.index("if (restarts > kCloudMqttMaxRecoveryRestarts)"):]
-        self.assertLess(give_up.index("return;"), give_up.index("config.requestRestart();"))
+        self.assertLess(give_up.index("return;"), give_up.index("config.requestRestart("))
 
     def test_the_counter_survives_a_restart_but_not_a_power_cut(self) -> None:
         # A counter in RAM resets on the very restart it is counting, so it

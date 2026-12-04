@@ -1,3 +1,4 @@
+#include "RestartReport.h"
 #include <Arduino.h>
 #include "ConfigOnofre.h"
 #include "CloudIO.h"
@@ -51,6 +52,17 @@ void logBootBanner()
   // First line of the buffer, always: without it a log is a set of events with no
   // idea which boot they belong to.
   deviceLog("arranque fw %s motivo %s", firmwareVersion.c_str(), resetReason.c_str());
+  // The previous boot's own account of why it restarted, when it asked for it.
+  restartreport::takeAtBoot();
+  if (restartreport::previous()[0] != '\0')
+  {
+    char first[64];
+    strlcpy(first, restartreport::previous(), sizeof(first));
+    char *newline = strchr(first, '\n');
+    if (newline != nullptr)
+      *newline = '\0';
+    deviceLog("reinicio anterior: %s", first);
+  }
 
   Log.info("----------------------------------------------" CR);
   Log.info("%s Reset reason: %s" CR, tags::system, resetReason.c_str());
@@ -110,7 +122,7 @@ void checkInternalRoutines()
         // Retain the lease until the next pass services this restart request.
         // On storage failure the old atomic file is still authoritative, so the
         // same restart also rolls the live draft back.
-        config.requestRestart();
+        config.requestRestart("modelo aplicado");
       }
       else
       {
@@ -153,6 +165,9 @@ void checkInternalRoutines()
 #ifdef DEBUG_ONOFRE
     Log.notice("%s Restart requested." CR, tags::system);
 #endif
+    // Last thing before the restart: why, and what led to it, for the next boot
+    // to send to the cloud (RestartReport).
+    restartreport::arm(config.restartReason());
     delay(100);
     ESP.restart();
   }
@@ -180,7 +195,7 @@ void checkInternalRoutines()
       LittleFS.format();
       // Reset completion is the terminal operation. Keep all feature access
       // blocked until the restart request is serviced.
-      config.requestRestart();
+      config.requestRestart("repor de fabrica");
     }
   }
 
@@ -242,7 +257,7 @@ void checkInternalRoutines()
         // The updater normally reboots on success. Keep an explicit fallback
         // request so a future framework setting cannot leave the web server
         // stopped and the feature lease held forever.
-        config.requestRestart();
+        config.requestRestart("atualizacao concluida");
       }
       else
       {
@@ -257,7 +272,7 @@ void checkInternalRoutines()
           Log.error("%s OTA failure status could not be preserved" CR, tags::system);
 #endif
         }
-        config.requestRestart();
+        config.requestRestart("atualizacao falhou");
 #else
         // The panel is where a failed update explains itself. If the listener
         // does not come back, nothing can reach the board until its power is
@@ -266,7 +281,7 @@ void checkInternalRoutines()
         if (!startWebserver())
         {
           (void)storeOtaFailureForRestart();
-          config.requestRestart();
+          config.requestRestart("atualizacao falhou");
         }
 #endif
       }

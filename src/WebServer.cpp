@@ -394,7 +394,7 @@ public:
   }
   void restart()
   {
-    config.requestRestart();
+    config.requestRestart("pedido no painel local");
   }
 #ifdef ONOFRE_SETUP_PORTAL_API
   // The setup JSON API for the apps shares this handler (and its AP-only
@@ -598,7 +598,7 @@ public:
       response->print(FPSTR(HTTP_END));
       response->addHeader("Connection", "close");
       request->onDisconnect([]()
-                            { config.requestRestart(); });
+                            { config.requestRestart("pedido no painel local"); });
       // Keep ownership until the response closes and the requested restart
       // rebuilds every feature from the stored configuration.
     }
@@ -822,7 +822,7 @@ void loadAPI()
           responseRoot["restartRequired"] = true;
           response->addHeader("Connection", "close");
           request->onDisconnect([]()
-                                { config.requestRestart(); });
+                                { config.requestRestart("pedido no painel local"); });
           // Keep the lease until reboot applies the staged transaction before
           // any feature loop can observe the replacement graph.
         }
@@ -892,7 +892,7 @@ void loadAPI()
       // asynchronous response has drained or the peer has disconnected.
       response->addHeader("Connection", "close");
       request->onDisconnect([]()
-                            { config.requestRestart(); });
+                            { config.requestRestart("pedido no painel local"); });
     }
     request->send(response); }));
 
@@ -947,7 +947,7 @@ void loadAPI()
         response->setCode(507);
         response->addHeader("Connection", "close");
         request->onDisconnect([]()
-                              { config.requestRestart(); });
+                              { config.requestRestart("pedido no painel local"); });
         // Keep the lease until reboot restores the previous atomic file.
       }
       else
@@ -1132,7 +1132,7 @@ void loadAPI()
       response->setCode(507);
       response->addHeader("Connection", "close");
       request->onDisconnect([]()
-                            { config.requestRestart(); });
+                            { config.requestRestart("pedido no painel local"); });
     }
     else
     {
@@ -1160,7 +1160,7 @@ void loadAPI()
     root["result"] = "Reboot requested";
     response->setLength();
     request->send(response);
-    config.requestRestart();
+    config.requestRestart("pedido no painel local");
   };
 
   auto templateChangeHandler = [](AsyncWebServerRequest *request)
@@ -1474,7 +1474,7 @@ void loadAPI()
                   manualUpdateOwner = nullptr;
                 if (state->success)
                 {
-                  config.requestRestart();
+                  config.requestRestart("pedido no painel local");
                   // Keep the lease until the restart. No old feature may run
                   // against an image that has just been replaced.
                   return;

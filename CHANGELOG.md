@@ -37,8 +37,32 @@ All notable changes to this project are documented in this file.
   cloud must know the driver before a device with one syncs** (CloudIO
   `FeatureDriver.LD2412`).
 
+- Restart report. Before a restart the device asked for itself, it writes the
+  reason and the last lines of its log to RTC memory (which survives a
+  software restart and is cleared by a power cut); the next boot reads it once
+  and sends it to the cloud with the configuration sync, as `lastRestart`,
+  together with the chip's own `resetReason` for every boot. The log lived in
+  RAM and died with the restart it should have explained, so a device stuck
+  restarting could only be diagnosed with a USB cable. Every restart request
+  now names its reason (`requestRestart("...")`). On the ESP8266 the report
+  sits after the bootloader's OTA area in RTC memory (block 32) and costs no
+  static RAM. Host test: `tools/test_restart_report.cpp`. **The cloud stores
+  and shows it from cloudio#86**; older clouds ignore the two fields.
+
 ### Fixed
 
+- Cloud MQTT recovery: the count of controlled restarts was cleared as soon as
+  the link came up, so a failure that struck after connecting restarted the
+  device every thirty seconds without ever reaching the cap of three (a PZEM,
+  3 Dec 2026). It is now cleared only once the link has held for two minutes.
+- Web panel: a configuration answer that is not valid JSON is never taken as
+  the configuration, and `/config` answers 507 with the free memory when it
+  cannot build the document. The panel used to go blank. The cause on the
+  Deye bridge: ArduinoJson 7 links a `const char[N]` by pointer, so settings
+  copied into a temporary were serialised after they were gone.
+- Deye: a failed poll no longer reaches the local MQTT broker as an empty
+  reading, which blanked Home Assistant's solar card; the discovery now gives
+  the sensors an expiry, so a bridge that stops answering shows unavailable.
 - Web panel: a checkbox inside a form field was drawn as a full-width input
   with its label underneath.
 
@@ -54,6 +78,16 @@ All notable changes to this project are documented in this file.
   Funções → Nova função, nas placas ESP32. Liga-se como os outros radares
   (RX e TX) e dá presença, movimento e as distâncias do alvo parado e do alvo
   em movimento.
+- **A placa conta porque reiniciou**: antes de reiniciar guarda o motivo e as
+  últimas linhas do registo, e no arranque seguinte manda-os para a cloud. No
+  painel do CloudIO, no detalhe do dispositivo, aparece «Último arranque» e
+  «Último reinício pedido pela placa». Se um equipamento reiniciar sozinho,
+  já não é preciso ligar um cabo para perceber porquê.
+- **Um equipamento que perdia a ligação à cloud logo depois de ligar deixa de
+  reiniciar sem parar**: ao fim de 3 tentativas continua a funcionar só na rede
+  local até ser desligado da corrente.
+- **O painel local do dispositivo deixa de ficar em branco** quando a placa
+  está com pouca memória.
 
 ## [9.242] - 2026-12-03
 

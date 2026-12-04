@@ -490,7 +490,7 @@ class FeatureAccessSourceContracts(unittest.TestCase):
             auto_ota,
             "performUpdate();",
             "if (updateResult == AutoUpdateResult::UPDATED)",
-            "config.requestRestart();",
+            "config.requestRestart(",
             "config.endFeatureAccess();",
             "if (!startWebserver())",
         )
@@ -662,7 +662,7 @@ class FeatureAccessSourceContracts(unittest.TestCase):
         )
         self.assertIn("cloudMqttRecoveryQueued = true;", recovery)
         self.assertIn("storeCloudMqttConnectedState(false);", recovery)
-        self.assertIn("config.requestRestart();", recovery)
+        self.assertIn("config.requestRestart(", recovery)
         self.assertNotRegex(
             recovery,
             r"mqttClient\.(?:connect|disconnect)\s*\(",
@@ -698,7 +698,7 @@ class FeatureAccessSourceContracts(unittest.TestCase):
         self.assertIn("overflowedCount", drain)
         self.assertIn('strcmp(command.payload, "REBOOT")', drain)
         self.assertIn('strcmp(command.payload, "UPDATE")', drain)
-        self.assertIn("config.requestRestart();", drain)
+        self.assertIn("config.requestRestart(", drain)
         self.assertIn("config.requestAutoUpdate();", drain)
         self.assertIn("config.controlFeature", drain)
         self.assertOrdered(

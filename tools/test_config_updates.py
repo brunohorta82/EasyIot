@@ -1661,7 +1661,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         self.assertIn("response->setCode(507);", feature_failure)
         self.assertIn('response->addHeader("Connection", "close");', feature_failure)
         self.assertIn("request->onDisconnect", feature_failure)
-        self.assertIn("config.requestRestart();", feature_failure)
+        self.assertIn("config.requestRestart(", feature_failure)
         self.assertNotIn("config.endFeatureAccess();", feature_failure)
 
         irrigation_start = self.server.index("/*IRRIGATION SCHEDULE*/")
@@ -1673,7 +1673,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         self.assertIn("response->setCode(507);", irrigation_failure)
         self.assertIn('response->addHeader("Connection", "close");', irrigation_failure)
         self.assertIn("request->onDisconnect", irrigation_failure)
-        self.assertIn("config.requestRestart();", irrigation_failure)
+        self.assertIn("config.requestRestart(", irrigation_failure)
         self.assertNotIn("config.endFeatureAccess();", irrigation_failure)
 
         captive_class = block_after(
@@ -1688,7 +1688,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         self.assertIn("response->setCode(507);", store)
         self.assertIn('response->addHeader("Connection", "close");', store)
         self.assertIn("request->onDisconnect", store)
-        self.assertIn("config.requestRestart();", store)
+        self.assertIn("config.requestRestart(", store)
         self.assertNotIn("config.endFeatureAccess();", store)
 
     def test_full_backup_is_non_secret_and_restore_is_server_validated(self) -> None:
@@ -1816,7 +1816,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             'root["restartRequired"]',
             'response->addHeader("Connection", "close")',
             "request->onDisconnect",
-            "config.requestRestart();",
+            "config.requestRestart(",
             "request->send(response);",
         )
         self.assertIn("response->setLength();", handler)
@@ -1999,11 +1999,11 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             "config.endFeatureAccess();",
             "#ifdef ESP8266",
             "storeOtaFailureForRestart()",
-            "config.requestRestart();",
+            "config.requestRestart(",
             "#else",
             "if (!startWebserver())",
             "storeOtaFailureForRestart();",
-            "config.requestRestart();",
+            "config.requestRestart(",
         )
         self.assertNotIn("config.requestReloadWifi();", ota)
 
@@ -2631,7 +2631,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             "releaseChangedOutputs",
         )
         self.assertIn('responseRoot["restartRequired"] = true;', update)
-        self.assertNotIn("requestRestart();", update)
+        self.assertNotIn("requestRestart(", update)
 
     def test_network_identity_changes_require_response_then_restart(self) -> None:
         update = block_after(
@@ -2679,7 +2679,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         self.assertIn('root["restartRequired"]', route)
         self.assertIn('response->addHeader("Connection", "close")', route)
         self.assertIn("request->onDisconnect", route)
-        self.assertIn("config.requestRestart();", route)
+        self.assertIn("config.requestRestart(", route)
 
         api = block_after(self.panel, r"async\s+function\s+api\s*\(")
         self.assertIn("Date.now() + 2000", api)

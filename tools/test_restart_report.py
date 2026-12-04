@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Builds and runs the restart report host test (tools/test_restart_report.cpp),
+and checks how the report is wired into the firmware.
+
+A device stuck restarting could only be diagnosed with a USB cable: its log lives
+in RAM and the restart erases it. The report survives the restart in RTC memory
+and goes to the cloud with the next configuration sync.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _compiler() -> str | None:
+    for name in ("g++", "c++", "clang++"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def _read(*parts: str) -> str:
+    return ROOT.joinpath(*parts).read_text(encoding="utf-8")
+
+
+class RestartReportHostTest(unittest.TestCase):
+    def test_image(self) -> None:
+        compiler = _compiler()
+        if compiler is None:
+            self.skipTest("no host C++ compiler")
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "test_restart_report"
+            base = [compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror", "-O1",
+                    "-I", str(ROOT / "include"), str(ROOT / "tools" / "test_restart_report.cpp"),
+                    "-o", str(binary)]
+            build = subprocess.run(base[:1] + ["-fsanitize=address,undefined"] + base[1:],
+                                   capture_output=True, text=True)
+            if build.returncode != 0:
+                build = subprocess.run(base, capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+            run = subprocess.run([str(binary)], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+
+class RestartReportWiringTest(unittest.TestCase):
+    def test_every_restart_request_says_why(self) -> None:
+        bare = []
+        for path in (ROOT / "src").glob("*.cpp"):
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if "requestRestart()" in line and "ConfigOnofre::requestRestart" not in line:
+                    bare.append(f"{path.name}:{number}")
+        self.assertEqual(bare, [], "a restart request with no reason")
+
+    def test_armed_right_before_the_restart(self) -> None:
+        main = _read("src", "main.cpp")
+        arm = main.index("restartreport::arm(config.restartReason());")
+        restart = main.index("ESP.restart();", arm)
+        self.assertLess(restart - arm, 200)
+        self.assertEqual(main.count("ESP.restart();"), 1, "every restart goes through the armed path")
+
+    def test_taken_once_at_boot_and_sent_with_the_sync(self) -> None:
+        self.assertEqual(_read("src", "main.cpp").count("restartreport::takeAtBoot();"), 1)
+        cloud = _read("src", "CloudIO.cpp")
+        self.assertIn('root["resetReason"] = deviceResetReason();', cloud)
+        self.assertIn('root["lastRestart"] = restartreport::previous();', cloud)
+
+    def test_esp8266_report_clears_the_bootloader_area(self) -> None:
+        source = _read("src", "RestartReport.cpp")
+        block = int(re.search(r"kRtcBlock = (\d+);", source).group(1))
+        # eboot reads its OTA command from the first 128 bytes of RTC user memory.
+        self.assertGreaterEqual(block * 4, 128)
+        # The cloud's restart counter lives at block 0 and must not be overlapped.
+        self.assertIn("ESP.rtcUserMemoryWrite(0, cells, sizeof(cells));", _read("src", "CloudIO.cpp"))
+
+    def test_no_static_buffer_on_the_esp8266(self) -> None:
+        # Its static RAM is within a few hundred bytes of the budget.
+        source = _read("src", "RestartReport.cpp")
+        self.assertNotRegex(source, r"static\s+(restartreport::)?Image\s")
+        self.assertIn("char *found = nullptr;", source)
+
+
+if __name__ == "__main__":
+    unittest.main()

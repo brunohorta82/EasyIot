@@ -349,7 +349,7 @@ void Sensor::loop()
       // offline is not fixed by rebooting this board, so it never counts.
       if (errorCounter >= 5 && driver != DEYE_SOLARMAN && driver != DEYE_BLE)
       {
-        config.requestRestart();
+        config.requestRestart("sensor HAN com erros seguidos");
         return;
       }
 #endif

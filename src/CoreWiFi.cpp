@@ -252,7 +252,7 @@ void SysProvEvent(arduino_event_t *sys_event)
     }
     vTaskDelay(pdMS_TO_TICKS(2000));
     WiFi.disconnect(true, true);
-    config.requestRestart();
+    config.requestRestart("provisionamento wifi falhou");
     break;
   }
   case ARDUINO_EVENT_PROV_CRED_SUCCESS:
