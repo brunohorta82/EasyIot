@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.243] - 2026-12-04
+
 ### Added
 
 - A presence sensor (`PIR`, `LD2410`, `LD2420`) can switch outputs of its own
