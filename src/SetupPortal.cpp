@@ -731,7 +731,7 @@ void serviceJoin(Context *context, uint32_t now)
         context->phase = Phase::DONE;
     }
     if (restart)
-      config.requestRestart();
+      config.requestRestart("configuracao inicial concluida");
     return;
   }
   }

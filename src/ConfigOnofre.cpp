@@ -2883,8 +2883,10 @@ void ConfigOnofre::loopActuators()
   irrigation.loop();
   endFeatureAccess();
 }
-void ConfigOnofre::requestRestart()
+void ConfigOnofre::requestRestart(const char *reason)
 {
+  if (restartReasonText[0] == '\0' && reason != nullptr)
+    strlcpy(restartReasonText, reason, sizeof(restartReasonText));
 #ifdef ESP32
   reboot.store(true, std::memory_order_release);
 #else

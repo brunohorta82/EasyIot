@@ -136,7 +136,10 @@ public:
   void requestWifiScan();
   bool isWifiScanRequested();
 
-  void requestRestart();
+  /** Restarts on the next pass of the main loop. The reason travels to the next
+   *  boot and on to the cloud (RestartReport); the first one asked for wins. */
+  void requestRestart(const char *reason = nullptr);
+  const char *restartReason() const { return restartReasonText; }
   bool isRestartRequested();
 
   void requestAutoUpdate();
@@ -295,6 +298,9 @@ private:
   /** Notes who won the lease. A no-op in release builds, and called outside any
    *  target conditional so the acquire paths stay free of nested #ifdefs. */
   void recordFeatureAccessOwner(const char *owner);
+  // Why the pending restart was asked for; the first request wins. Written from
+  // any task, read once by the main loop just before it restarts.
+  char restartReasonText[48]{};
   bool tryBeginConfigUpdate();
   void endConfigUpdate();
 #ifdef ESP32

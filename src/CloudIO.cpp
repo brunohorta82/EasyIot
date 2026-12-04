@@ -1,3 +1,4 @@
+#include "RestartReport.h"
 #include "CloudIO.h"
 #include "LedStrip.h"
 #include "DeviceLog.h"
@@ -261,7 +262,7 @@ void requestCloudMqttRecoveryRestart()
   writeCloudRecoveryRestarts(restarts);
   deviceLog("cloud mqtt: reinicio controlado %d/%d", (int)restarts,
             (int)kCloudMqttMaxRecoveryRestarts);
-  config.requestRestart();
+  config.requestRestart("cloud mqtt: ligacao encravada");
 }
 
 void signalCloudIOWatchdog()
@@ -766,7 +767,7 @@ void drainCloudIOCommands()
   {
     if (strcmp(command.payload, "REBOOT") == 0)
     {
-      config.requestRestart();
+      config.requestRestart("pedido pela cloud");
     }
     else if (strcmp(command.payload, "UPDATE") == 0)
     {
@@ -995,6 +996,12 @@ void connectToCloudIO()
       firmwareForCloud = firmwareForCloud.substring(0, versionSuffixIndex);
     }
     root["firmware"] = firmwareForCloud;
+    // Why this boot happened, so a restart can be explained from the cloud
+    // without a cable: the chip's reset reason always, and the device's own
+    // account (reason and last log lines) when the restart was one it asked for.
+    root["resetReason"] = deviceResetReason();
+    if (restartreport::previous()[0] != '\0')
+      root["lastRestart"] = restartreport::previous();
     serializeJson(requestDoc, payload);
   }
   String responsePayload = "";
