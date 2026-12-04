@@ -2,6 +2,27 @@
 
 All notable changes to this project are documented in this file.
 
+## [9.246] - 2026-12-04
+
+### Fixed
+
+- PZEM on ESP8266 (`PZEM_004T_V01` and `PZEM_004T_V03`): the board aborted
+  every thirty seconds once a local MQTT broker was connected. Each reading,
+  every five seconds, built the meter's SoftwareSerial port and freed it again,
+  ~2.5 KB of buffers each time; the heap fragmented until a read found no 2564
+  contiguous bytes and `new[]` aborted. The 9.245 crash report named it:
+  `falha abort oom 2564B` in `EspSoftwareSerial::UARTBase::beginRx` from
+  `PZEM004T::PZEM004T` in `Sensor::loop()`. The port is now built once per
+  boot and kept (`pzemV01On` / `pzemV03On` in `src/Sensors.cpp`), and only
+  when the largest free block can hold it: otherwise the read is skipped and
+  logged (`pzem: sem memoria`), where a failed allocation was an abort. Test:
+  `tools/test_pzem_serial_kept.py`.
+
+### Para testers
+
+- Os PZEM em placas ESP8266 deixam de reiniciar a cada 30 segundos quando
+  também estão ligados a um broker MQTT local (Home Assistant).
+
 ## [9.245] - 2026-12-04
 
 ### Fixed
