@@ -985,40 +985,35 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         self.assertIn("waterLastPublish", sensors)
         self.assertIn("waterLastPublish = millis();", sensors)
 
-    def test_every_template_upper_bound_tracks_the_last_enum_member(self) -> None:
-        # Adding WATER_METER meant raising four separate upper bounds, spread
-        # over three files, and missing any one of them rejected the template
-        # with a message that named no reason. Pin them all to the last member
-        # so the next template addition fails here instead of in the field.
-        members = [
-            m.strip()
-            for m in self.constants[
-                self.constants.index("enum Template") : self.constants.index("};")
-            ]
-            .split("{")[1]
-            .split(",")
-            if m.strip()
-        ]
-        last = members[-1]
-
+    def test_template_bounds_follow_build_capabilities(self) -> None:
+        # PR #158 deliberately excludes boiler/thermostat on smaller builds.
+        # Check both branches at every validation site, not just a list of
+        # allowed names: an unconditional THERMOSTAT bound would be unsafe.
+        enum = re.search(r"enum\s+Template\s*\{(.*?)\};", self.constants, re.S)
+        self.assertIsNotNone(enum)
+        members = [entry.strip() for entry in enum.group(1).split(",") if entry.strip()]
+        self.assertEqual(members[-3:], ["TOF_DISTANCE", "BOILER", "THERMOSTAT"])
         bound = re.compile(
             r">\s*(?:static_cast\s*<\s*unsigned int\s*>\s*\(\s*)?Template::(\w+)"
         )
-        checked = 0
+        conditional = re.compile(
+            r"#if defined\(ESP32\) && defined\(BOILER_SUPPORT\)\s*\n"
+            r"(?P<enabled>[^#]*?)#else\s*\n(?P<disabled>[^#]*?)#endif"
+        )
         for name, source in (
             ("WebServer.cpp", self.server),
             ("ConfigOnofre.cpp", self.config),
             ("Templates.cpp", self.templates),
         ):
-            for found in bound.findall(source):
-                checked += 1
-                self.assertEqual(
-                    found,
-                    last,
-                    f"{name} bounds templates at Template::{found}, "
-                    f"but the enum now ends at Template::{last}",
-                )
-        self.assertGreaterEqual(checked, 3)
+            with self.subTest(source=name):
+                sites = [match for match in conditional.finditer(source)
+                         if bound.search(match.group(0))]
+                self.assertEqual(len(sites), 1, "missing or unexpected template validation site")
+                for site in sites:
+                    self.assertEqual(bound.findall(site.group("enabled")), [members[-1]])
+                    self.assertEqual(bound.findall(site.group("disabled")), ["TOF_DISTANCE"])
+                # No additional, unconditional or differently guarded bound.
+                self.assertEqual(bound.findall(source), [members[-1], "TOF_DISTANCE"])
 
     def test_the_water_meter_template_is_offered_in_both_places(self) -> None:
         # A fresh board is configured from the captive portal, whose template
