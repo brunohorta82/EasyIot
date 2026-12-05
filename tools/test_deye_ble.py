@@ -133,9 +133,10 @@ class DeyeBleDriverContracts(unittest.TestCase):
         }
         self.assertEqual(
             carrying,
-            {"ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG", "ESP32C6_DEYE_BLE_BENCH", "ESP32C6_DEYE"},
+            {"ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG", "ESP32C6_DEYE_BLE_BENCH", "ESP32C6_DEYE", "ESP32C6_DEYE_8M"},
         )
-        # Never through a shared section that 4 MB or C6 builds extend.
+        # PR #180 explicitly opts the 8 MB C6 bridge in, too.
+        # Never enable it through a shared section used by other builds.
         for shared in ("ESP32_8M", "ESP32_4M", "ESP32_C3", "env:ESP32C6_WATER"):
             self.assertNotIn("deye_ble", parser[shared].get("build_flags", ""), shared)
             self.assertNotIn("deye_ble", parser[shared].get("lib_deps", ""), shared)

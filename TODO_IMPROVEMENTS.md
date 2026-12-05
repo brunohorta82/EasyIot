@@ -43,6 +43,8 @@
 
 ## Testing & CI (P2 - Deferred / Later)
 
+- [x] Align template-bound and Deye BLE source checks with upstream capability gates and the 8 MB C6 bridge; regenerate HTML asset-version references for 9.248. The 92 focused source tests pass; nine deliberately invalid template-bound mutations are rejected. Full quick validation passes all 246 host tests using native Apple Silicon Python; the default Intel Homebrew Python caused the local xcrun architecture mismatch.
+
 1. [x] CI build checks for main envs — `.github/workflows/firmware-ota.yml` builds all four release envs (ESP8266, ESP8266-HAN, ESP32, ESP32-MAKER-4MB) and publishes them to the OTA folder on tag/dispatch.
 2. [ ] Add smoke tests for boot, Wi-Fi, MQTT, OTA update path.
 3. [ ] Complete hardware testing of the 9.187 safety batch on ESP8266 and ESP32: accepted and rejected live pin changes, garden-valve OFF behavior after save/power-cycle, physical/MQTT/Cloud traffic during configuration, and failed/successful manual and automatic OTA recovery.
