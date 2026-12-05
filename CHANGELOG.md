@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Refresh TODO metadata and priorities, separate implemented work from outstanding
+  hardware validation, remove duplicate summaries and document pending PRs.
+
 - Validate generated WebUI headers against pinned tools and the firmware version
   on pull requests and master/development pushes, and before release builds. Stale
   assets stop the release before the build/publish matrix starts.
