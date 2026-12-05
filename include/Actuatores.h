@@ -6,6 +6,7 @@
 #include "ArduinoJson.h"
 #include <vector>
 #include "FS.h"
+#include "FeatureTopic.h"
 
 class Shutters;
 enum ActuatorState
@@ -66,15 +67,14 @@ public:
     // closed contact, or one fitted at the open end. Off by default, so every
     // existing gate keeps reading as it always has.
     bool sensorInverted{false};
-    // CLOUDIO
-    char cloudIOwriteTopic[128]{};
-    char cloudIOreadTopic[128]{};
     // KNX
     uint8_t knxAddress[3] = {0, 0, 0};
     int knxSync{0};
-    // MQTT
-    char writeTopic[128]{};
-    char readTopic[128]{};
+    // MQTT and CLOUDIO topics are built on demand (see FeatureTopic.h).
+    FeatureTopic readTopic();         // onofre/<chip>/<family>/<id>/state
+    FeatureTopic writeTopic();        // onofre/<chip>/<family>/<id>/set
+    FeatureTopic cloudIOreadTopic();  // <user>/<chip>/<family>/<id>/status
+    FeatureTopic cloudIOwriteTopic(); // <user>/<chip>/<family>/<id>/set
     // GPIOS INPUT
     std::vector<unsigned int> inputs;
     std::vector<Button2> buttons;

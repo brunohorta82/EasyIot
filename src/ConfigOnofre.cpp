@@ -641,10 +641,6 @@ ConfigOnofre &ConfigOnofre::load()
       actuator.state = d["state"] | 0;
       actuator.autoOff = d["autoOff"] | 0ul;
       actuator.sensorInverted = d["sensorInverted"] | false;
-      String family = actuator.familyToText();
-      family.toLowerCase();
-      sprintf(actuator.readTopic, "onofre/%s/%s/%s/state", chipId, family.c_str(), actuator.uniqueId);
-      sprintf(actuator.writeTopic, "onofre/%s/%s/%s/set", chipId, family.c_str(), actuator.uniqueId);
       JsonArray outputs = d["outputs"];
       for (auto out : outputs)
       {
@@ -724,9 +720,6 @@ ConfigOnofre &ConfigOnofre::load()
       }
 #endif
       sensor.id = featureIds++;
-      String family = sensor.familyToText();
-      family.toLowerCase();
-      sprintf(sensor.readTopic, "onofre/%s/%s/%s/metrics", chipId, family.c_str(), sensor.uniqueId);
       sensor.state = "";
       JsonArray inputs = d["inputs"];
       for (auto in : inputs)
@@ -809,13 +802,39 @@ bool ConfigOnofre::persist()
   doc["apiUser"] = apiUser;
   doc["apiPassword"] = apiPassword;
 
-  JsonArray features = doc["features"].to<JsonArray>();
-  for (auto s : actuatores)
+  // The file is written one feature at a time: the settings above, then each
+  // feature from its own small document. Building it all in one document
+  // first needed the whole configuration in memory a second time, which an
+  // ESP8266 saving from the web panel no longer had with ten-odd features.
+  // The bytes on flash are the same as before.
+  AtomicJsonWriter writer(configFilenames::config, configFilenames::configTemporary);
+  String head;
+  if (doc.overflowed() || serializeJson(doc, head) == 0 || head.length() < 2 ||
+      head.charAt(head.length() - 1) != '}')
   {
-    // Build directly inside the parent document. If any allocation below
-    // fails, the parent's overflow flag makes the atomic writer reject the
-    // complete save instead of hiding a partial child document.
-    JsonObject a = features.add<JsonObject>();
+#ifdef DEBUG_ONOFRE
+    Log.error("%s Failed to store configuration atomically." CR, tags::config);
+#endif
+    return false;
+  }
+  head.remove(head.length() - 1); // reopened: the features go inside
+  doc.clear();
+  bool first = true;
+  // An overflowed item fails value(), and with it the whole file.
+  auto writeFeature = [&](JsonDocument &item)
+  {
+    const bool written = writer.text(first ? "" : ",") && writer.value(item);
+    first = false;
+    return written;
+  };
+  bool stored = writer.begin() && writer.text(head.c_str()) && writer.text(",\"features\":[");
+  head = String();
+  for (auto &s : actuatores)
+  {
+    if (!stored)
+      break;
+    JsonDocument item;
+    JsonObject a = item.to<JsonObject>();
     a["group"] = "ACTUATOR";
     a["driver"] = s.driver;
     a["id"] = s.uniqueId;
@@ -843,10 +862,14 @@ bool ConfigOnofre::persist()
     {
       inputs.add(in);
     }
+    stored = writeFeature(item);
   }
-  for (auto ss : sensors)
+  for (auto &ss : sensors)
   {
-    JsonObject a = features.add<JsonObject>();
+    if (!stored)
+      break;
+    JsonDocument item;
+    JsonObject a = item.to<JsonObject>();
     a["group"] = "SENSOR";
     a["id"] = ss.uniqueId;
     a["name"] = ss.name;
@@ -880,21 +903,19 @@ bool ConfigOnofre::persist()
     {
       inputs.add(in);
     }
+    stored = writeFeature(item);
   }
 
-  if (!persistJsonAtomically(configFilenames::config,
-                             configFilenames::configTemporary, doc))
+  if (!stored || !writer.text("]}") || !writer.commit())
   {
 #ifdef DEBUG_ONOFRE
     Log.error("%s Failed to store configuration atomically." CR, tags::config);
 #endif
-    doc.clear();
     return false;
   }
 #ifdef DEBUG_ONOFRE
   Log.notice("%s Config Onofre stored." CR, tags::config);
 #endif
-  doc.clear();
   return true;
 }
 
@@ -995,20 +1016,8 @@ void ConfigOnofre::backup(JsonVariant &root)
 
 ConfigOnofre &ConfigOnofre::reloadFeatures()
 {
-  for (auto &actuator : actuatores)
-  {
-    String family = actuator.familyToText();
-    family.toLowerCase();
-    sprintf(actuator.readTopic, "onofre/%s/%s/%s/state", chipId, family.c_str(), actuator.uniqueId);
-    sprintf(actuator.writeTopic, "onofre/%s/%s/%s/set", chipId, family.c_str(), actuator.uniqueId);
-  }
   for (auto &sensor : sensors)
-  {
-    String family = sensor.familyToText();
-    family.toLowerCase();
-    sprintf(sensor.readTopic, "onofre/%s/%s/%s/metrics", chipId, family.c_str(), sensor.uniqueId);
     sensor.state = "";
-  }
   initHomeAssistantDiscovery();
   return *this;
 }
@@ -1023,7 +1032,7 @@ ConfigUpdateResult ConfigOnofre::controlFeature(StateOrigin origin, String topic
 {
   for (auto &a : actuatores)
   {
-    if (strcmp(a.writeTopic, topic.c_str()) == 0 || strcmp(a.cloudIOwriteTopic, topic.c_str()) == 0)
+    if (strcmp(a.writeTopic(), topic.c_str()) == 0 || strcmp(a.cloudIOwriteTopic(), topic.c_str()) == 0)
     {
       return controlFeature(origin, a.uniqueId, payload.toInt());
     }
@@ -2526,7 +2535,14 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
     responseRoot["restartRequired"] = true;
     return ConfigUpdateResult::PERSISTENCE_FAILED;
   }
+#ifdef ESP32
   json(responseRoot, true);
+#else
+  // An ESP8266 cannot hold the saved configuration twice — once in the request
+  // still being handled, once in the reply — with a dozen features. The panel
+  // reads it back with GET /config once this request has released its memory.
+  responseRoot["result"] = static_cast<int>(ConfigUpdateResult::OK);
+#endif
   if (restartRequired)
     responseRoot["restartRequired"] = true;
   endConfigUpdate();

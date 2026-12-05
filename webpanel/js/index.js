@@ -765,19 +765,44 @@ function rssiClass(dbm) {
   return signal >= -70 ? "ok" : "warn";
 }
 
+/* How long a request may take before the panel gives up on it. A device short
+   of memory can start a reply and never finish it (the web server stops
+   sending when it cannot allocate the next chunk); without a deadline the page
+   waits forever on "A guardar…" or a configuration that never loads. */
+const API_TIMEOUT_MS = 20000;
+
+async function fetchWithDeadline(url, opts) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, Object.assign({}, opts, { signal: controller.signal }));
+    // The body can stall as well as the headers, so the deadline covers both.
+    const txt = await res.text();
+    return { res: res, txt: txt };
+  } catch (e) {
+    if (e && e.name === "AbortError") {
+      const err = new Error("timeout");
+      err.timeout = true;
+      throw err;
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function api(path, opts) {
-  let res;
+  let res, txt;
   const busyDeadline = Date.now() + 2000;
   for (;;) {
-    res = await fetch(baseUrl + path, Object.assign(
-      { headers: { "Content-Type": "application/json", "Accept": "application/json" } }, opts || {}));
+    ({ res, txt } = await fetchWithDeadline(baseUrl + path, Object.assign(
+      { headers: { "Content-Type": "application/json", "Accept": "application/json" } }, opts || {})));
     if (res.status !== 409 || Date.now() >= busyDeadline) break;
     // A failed acquisition reserves the next lease for foreground work. Retry
     // beyond the 100 ms handoff window so a long-running current owner can
     // finish without making a transient feature-loop collision user-visible.
     await new Promise(resolve => setTimeout(resolve, 120));
   }
-  const txt = await res.text();
   let body = null;
   try { body = txt ? JSON.parse(txt) : null; } catch (e) { /* not JSON */ }
   if (!res.ok) {
@@ -814,7 +839,8 @@ async function load() {
   try {
     config = await readConfig();
   } catch (e) {
-    const lowMemory = e && e.status === 507;
+    // A stalled reply (timeout) is the same shortage seen from the other side.
+    const lowMemory = e && (e.status === 507 || e.timeout);
     toast(lowMemory
       ? "O equipamento está sem memória para mostrar a configuração. Tenta de novo daqui a pouco."
       : "Não foi possível ler a configuração", "err");
@@ -3192,6 +3218,7 @@ async function addFeature() {
 
 /* prepareNewFeature() refuses with a numeric code; say which one it was. */
 function featureError(e) {
+  if (e && e.timeout) return "O dispositivo não respondeu a tempo — pode estar sem memória. Recarrega a página antes de tentar outra vez.";
   const code = e && e.body && e.body.result;
   if (code === 1) return "Dá um nome à função.";
   if (code === 2) return "Esse pino não serve nesta placa — escolhe outro.";
@@ -3207,6 +3234,7 @@ function featureError(e) {
 
 /* ConfigOnofre::update() returns stable result codes for rejected saves. */
 function configError(e) {
+  if (e && e.timeout) return "O dispositivo não respondeu a tempo — pode estar sem memória. Recarrega a página antes de tentar outra vez.";
   const code = e && e.body && e.body.result;
   if (code === 1) return "A configuração enviada é inválida.";
   if (code === 2) return "Um dos pinos não é válido nesta placa.";
@@ -3217,8 +3245,18 @@ function configError(e) {
   return "Não foi possível guardar.";
 }
 
+/* What GET /config reports for diagnosis and POST /config never reads. Sent
+   back they only make the save bigger, and an ESP8266 holds the whole request
+   in memory while it saves. */
+const READ_ONLY_CONFIG_FIELDS = ["chipId", "mqttConnected", "cloudConfigured", "cloudConnected",
+  "clockSynced", "clockNow", "ota", "freeHeap", "heapFrag", "maxFreeBlock", "uptime", "bootId",
+  "resetReason", "sketchSize", "freeSketchSpace", "usablePins", "inputOnlyPins", "outInPins",
+  "ledSupport", "boilerSupport", "deyeSupport", "deyeBleSupport", "firmware", "buildDate", "mcu",
+  "mac", "signal", "backupVariant", "irrigation"];
+
 async function save() {
   const body = JSON.parse(JSON.stringify(config));
+  READ_ONLY_CONFIG_FIELDS.forEach((k) => { delete body[k]; });
   body.nodeId = $("s-nodeId").value.trim();
   body.wifiSSID = $("s-ssid").value.trim();
   if ($("s-wpw").value) body.wifiSecret = $("s-wpw").value;
@@ -3250,9 +3288,12 @@ async function save() {
     const saved = await api("/config", { method: "POST", body: JSON.stringify(body) });
     // The save went through (non-2xx throws); an empty reply only lost the
     // echo, so read the stored configuration back instead of keeping null.
-    const echoed = saved && typeof saved === "object" && !Array.isArray(saved);
-    const restartRequired = echoed && saved.restartRequired === true;
-    config = echoed ? saved : await readConfig();
+    // An ESP8266 answers only {result, restartRequired} (it has no memory to
+    // echo the configuration); anything without the features is not one.
+    const echoed = saved && typeof saved === "object" && Array.isArray(saved.features);
+    const restartRequired = !!(saved && saved.restartRequired === true);
+    // A device about to restart cannot be read back: show what was saved.
+    config = echoed ? saved : restartRequired ? Object.assign({}, config, body) : await readConfig();
     removed = [];
     clearDirty();
     toast(restartRequired ? "Guardado — o dispositivo vai reiniciar." : "Guardado", "ok");
@@ -3497,7 +3538,11 @@ async function restoreConfig(file, btn) {
     if (snapshot.format !== "easyiot-backup" || snapshot.version !== 1 ||
         !snapshot.target || !snapshot.configuration || !snapshot.irrigation)
       throw new Error("Este ficheiro não é uma cópia de configuração EasyIot.");
-    if (String(snapshot.target.mcu || "") !== String(config.backupVariant || config.mcu || ""))
+    // Only when the panel knows this device's variant: without a loaded
+    // configuration it compared against "" and refused every backup. The
+    // firmware checks the variant again before applying anything.
+    const variant = String(config.backupVariant || config.mcu || "");
+    if (variant && String(snapshot.target.mcu || "") !== variant)
       throw new Error("Esta cópia foi criada para outra variante de hardware.");
     const forbidden = ["mqttPassword", "wifiSecret", "accessPointPassword",
       "apiPassword", "cloudIOPassword"];

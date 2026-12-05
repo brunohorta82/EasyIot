@@ -391,6 +391,23 @@ void Actuator::deactivateForConfigUpdate()
     shutter->reset();
 }
 
+FeatureTopic Actuator::readTopic()
+{
+  return FeatureTopic("onofre", config.chipId, familyToText().c_str(), uniqueId, "state");
+}
+FeatureTopic Actuator::writeTopic()
+{
+  return FeatureTopic("onofre", config.chipId, familyToText().c_str(), uniqueId, "set");
+}
+FeatureTopic Actuator::cloudIOreadTopic()
+{
+  return FeatureTopic(config.cloudIOUsername, config.chipId, familyToText().c_str(), uniqueId, "status");
+}
+FeatureTopic Actuator::cloudIOwriteTopic()
+{
+  return FeatureTopic(config.cloudIOUsername, config.chipId, familyToText().c_str(), uniqueId, "set");
+}
+
 void Actuator::notifyState(StateOrigin origin)
 {
   if (state <= 100)
@@ -399,13 +416,13 @@ void Actuator::notifyState(StateOrigin origin)
     // Notify by MQTT/Homeassistant
     if (isRelay() && mqttConnected())
     {
-      publishOnMqtt(readTopic, stateStr.c_str(), true);
+      publishOnMqtt(readTopic(), stateStr.c_str(), true);
     }
 
     // Notify by MQTT OnofreCloud
     if (isRelay() && cloudIOConnected())
     {
-      notifyStateToCloudIO(cloudIOreadTopic, stateStr.c_str());
+      notifyStateToCloudIO(cloudIOreadTopic(), stateStr.c_str());
       // A valve moving is the only thing that changes the irrigation picture
       // often, and the apps draw a countdown from it.
       if (isGardenValve())

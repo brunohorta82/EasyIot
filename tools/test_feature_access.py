@@ -774,8 +774,8 @@ class FeatureAccessSourceContracts(unittest.TestCase):
             ok_branch,
             ACQUIRE,
             "config.cloudIOUsername",
-            "for (auto &sw : config.actuatores)",
-            "for (auto &ss : config.sensors)",
+            # Feature topics are no longer copied here: they are built from
+            # cloudIOUsername whenever needed (FeatureTopic.h).
             "stageCloudMqttRuntimeLocked();",
             "config.endFeatureAccess();",
         )
