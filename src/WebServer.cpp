@@ -222,7 +222,7 @@ bool isCaptiveTemplateAllowed(int templateId)
 AutoUpdateResult performUpdate()
 {
 #ifdef DEBUG_ONOFRE
-  Log.notice("%s Starting auto update make sure if this device is connected to the internet.", tags::system);
+  Log.notice(F("%s Starting auto update make sure if this device is connected to the internet."), tags::system);
 #endif
   otaStatus.state = OtaState::RUNNING;
   deviceLog("atualizacao pedida");
@@ -253,7 +253,7 @@ AutoUpdateResult performUpdate()
     const uint32_t heapBeforeTls = ESP.getFreeHeap();
     const uint32_t maxBlockBeforeTls = ESP.getMaxFreeBlockSize();
     const uint8_t fragmentationBeforeTls = ESP.getHeapFragmentation();
-    Log.notice("%s OTA TLS gate: heap=%u maxBlock=%u fragmentation=%u%% rssi=%d" CR,
+    Log.notice(F("%s OTA TLS gate: heap=%u maxBlock=%u fragmentation=%u%% rssi=%d" CR),
                tags::system,
                heapBeforeTls,
                maxBlockBeforeTls,
@@ -270,7 +270,7 @@ AutoUpdateResult performUpdate()
       ret = ESPhttpUpdate.update(client, otaUrl, String(VERSION));
       otaTlsErrorCode = client.getLastSSLError(otaTlsError, sizeof(otaTlsError));
 #ifdef DEBUG_ONOFRE
-      Log.notice("%s OTA TLS after: heap=%u maxBlock=%u fragmentation=%u%% sslError=%d detail=%s" CR,
+      Log.notice(F("%s OTA TLS after: heap=%u maxBlock=%u fragmentation=%u%% sslError=%d detail=%s" CR),
                  tags::system,
                  ESP.getFreeHeap(),
                  ESP.getMaxFreeBlockSize(),
@@ -318,10 +318,10 @@ AutoUpdateResult performUpdate()
 #endif
 #ifdef DEBUG_ONOFRE
 #ifdef ESP8266
-    Log.notice("HTTP_UPDATE_FAILD Error (%d): %s\n", ESPhttpUpdate.getLastError(), ESPhttpUpdate.getLastErrorString().c_str());
+    Log.notice(F("HTTP_UPDATE_FAILD Error (%d): %s\n"), ESPhttpUpdate.getLastError(), ESPhttpUpdate.getLastErrorString().c_str());
 #endif
 #ifdef ESP32
-    Log.notice("HTTP_UPDATE_FAILD Error (%d): %s\n", httpUpdate.getLastError(), httpUpdate.getLastErrorString().c_str());
+    Log.notice(F("HTTP_UPDATE_FAILD Error (%d): %s\n"), httpUpdate.getLastError(), httpUpdate.getLastErrorString().c_str());
 #endif
 #endif
     return AutoUpdateResult::FAILED;
@@ -329,7 +329,7 @@ AutoUpdateResult performUpdate()
     otaStatus.state = OtaState::FAILED;
     strlcpy(otaStatus.error, "O servidor não ofereceu atualização", sizeof(otaStatus.error));
 #ifdef DEBUG_ONOFRE
-    Log.notice("HTTP_UPDATE_NO_UPDATES");
+    Log.notice(F("HTTP_UPDATE_NO_UPDATES"));
 #endif
     return AutoUpdateResult::NO_UPDATE;
   case HTTP_UPDATE_OK:
@@ -339,7 +339,7 @@ AutoUpdateResult performUpdate()
     deviceLog("atualizacao gravada");
 #endif
 #ifdef DEBUG_ONOFRE
-    Log.notice("HTTP_UPDATE_OK");
+    Log.notice(F("HTTP_UPDATE_OK"));
 #endif
     return AutoUpdateResult::UPDATED;
   }
@@ -419,7 +419,7 @@ public:
     if (!config.waitBeginFeatureAccess("captive", kRequestLeaseWaitMs))
     {
 #ifdef DEBUG_ONOFRE
-      Log.error("%s Captive portal refused: lease held by %s for %ums" CR,
+      Log.error(F("%s Captive portal refused: lease held by %s for %ums" CR),
                 tags::system, config.featureAccessOwnerName(),
                 config.featureAccessHeldMs());
 #endif
@@ -438,7 +438,7 @@ public:
 #ifdef DEBUG_ONOFRE
     if (isSubmission)
     {
-      Log.notice("[CAPTIVE] POST fields: wifi=%d name=%d password=%d template=%d" CR,
+      Log.notice(F("[CAPTIVE] POST fields: wifi=%d name=%d password=%d template=%d" CR),
                  ssidParam != nullptr, nameParam != nullptr,
                  passwordParam != nullptr, templateParam != nullptr);
     }
@@ -648,7 +648,7 @@ ConfigPayload serializeConfigPayload(const JsonDocument &document, String &paylo
   if (written == expected)
     return ConfigPayload::OK;
 #ifdef DEBUG_ONOFRE
-  Log.error("%s config payload: wrote %u of %u measured" CR, tags::system,
+  Log.error(F("%s config payload: wrote %u of %u measured" CR), tags::system,
             static_cast<unsigned>(written), static_cast<unsigned>(expected));
 #endif
   return ConfigPayload::UNSTABLE;
@@ -699,7 +699,7 @@ static uint32_t largestFreeBlock()
 void sendOutOfMemory(AsyncWebServerRequest *request, const char *cause)
 {
 #ifdef DEBUG_ONOFRE
-  Log.error("%s %s: %s (free %u, largest %u)" CR, tags::system, request->url().c_str(), cause,
+  Log.error(F("%s %s: %s (free %u, largest %u)" CR), tags::system, request->url().c_str(), cause,
             static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(largestFreeBlock()));
 #endif
   AsyncJsonResponse *response = errorResponse(cause, 507);
@@ -714,7 +714,7 @@ void sendOutOfMemory(AsyncWebServerRequest *request, const char *cause)
 void sendFeatureBusy(AsyncWebServerRequest *request)
 {
 #ifdef DEBUG_ONOFRE
-  Log.error("%s %s refused: lease held by %s for %ums" CR, tags::system,
+  Log.error(F("%s %s refused: lease held by %s for %ums" CR), tags::system,
             request->url().c_str(), config.featureAccessOwnerName(),
             config.featureAccessHeldMs());
 #endif
@@ -1555,7 +1555,7 @@ void loadAPI()
               manualUpdateOwner = request;
               state->ownsUpdate = true;
 #ifdef DEBUG_ONOFRE
-              Log.notice("%s Update Start: %s" CR, tags::system, filename.c_str());
+              Log.notice(F("%s Update Start: %s" CR), tags::system, filename.c_str());
 #endif
 #ifdef ESP8266
               Update.runAsync(true);
@@ -1596,7 +1596,7 @@ void loadAPI()
               {
                 deviceLog("envio .bin: gravado (%u bytes)", (unsigned)(index + len));
 #ifdef DEBUG_ONOFRE
-                Log.notice("%s Update Success: %d" CR, tags::system, index + len);
+                Log.notice(F("%s Update Success: %d" CR), tags::system, index + len);
 #endif
               }
               else
@@ -1635,7 +1635,7 @@ void stopCaptivePortal()
 void stopWebserver()
 {
 #ifdef DEBUG_ONOFRE
-  Log.notice("%s WEBSERVER STOP" CR, tags::system);
+  Log.notice(F("%s WEBSERVER STOP" CR), tags::system);
 #endif
 #ifdef ESP8266
   const size_t eventClientsBeforeClose = events.count();
@@ -1655,7 +1655,7 @@ void stopWebserver()
     delay(10);
   }
 #ifdef DEBUG_ONOFRE
-  Log.notice("%s OTA WebUI drain: clients=%u->%u waited=%ums" CR,
+  Log.notice(F("%s OTA WebUI drain: clients=%u->%u waited=%ums" CR),
              tags::system,
              static_cast<unsigned>(eventClientsBeforeClose),
              static_cast<unsigned>(events.count()),
@@ -1681,9 +1681,9 @@ bool startWebserver()
   } while (millis() - startedAt < 2000U);
 #ifdef DEBUG_ONOFRE
   if (server.isListening())
-    Log.notice("%s WEBSERVER START (waited=%ums)" CR, tags::system, millis() - startedAt);
+    Log.notice(F("%s WEBSERVER START (waited=%ums)" CR), tags::system, millis() - startedAt);
   else
-    Log.error("%s WEBSERVER START FAILED after %ums" CR, tags::system, millis() - startedAt);
+    Log.error(F("%s WEBSERVER START FAILED after %ums" CR), tags::system, millis() - startedAt);
 #endif
   return server.isListening();
 }

@@ -34,6 +34,8 @@
 1. [x] Pinned PlatformIO platforms to known-good versions (`espressif32@6.4.0`, `espressif8266@4.2.1`, and the fixed ESP32-C6 pioarduino release asset), pinned PlatformIO Core/IntelHex in release CI, and made the pre-build check reject future floating platform or CI-tool declarations. Files: `platformio.ini`, `.github/workflows/firmware-ota.yml`, `tools/check_dependency_pins.py`
 2. [x] Made all direct `lib_deps` immutable: registry packages use exact versions, Git packages use full commit hashes, known moving transitives are explicit per board family, and every PlatformIO build plus the quick-project checks reject future floating declarations. Files: `platformio.ini`, `tools/check_dependency_pins.py`, `tools/test_dependency_pins.py`, `tools/check_project.py`, `tools/extra_script.py`
 
+3. [x] Restore explicit `paulstoffregen/OneWire@2.3.8` in shared dependencies so DallasTemperature can compile on ESP8266/ESP32 without relying on an old installed copy. Keep the separate ESP32-C6 Git pin unchanged. File: `platformio.ini`
+
 ## Webpanel UX (P1/P2)
 
 1. [x] Improved the Functions tab layout with a clearer compact add-function form, individually delimited feature cards, and a responsive two-column grid that stacks to one column below 720 px. Already delivered in v9.177 through PR #119; this stale checkbox was corrected during the WebUI consistency review. Files: `webpanel/index.html`, `webpanel/css/styles.css`, `webpanel/js/index.js`
@@ -48,6 +50,8 @@
 3. [ ] Complete hardware testing of the 9.187 safety batch on ESP8266 and ESP32: accepted and rejected live pin changes, garden-valve OFF behavior after save/power-cycle, physical/MQTT/Cloud traffic during configuration, and failed/successful manual and automatic OTA recovery.
 4. [ ] Capture and diagnose the non-reproduced ESP32-C6 task-watchdog reset seen during WebUI/control stress; retain the complete task report and backtrace before changing watchdog or scheduling behavior.
 5. [ ] Hardware-test full non-secret recovery on ESP32, ESP32-C3 and ESP32-C6, including replacement-device recovery, wrong-variant rejection and interrupted two-file transaction rollback.
+
+6. [ ] Hardware-validate the flash-backed boot/WebServer debug logs: verify readable messages and formatting, normal WebUI/control, and HTTPS OTA before claiming runtime safety. Local ESP8266_DEBUG static RAM is reduced by 1,472 bytes to 53,256 / 54,000; ESP32_DEBUG builds too. Files: `src/main.cpp`, `src/WebServer.cpp`
 
 #
 
