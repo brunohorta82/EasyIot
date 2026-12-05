@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- Refresh TODO metadata and priorities, separate implemented work from outstanding
+  hardware validation, remove duplicate summaries and document pending PRs.
+
+- Validate generated WebUI headers against pinned tools and the firmware version
+  on pull requests and master/development pushes, and before release builds. Stale
+  assets stop the release before the build/publish matrix starts.
+- Refresh the embedded HTML cache-version references to 9.248 so the initial
+  validation baseline matches the current firmware version (also in PR #184).
+
 ## [9.248] - 2026-12-05
 
 ### Fixed
