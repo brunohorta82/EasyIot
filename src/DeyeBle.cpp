@@ -3,6 +3,9 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <NimBLEDevice.h>
+#ifdef ONOFRE_PROV_STARTS_BT_CONTROLLER
+#include "esp_bt.h"
+#endif
 #include <freertos/stream_buffer.h>
 #include <atomic>
 #include <string.h>
@@ -105,6 +108,26 @@ bool ensureStack(deye::PollResult &out)
     setStatus(out, "memória insuficiente para o Bluetooth");
     return false;
   }
+#ifdef ONOFRE_PROV_STARTS_BT_CONTROLLER
+  // CoreWiFi brings the radio controller up at every boot for WiFiProv, also
+  // when the board is already provisioned and no provisioning runs; and when a
+  // provisioning session ends, protocomm stops the host but leaves the
+  // controller enabled. NimBLEDevice::init() always initialises the controller
+  // itself and fails on one that is already up, so hand it back idle first,
+  // unless the host is still running for an active provisioning session.
+  if (!NimBLEDevice::isInitialized() && esp_bt_controller_get_status() != ESP_BT_CONTROLLER_STATUS_IDLE)
+  {
+    if (ble_hs_is_enabled())
+    {
+      setStatus(out, "Bluetooth ocupado com a configuração do Wi-Fi");
+      return false;
+    }
+    if (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_ENABLED)
+      esp_bt_controller_disable();
+    if (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_INITED)
+      esp_bt_controller_deinit();
+  }
+#endif
   if (!NimBLEDevice::isInitialized() && !NimBLEDevice::init(""))
   {
     setStatus(out, "Bluetooth indisponível");
