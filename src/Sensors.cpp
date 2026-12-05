@@ -117,17 +117,26 @@ static DallasTemperature *getDallasForPin(unsigned int pin)
   return dallasBuses.back().dallas;
 }
 } // namespace
+FeatureTopic Sensor::readTopic()
+{
+  return FeatureTopic("onofre", config.chipId, familyToText().c_str(), uniqueId, "metrics");
+}
+FeatureTopic Sensor::cloudIOreadTopic()
+{
+  return FeatureTopic(config.cloudIOUsername, config.chipId, familyToText().c_str(), uniqueId, "metrics");
+}
+
 void Sensor::notifyState()
 {
   // Notify by MQTT/Homeassistant
   if (mqttConnected())
   {
-    publishOnMqtt(readTopic, state.c_str(), false);
+    publishOnMqtt(readTopic(), state.c_str(), false);
   }
   // Notify by MQTT OnofreCloud
   if (cloudIOConnected())
   {
-    notifyStateToCloudIO(cloudIOreadTopic, state.c_str());
+    notifyStateToCloudIO(cloudIOreadTopic(), state.c_str());
   }
   // Notify by SSW Webpanel
   sendToServerEvents(uniqueId, state.c_str());
@@ -136,7 +145,7 @@ void Sensor::notifyState()
 void Sensor::notifyStateExceptLocalMqtt()
 {
   if (cloudIOConnected())
-    notifyStateToCloudIO(cloudIOreadTopic, state.c_str());
+    notifyStateToCloudIO(cloudIOreadTopic(), state.c_str());
   sendToServerEvents(uniqueId, state.c_str());
 }
 

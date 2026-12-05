@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <vector>
 #include "Constants.h"
+#include "FeatureTopic.h"
 #include <ModbusMaster.h>
 #include <Wire.h>
 
@@ -234,11 +235,9 @@ public:
   int hwAddress{0x10};
   SensorDriver driver;
   String state = "";
-  // MQTT
-  char readTopic[128];
-
-  // CLOUDIO
-  char cloudIOreadTopic[128]{};
+  // MQTT and CLOUDIO topics are built on demand (see FeatureTopic.h).
+  FeatureTopic readTopic();        // onofre/<chip>/<family>/<id>/metrics
+  FeatureTopic cloudIOreadTopic(); // <user>/<chip>/<family>/<id>/metrics
 
   // GPIOS INPUT
   std::vector<unsigned int> inputs;

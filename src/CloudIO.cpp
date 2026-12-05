@@ -604,8 +604,8 @@ void serviceCloudMqttSubscriptions()
   {
     if (sw.isVirtual())
       continue;
-    subscribeOnMqttCloudIO(sw.cloudIOwriteTopic);
-    notifyStateToCloudIO(sw.cloudIOreadTopic, String(sw.state).c_str());
+    subscribeOnMqttCloudIO(sw.cloudIOwriteTopic());
+    notifyStateToCloudIO(sw.cloudIOreadTopic(), String(sw.state).c_str());
   }
   if (ledStripCloudWriteTopic()[0] != '\0')
     subscribeOnMqttCloudIO(ledStripCloudWriteTopic());
@@ -1220,19 +1220,7 @@ void connectToCloudIO()
              "%s/%s/irrigation/status", config.cloudIOUsername, config.chipId);
     snprintf(config.cloudIOIrrigationWriteTopic, sizeof(config.cloudIOIrrigationWriteTopic),
              "%s/%s/irrigation/set", config.cloudIOUsername, config.chipId);
-    for (auto &sw : config.actuatores)
-    {
-      String family = sw.familyToText();
-      family.toLowerCase();
-      snprintf(sw.cloudIOwriteTopic, sizeof(sw.cloudIOwriteTopic), "%s/%s/%s/%s/set", config.cloudIOUsername, config.chipId, family.c_str(), sw.uniqueId);
-      snprintf(sw.cloudIOreadTopic, sizeof(sw.cloudIOreadTopic), "%s/%s/%s/%s/status", config.cloudIOUsername, config.chipId, family.c_str(), sw.uniqueId);
-    }
-    for (auto &ss : config.sensors)
-    {
-      String family = ss.familyToText();
-      family.toLowerCase();
-      snprintf(ss.cloudIOreadTopic, sizeof(ss.cloudIOreadTopic), "%s/%s/%s/%s/metrics", config.cloudIOUsername, config.chipId, family.c_str(), ss.uniqueId);
-    }
+    // Feature topics follow cloudIOUsername on their own (FeatureTopic.h).
     // The strip is not in config.actuatores, so it needs its topics built here too.
     ledStripCloudTopics(config.cloudIOUsername, config.chipId);
     const bool credentialsReady = strlen(config.cloudIOUsername) > 0 && strlen(config.cloudIOPassword) > 0;

@@ -2,6 +2,7 @@
 #include "CloudIO.h"
 #include "HomeAssistantMqttDiscovery.h"
 #include <cstdlib>
+#include <memory>
 #include <DNSServer.h>
 #include "AsyncJson.h"
 #include <ESPAsyncWebServer.h>
@@ -637,18 +638,13 @@ ConfigPayload serializeConfigPayload(const JsonDocument &document, String &paylo
 {
   if (document.overflowed() || document.isNull())
     return ConfigPayload::NO_MEMORY;
-  const size_t pretty = measureJsonPretty(document);
-  size_t expected = pretty;
-  size_t written = 0;
-  if (payload.reserve(pretty))
-    written = serializeJsonPretty(document, payload);
-  else
-  {
-    expected = measureJson(document);
-    if (!payload.reserve(expected))
-      return ConfigPayload::NO_MEMORY;
-    written = serializeJson(document, payload);
-  }
+  // Compact, never pretty: the indentation made the payload about a third
+  // larger, and on an ESP8266 that third is the difference between a panel
+  // that loads and one that stalls. The panel formats the backup it saves.
+  const size_t expected = measureJson(document);
+  if (!payload.reserve(expected))
+    return ConfigPayload::NO_MEMORY;
+  const size_t written = serializeJson(document, payload);
   if (written == expected)
     return ConfigPayload::OK;
 #ifdef DEBUG_ONOFRE
@@ -656,6 +652,38 @@ ConfigPayload serializeConfigPayload(const JsonDocument &document, String &paylo
             static_cast<unsigned>(written), static_cast<unsigned>(expected));
 #endif
   return ConfigPayload::UNSTABLE;
+}
+
+// The raw body of a JSON request stays allocated until the request is
+// destroyed, but ArduinoJson 7 copied every string out of it while parsing, so
+// once the handler runs it is dead weight: the whole configuration, held a
+// second time through the most memory-hungry handler there is. Freed early,
+// it leaves an ESP8266 that much more room to save.
+static void releaseRequestBody(AsyncWebServerRequest *request)
+{
+  if (request->_tempObject != nullptr)
+  {
+    free(request->_tempObject);
+    request->_tempObject = nullptr;
+  }
+}
+
+// A JSON reply streamed from the one copy the caller built. beginResponse(code,
+// type, String) copies the body into the response and again next to the
+// headers; on an ESP8266 short of memory a failed copy went out as 200 with an
+// empty body, which the panel could only show as a page that never loads.
+static AsyncWebServerResponse *streamedJson(AsyncWebServerRequest *request, String &payload)
+{
+  auto body = std::make_shared<String>(std::move(payload));
+  return request->beginResponse(
+      "application/json", body->length(),
+      [body](uint8_t *buffer, size_t maxLen, size_t index) -> size_t
+      {
+        const size_t left = index < body->length() ? body->length() - index : 0;
+        const size_t chunk = left < maxLen ? left : maxLen;
+        memcpy(buffer, body->c_str() + index, chunk);
+        return chunk;
+      });
 }
 
 static uint32_t largestFreeBlock()
@@ -780,10 +808,14 @@ void loadAPI()
       return;
     }
     String payload;
-    serializeJsonPretty(document, payload);
+    const ConfigPayload built = serializeConfigPayload(document, payload);
     config.endFeatureAccess();
-    AsyncWebServerResponse *response = request->beginResponse(
-        200, "application/json", payload);
+    if (built != ConfigPayload::OK)
+    {
+      request->send(errorResponse("Not enough memory to create backup", 507));
+      return;
+    }
+    AsyncWebServerResponse *response = streamedJson(request, payload);
     response->addHeader("Cache-Control", "no-store");
     response->addHeader("Content-Disposition",
                         "attachment; filename=easyiot-backup.json");
@@ -795,6 +827,7 @@ void loadAPI()
       {
         if (!authorizeRequest(request))
           return;
+        releaseRequestBody(request);
         if (!json.is<JsonObject>())
         {
           request->send(errorResponse("Restore request must be a JSON object"));
@@ -856,7 +889,7 @@ void loadAPI()
       return;
     }
     config.endFeatureAccess();
-    AsyncWebServerResponse *configResponse = request->beginResponse(200, "application/json", payload);
+    AsyncWebServerResponse *configResponse = streamedJson(request, payload);
     configResponse->addHeader("Cache-Control", "no-store");
     request->send(configResponse); });
 
@@ -866,6 +899,7 @@ void loadAPI()
                                                   {
     if (!authorizeRequest(request))
       return;
+    releaseRequestBody(request);
     AsyncJsonResponse *response = new AsyncJsonResponse();
     JsonVariant &root = response->getRoot();
     ConfigUpdateResult result = ConfigUpdateResult::INVALID_REQUEST;

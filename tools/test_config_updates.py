@@ -1356,10 +1356,18 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         )
         actuator_loop = block_after(
             config_persist,
-            r"for\s*\(\s*(?:const\s+)?auto(?:\s*&)?\s+s\s*:\s*actuatores\s*\)",
+            r"for\s*\(\s*(?:const\s+)?auto\s*&?\s*s\s*:\s*actuatores\s*\)",
         )
 
-        if re.search(r"JsonDocument\s+a\s*;", actuator_loop):
+        if re.search(r"JsonDocument\s+item\s*;", actuator_loop):
+            # Streamed: each feature is its own document, and the writer
+            # refuses an overflowed one, failing the whole file.
+            self.assertIn("stored = writeFeature(item);", actuator_loop)
+            writer_value = block_after(
+                self.persistence, r"bool\s+AtomicJsonWriter::value\s*\("
+            )
+            self.assertOrdered(writer_value, "document.overflowed()", "return ok = false;")
+        elif re.search(r"JsonDocument\s+a\s*;", actuator_loop):
             self.assertOrdered(
                 actuator_loop,
                 "a.overflowed()",
@@ -1381,8 +1389,8 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         )
         self.assertRegex(
             config_persist,
-            r"persistJsonAtomically\s*\(\s*configFilenames::config\s*,\s*"
-            r"configFilenames::configTemporary\s*,\s*doc\s*\)",
+            r"AtomicJsonWriter\s+writer\s*\(\s*configFilenames::config\s*,\s*"
+            r"configFilenames::configTemporary\s*\)",
         )
         self.assertRegex(
             irrigation_save,

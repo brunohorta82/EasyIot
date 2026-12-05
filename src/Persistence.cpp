@@ -66,6 +66,68 @@ bool persistJsonAtomically(const char *targetPath, const char *temporaryPath,
                                     document.as<JsonVariantConst>());
 }
 
+AtomicJsonWriter::AtomicJsonWriter(const char *targetPath, const char *temporaryPath)
+    : target(targetPath), temporary(temporaryPath) {}
+
+AtomicJsonWriter::~AtomicJsonWriter()
+{
+  if (file)
+    file.close();
+  if (!committed && ok)
+    LittleFS.remove(temporary);
+}
+
+bool AtomicJsonWriter::begin()
+{
+  LittleFS.remove(temporary);
+  file = LittleFS.open(temporary, "w");
+  ok = static_cast<bool>(file);
+  expected = 0;
+  return ok;
+}
+
+bool AtomicJsonWriter::text(const char *json)
+{
+  if (!ok)
+    return false;
+  const size_t length = strlen(json);
+  ok = file.write(reinterpret_cast<const uint8_t *>(json), length) == length;
+  expected += length;
+  return ok;
+}
+
+bool AtomicJsonWriter::value(JsonDocument &document)
+{
+  if (!ok)
+    return false;
+  if (document.overflowed())
+    return ok = false;
+  const size_t measured = measureJson(document);
+  ok = serializeJson(document, file) == measured;
+  expected += measured;
+  return ok;
+}
+
+bool AtomicJsonWriter::commit()
+{
+  if (!ok)
+    return false;
+  file.flush();
+  file.close();
+  File verification = LittleFS.open(temporary, "r");
+  const size_t stored = verification ? verification.size() : 0;
+  if (verification)
+    verification.close();
+  if (stored != expected || !LittleFS.rename(temporary, target))
+  {
+    LittleFS.remove(temporary);
+    ok = false;
+    return false;
+  }
+  committed = true;
+  return true;
+}
+
 namespace
 {
 bool restoreRollbackFile(const char *target, const char *rollback)

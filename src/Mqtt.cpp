@@ -99,7 +99,7 @@ boolean reconnect()
             {
                 continue;
             }
-            subscribeOnMqtt(sw.writeTopic);
+            subscribeOnMqtt(sw.writeTopic());
             sw.notifyState(StateOrigin::MQTT);
         }
         // Where the Home Assistant buttons and the zone-count number send to.

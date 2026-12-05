@@ -2,6 +2,37 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- ESP8266 web panel with a dozen features (reported with virtual switches):
+  `/config` never finished loading, saving stayed on «A guardar…», and a
+  backup restore was refused as «outra variante de hardware». Measured on a
+  bench ESP8266 with the cloud connected, from 0 to 10 virtual switches:
+  - Each actuator carried four 128-byte topic buffers and each sensor two.
+    They are now built when needed (`include/FeatureTopic.h`). Free heap with
+    six virtual switches went from 6.8 KB to 11.9 KB and the largest free
+    block from 3.7 KB to 11.3 KB.
+  - `GET /config` and `/backup` copied the reply twice inside the web server;
+    a failed copy went out as 200 with an empty body. Both now stream from the
+    one serialized copy, compact instead of pretty (about a third smaller).
+  - `POST /config` with ten features aborted out of memory (`abort oom` in
+    the pin plan) and then failed to persist. The raw request body is freed
+    once parsed, the ESP8266 answers `{result}` instead of echoing the whole
+    configuration, the panel no longer sends the read-only diagnostic fields,
+    and `persist()` writes the file one feature at a time through
+    `AtomicJsonWriter` (same bytes, same atomic rename) instead of building
+    the whole configuration in a second document.
+  - The panel gives up on a request after 20 s with a message instead of
+    waiting forever, and the restore checks the variant only when it knows
+    the device's (the firmware checks it again).
+
+### Para testers
+
+- Placas ESP8266 com muitas funções (por exemplo interruptores virtuais): o
+  painel volta a abrir e a guardar. Testado numa placa com 10 interruptores.
+
 ## [9.247] - 2026-12-04
 
 ### Added

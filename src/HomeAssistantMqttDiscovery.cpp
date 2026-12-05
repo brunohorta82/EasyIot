@@ -25,7 +25,7 @@ void createHaSwitch(Actuator &sw)
   JsonObject object = doc.to<JsonObject>();
   object["name"] = sw.name;
   object["uniq_id"] = uniqueId;
-  object["cmd_t"] = sw.writeTopic;
+  object["cmd_t"] = sw.writeTopic().c_str();
   JsonObject device = object["dev"].to<JsonObject>();
   device["ids"] = "OnOfre-" + String(config.chipId);
   device["name"] = config.nodeId;
@@ -41,7 +41,7 @@ void createHaSwitch(Actuator &sw)
 
   if (sw.isGarage())
   {
-    object["stat_t"] = sw.readTopic;
+    object["stat_t"] = sw.readTopic().c_str();
     object["pl_open"] = ActuatorState::OFF_OPEN;
     object["pl_cls"] = ActuatorState::ON_CLOSE;
     object["pl_stop"] = ActuatorState::STOP;
@@ -60,14 +60,14 @@ void createHaSwitch(Actuator &sw)
     object["dev_cla"] = "shutter";
     object["pos_open"] = ActuatorState::OFF_OPEN;
     object["pos_clsd"] = ActuatorState::ON_CLOSE;
-    object["pos_t"] = sw.readTopic;
-    object["set_pos_t"] = sw.writeTopic;
+    object["pos_t"] = sw.readTopic().c_str();
+    object["set_pos_t"] = sw.writeTopic().c_str();
     serializeJson(object, objectStr);
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/cover/" + uniqueId + "/config").c_str(), objectStr.c_str(), false);
   }
   else if (sw.isLight() || sw.isSwitch())
   {
-    object["stat_t"] = sw.readTopic;
+    object["stat_t"] = sw.readTopic().c_str();
     object["pl_on"] = ActuatorState::ON_CLOSE;
     object["pl_off"] = ActuatorState::OFF_OPEN;
     String family = sw.familyToText();
@@ -77,7 +77,7 @@ void createHaSwitch(Actuator &sw)
   }
   else if (sw.isGardenValve())
   {
-    object["stat_t"] = sw.readTopic;
+    object["stat_t"] = sw.readTopic().c_str();
     object["ic"] = "mdi:pipe-valve";
     object["pl_on"] = ActuatorState::ON_CLOSE;
     object["pl_off"] = ActuatorState::OFF_OPEN;
@@ -216,7 +216,7 @@ void addToHomeAssistant(Sensor &s)
   JsonObject object = doc.to<JsonObject>();
   object["name"] = s.name;
   object["uniq_id"] = s.uniqueId;
-  object["stat_t"] = s.readTopic;
+  object["stat_t"] = s.readTopic().c_str();
   object["avty_t"] = config.healthTopic;
   JsonObject device = object["dev"].to<JsonObject>();
   device["ids"] = "OnOfre-" + String(config.chipId);
@@ -858,7 +858,7 @@ void initHomeAssistantDiscovery()
 #endif
   for (auto &sw : config.actuatores)
   {
-    publishOnMqtt(sw.readTopic, String(sw.state).c_str(), true);
+    publishOnMqtt(sw.readTopic(), String(sw.state).c_str(), true);
     addToHomeAssistant(sw);
   }
   for (auto &ss : config.sensors)
@@ -874,7 +874,7 @@ void initHomeAssistantDiscovery()
     // retained publish deletes the retained state, so a Home Assistant starting
     // afterwards finds no value at all until the next reading.
     if (ss.state.length() > 0)
-      publishOnMqtt(ss.readTopic, ss.state.c_str(), true);
+      publishOnMqtt(ss.readTopic(), ss.state.c_str(), true);
   }
   // Last, and state before configs would be pointless: Home Assistant only
   // listens to a state topic once an entity claims it.
