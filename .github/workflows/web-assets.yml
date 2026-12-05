@@ -1,0 +1,35 @@
+name: Validate WebUI assets
+
+on:
+  pull_request:
+  push:
+    branches: [master, development]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - name: Install pinned WebUI tools
+        run: npm ci
+      - name: Verify generated headers match sources and firmware version
+        run: |
+          python3 tools/html_converter.py
+          if ! git diff --exit-code -- include/IndexHtml.h include/IndexJs.h include/StylesMinCss.h; then
+            echo '::error::WebUI headers are stale. Run npm ci and python3 tools/html_converter.py, then commit all changed headers.'
+            exit 1
+          fi

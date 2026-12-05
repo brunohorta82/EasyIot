@@ -17,7 +17,11 @@ on:
         default: false
 
 jobs:
+  web-assets:
+    uses: ./.github/workflows/web-assets.yml
+
   build:
+    needs: web-assets
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

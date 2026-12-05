@@ -311,3 +311,15 @@ USB data connection is required; WebUI recovery is no longer possible.
   - `RELEASE_NOTES_DRAFT.md`
 - Shell wrapper (macOS/Linux):
   - `tools/generate_release_notes.sh`
+
+## Generated WebUI release gate
+
+`Validate WebUI assets` runs on pull requests, pushes to master/development and
+manual dispatch. The OTA workflow also calls it before its build matrix; stale
+assets prevent that matrix from starting. Release/deployment triggers are unchanged.
+The check uses `npm ci`, regenerates all three headers with
+`python3 tools/html_converter.py`, and fails if any differs from Git. It runs
+independently of `SKIP_HTML_CONVERT`, so builds that reuse committed headers are
+covered too. After editing WebUI sources or changing the firmware version, run
+those same commands and commit the regenerated headers. The validation workflow
+has read-only repository permissions and uses no deployment secrets.
