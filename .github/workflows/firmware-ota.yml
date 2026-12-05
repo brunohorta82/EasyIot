@@ -39,6 +39,8 @@ jobs:
           # The Deye bridge (Bluetooth to the inverter's stick): its own partition
           # table, so it may only ever be handed its own image.
           - { env: ESP32C6_DEYE,             mcu: ESP32-C6-DEYE,   chip: esp32c6, flash_size: 4MB }
+          # The same bridge on an 8 MB C6, set up from the app over Bluetooth.
+          - { env: ESP32C6_DEYE_8M,          mcu: ESP32-C6-DEYE-8M, chip: esp32c6, flash_size: 8MB }
     steps:
       - uses: actions/checkout@v4
 

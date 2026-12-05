@@ -6,6 +6,23 @@
 #include <JustWifi.h>
 #else
 #include "nvs_flash.h"
+#ifdef ONOFRE_PROV_STARTS_BT_CONTROLLER
+#include "esp_bt.h"
+#endif
+#ifdef ONOFRE_BLE_PROV_DEBUG
+void bleProvDebugStart();
+#endif
+// Arduino 3.x renamed the provisioning constants and, on chips whose core
+// brings its own Bluetooth host, offers a handler that keeps the radio's
+// memory: this firmware starts another Bluetooth user after provisioning.
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+#define WIFI_PROV_SCHEME_BLE NETWORK_PROV_SCHEME_BLE
+#define WIFI_PROV_SECURITY_1 NETWORK_PROV_SECURITY_1
+#define ONOFRE_PROV_SCHEME_HANDLER NETWORK_PROV_SCHEME_HANDLER_NONE
+#define WIFI_PROV_STA_AUTH_ERROR NETWORK_PROV_WIFI_STA_AUTH_ERROR
+#else
+#define ONOFRE_PROV_SCHEME_HANDLER WIFI_PROV_SCHEME_HANDLER_FREE_BTDM
+#endif
 #endif
 #include "ConfigOnofre.h"
 #include "WebServer.h"
@@ -591,11 +608,26 @@ void beginBleProvison()
 
   WiFi.setSleep(true);
   WiFi.onEvent(SysProvEvent);
-  const char *service_key;
+  // Only the SoftAP scheme uses a key; BLE ignores it.
+  const char *service_key = nullptr;
   uint8_t uuid[16] = {0xb4, 0xdf, 0x5a, 0x1c, 0x3f, 0x6b, 0xf4, 0xbf,
                       0xea, 0x4a, 0x82, 0x03, 0x04, 0x90, 0x1a, 0x02};
-  WiFiProv.beginProvision(WIFI_PROV_SCHEME_BLE, WIFI_PROV_SCHEME_HANDLER_FREE_BTDM, WIFI_PROV_SECURITY_1, Provision::pop, snapshot.provisionId, service_key, uuid, false);
+#ifdef ONOFRE_PROV_STARTS_BT_CONTROLLER
+  // With NimBLE-Arduino linked in, protocomm's nimble_port_init() resolves to
+  // the library's copy, which leaves the controller to NimBLEDevice::init().
+  // Bring it up here, or the host faults inside the HCI transport setup.
+  if (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_IDLE)
+  {
+    esp_bt_controller_config_t btConfig = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
+    if (esp_bt_controller_init(&btConfig) != ESP_OK || esp_bt_controller_enable(ESP_BT_MODE_BLE) != ESP_OK)
+      return;
+  }
+#endif
+  WiFiProv.beginProvision(WIFI_PROV_SCHEME_BLE, ONOFRE_PROV_SCHEME_HANDLER, WIFI_PROV_SECURITY_1, Provision::pop, snapshot.provisionId, service_key, uuid, false);
   WiFiProv.printQR(snapshot.provisionId, Provision::pop, "ble");
+#ifdef ONOFRE_BLE_PROV_DEBUG
+  bleProvDebugStart();
+#endif
 #ifdef DEBUG_ONOFRE
   Log.info("%s Begin Provisioning using BLE" CR, tags::wifi);
 #endif
