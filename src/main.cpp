@@ -79,22 +79,22 @@ void logBootBanner()
   const String firmwareBuildDate = String(__DATE__ " " __TIME__);
   const String resetReason = deviceResetReason();
 
-  Log.info("----------------------------------------------" CR);
-  Log.info("%s Reset reason: %s" CR, tags::system, resetReason.c_str());
-  Log.info("%s Firmware Version: %s" CR, tags::system, firmwareVersion.c_str());
-  Log.info("----------------------------------------------" CR);
-  Log.info("%s Device: %s" CR, tags::build, config.nodeId);
-  Log.info("%s Version: %s" CR, tags::build, firmwareVersion.c_str());
-  Log.info("%s buildDate: %s" CR, tags::build, firmwareBuildDate.c_str());
+  Log.info(F("----------------------------------------------" CR));
+  Log.info(F("%s Reset reason: %s" CR), tags::system, resetReason.c_str());
+  Log.info(F("%s Firmware Version: %s" CR), tags::system, firmwareVersion.c_str());
+  Log.info(F("----------------------------------------------" CR));
+  Log.info(F("%s Device: %s" CR), tags::build, config.nodeId);
+  Log.info(F("%s Version: %s" CR), tags::build, firmwareVersion.c_str());
+  Log.info(F("%s buildDate: %s" CR), tags::build, firmwareBuildDate.c_str());
 #ifdef ESP8266
-  Log.info("%s MCU: ESP8266" CR, tags::build);
+  Log.info(F("%s MCU: ESP8266" CR), tags::build);
 #else
-  Log.info("%s MCU: ESP32" CR, tags::build);
+  Log.info(F("%s MCU: ESP32" CR), tags::build);
 #endif
-  Log.info("%s Mode: DEBUG" CR, tags::build);
-  Log.info("%s WEB_SECURE_ON: %s" CR, tags::build, webSecureState());
-  Log.info("%s Lang default: %s" CR, tags::build, langDefault());
-  Log.info("----------------------------------------------" CR);
+  Log.info(F("%s Mode: DEBUG" CR), tags::build);
+  Log.info(F("%s WEB_SECURE_ON: %s" CR), tags::build, webSecureState());
+  Log.info(F("%s Lang default: %s" CR), tags::build, langDefault());
+  Log.info(F("----------------------------------------------" CR));
 }
 } // namespace
 #endif
@@ -115,7 +115,7 @@ void checkInternalRoutines()
   if (requestedTemplateId != Template::NO_TEMPLATE)
   {
 #ifdef DEBUG_ONOFRE
-    Log.notice("%s Applying template: %d" CR, tags::system, requestedTemplateId);
+    Log.notice(F("%s Applying template: %d" CR), tags::system, requestedTemplateId);
 #endif
     if (!config.tryBeginFeatureAccess("templateApply"))
     {
@@ -130,7 +130,7 @@ void checkInternalRoutines()
         if (!config.persist())
         {
 #ifdef DEBUG_ONOFRE
-          Log.error("%s Template storage failed; restoring previous configuration" CR,
+          Log.error(F("%s Template storage failed; restoring previous configuration" CR),
                     tags::system);
 #endif
         }
@@ -142,7 +142,7 @@ void checkInternalRoutines()
       else
       {
 #ifdef DEBUG_ONOFRE
-        Log.error("%s Template change failed: %d" CR, tags::system, requestedTemplateId);
+        Log.error(F("%s Template change failed: %d" CR), tags::system, requestedTemplateId);
 #endif
         config.clearTemplateChangeRequest(requestedTemplateId);
         config.endFeatureAccess();
@@ -153,8 +153,8 @@ void checkInternalRoutines()
   if (config.isCloudIOSyncRequested())
   {
 #ifdef DEBUG_ONOFRE
-    Log.notice("%s CloudIO requested." CR, tags::system);
-    Log.info("----------------------------------------------" CR);
+    Log.notice(F("%s CloudIO requested." CR), tags::system);
+    Log.info(F("----------------------------------------------" CR));
 #endif
 #ifdef ESP32
     // Off this loop where there is a scheduler to put it on: the sync blocks
@@ -170,7 +170,7 @@ void checkInternalRoutines()
   if (config.isWifiScanRequested())
   {
 #ifdef DEBUG_ONOFRE
-    Log.notice("%s Scan Network." CR, tags::system);
+    Log.notice(F("%s Scan Network." CR), tags::system);
 #endif
     scanNewWifiNetworks();
   }
@@ -178,7 +178,7 @@ void checkInternalRoutines()
   if (config.isRestartRequested())
   {
 #ifdef DEBUG_ONOFRE
-    Log.notice("%s Restart requested." CR, tags::system);
+    Log.notice(F("%s Restart requested." CR), tags::system);
 #endif
     // Last thing before the restart: why, and what led to it, for the next boot
     // to send to the cloud (RestartReport).
@@ -190,7 +190,7 @@ void checkInternalRoutines()
   if (config.isLoadDefaultsRequested())
   {
 #ifdef DEBUG_ONOFRE
-    Log.notice("%s Load Defaults requested." CR, tags::system);
+    Log.notice(F("%s Load Defaults requested." CR), tags::system);
 #endif
     if (!config.tryBeginFeatureAccess("loadDefaults"))
     {
@@ -242,7 +242,7 @@ void checkInternalRoutines()
   if (config.takeAutoUpdateRequest())
   {
 #ifdef DEBUG_ONOFRE
-    Log.notice("%s Auto Update Request." CR, tags::system);
+    Log.notice(F("%s Auto Update Request." CR), tags::system);
 #endif
     if (!config.tryBeginFeatureAccess("autoUpdate"))
     {
@@ -259,7 +259,7 @@ void checkInternalRoutines()
       // stopped while their heap is still owned by the network stack.
       delay(100);
 #ifdef DEBUG_ONOFRE
-      Log.notice("%s OTA services stopped: heap=%u maxBlock=%u fragmentation=%u%%" CR,
+      Log.notice(F("%s OTA services stopped: heap=%u maxBlock=%u fragmentation=%u%%" CR),
                  tags::system,
                  ESP.getFreeHeap(),
                  ESP.getMaxFreeBlockSize(),
@@ -284,7 +284,7 @@ void checkInternalRoutines()
         if (!storeOtaFailureForRestart())
         {
 #ifdef DEBUG_ONOFRE
-          Log.error("%s OTA failure status could not be preserved" CR, tags::system);
+          Log.error(F("%s OTA failure status could not be preserved" CR), tags::system);
 #endif
         }
         config.requestRestart("atualizacao falhou");
@@ -306,7 +306,7 @@ void checkInternalRoutines()
   if (config.isReloadWifiRequested())
   {
 #ifdef DEBUG_ONOFRE
-    Log.notice("%s Loading wifi configuration..." CR, tags::system);
+    Log.notice(F("%s Loading wifi configuration..." CR), tags::system);
 #endif
 #if defined(ESP8266) || defined(LEGACY_PROVISON)
     reloadWiFiConfig();
@@ -319,12 +319,12 @@ void startFileSystem()
   if (!LittleFS.begin())
   {
 #ifdef DEBUG_ONOFRE
-    Log.error("%s File storage can't start" CR, tags::config);
+    Log.error(F("%s File storage can't start" CR), tags::config);
 #endif
     if (!LittleFS.format())
     {
 #ifdef DEBUG_ONOFRE
-      Log.error("%s Unable to format Filesystem, please ensure you built firmware with filesystem support." CR, tags::config);
+      Log.error(F("%s Unable to format Filesystem, please ensure you built firmware with filesystem support." CR), tags::config);
 #endif
     }
   }
@@ -358,7 +358,7 @@ void setup()
   {
     deviceLog("recuperacao pendente falhou");
 #ifdef DEBUG_ONOFRE
-    Log.error("%s Pending recovery failed; retained the previous configuration where possible." CR,
+    Log.error(F("%s Pending recovery failed; retained the previous configuration where possible." CR),
               tags::config);
 #endif
   }

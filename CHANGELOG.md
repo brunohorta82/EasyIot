@@ -2,6 +2,23 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- Keep boot and WebServer debug log format strings in flash through ArduinoLog's
+  flash-string overload, preserving message text and arguments. ESP8266_DEBUG
+  static RAM drops from 54,728 to 53,256 bytes, passing the unchanged 54,000-byte
+  guard with 744 bytes of margin. ESP8266-HAN_DEBUG uses 53,304 bytes; release
+  builds pass at 49,808 bytes (normal) and 49,856 bytes (HAN), against 50,000.
+  ESP32_DEBUG also builds; hardware validation remains pending.
+
+- Restore the explicit OneWire 2.3.8 dependency required by DallasTemperature
+  on shared ESP8266/ESP32 builds. Switching an existing PlatformIO project from
+  the explicit declaration to the indirect dependency can remove OneWire and
+  fail compilation with missing OneWire.h; fresh builds install it automatically.
+  ESP32-C6 retains its separate commit-pinned OneWire implementation.
+
 ## [9.248] - 2026-12-05
 
 ### Fixed
