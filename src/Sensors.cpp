@@ -88,6 +88,21 @@ PZEM004Tv30 *pzemV03On(uint8_t rx, uint8_t tx)
   pzemV03Tx = tx;
   return pzemV03;
 }
+} // namespace
+
+void releaseSensorDriversForUpdate()
+{
+  delete pzemV01;
+  pzemV01 = nullptr;
+  delete pzemV03;
+  pzemV03 = nullptr;
+  delete pzemV03Serial;
+  pzemV03Serial = nullptr;
+  pzemV01Rx = pzemV01Tx = pzemV03Rx = pzemV03Tx = 0xFF;
+}
+
+namespace
+{
 #endif
 
 struct DallasBus

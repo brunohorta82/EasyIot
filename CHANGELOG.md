@@ -2,6 +2,52 @@
 
 All notable changes to this project are documented in this file.
 
+## [9.249] - 2026-12-06
+
+### Fixed
+
+- ESP8266: an update image the board cannot boot is refused before it is
+  activated. The core's Updater only checked the first byte (0xE9) and the
+  flash size in the header; ESP32, ESP32-C3 and ESP32-C6 images share that
+  byte and their size field (0x30 = 8 MB on an ESP32) reads as 2 MB on an
+  ESP8266, so they were written, eboot copied them over the firmware and the
+  board never booted again -- recoverable only over USB. The panel's own
+  check was the same first byte. `include/OtaImage.h` now also requires
+  eboot's entry point in the ESP8266's IRAM and an ESP8266 application at
+  0x1000; it runs inside `Update.end()` as a signature verifier that expects
+  no signature, so it covers the cloud update, «Procurar atualização» and the
+  manual `.bin` upload. Every published ESP8266 image from 6.666 to 9.248
+  passes; the 9.248 ESP32, C3 and C6 images are refused.
+- ESP8266: «Atualizar para a 9.248» on a configured board (pzem-geral, with
+  a PZEM and a local MQTT broker) failed with «Memória insuficiente para
+  ligação TLS» and could never succeed. Before the TLS gate the update now
+  also frees the PZEM's serial port (kept for the whole boot since 9.246, in
+  the middle of the heap) and the mDNS responder. If the gate still fails,
+  the device leaves a mark in RTC memory and restarts, as it already did
+  after a failed update; the next boot clears the mark (one retry, never a
+  loop) and goes straight to the update once Wi-Fi is up, before the panel,
+  local MQTT, the cloud sync and the sensor drivers take the heap back.
+  Buttons and relays keep working meanwhile; without Wi-Fi in 90 s the boot
+  carries on as usual. No static RAM added (49,792 bytes, as 9.248).
+- ESP8266 setup network (captive portal): when the largest free block cannot
+  hold the page's 4 KB buffer, the request gets 503 instead of aborting the
+  board (`abort oom 4096B` in `AsyncResponseStream`, seen on 9.248 boards
+  that then came back in setup mode again and again).
+- Web panel: when the device refuses a manually uploaded image, the panel
+  shows the device's reason instead of a generic failure.
+
+### Para testers
+
+- ESP8266: a atualização já não falha com «Memória insuficiente para ligação
+  TLS»: liberta memória e, se preciso, reinicia e atualiza logo no arranque.
+- ESP8266: recusa imagens de outros chips (ESP32/C3/C6), que deixavam a placa
+  sem arrancar.
+- O painel mostra o motivo quando um envio por ficheiro é recusado.
+- A página de configuração responde com erro em vez de reiniciar quando falta
+  memória.
+- Escolham sempre a imagem da vossa própria placa; uma placa que deixou de
+  arrancar recupera-se por USB, sem perder a configuração.
+
 ## [9.248] - 2026-12-05
 
 ### Fixed

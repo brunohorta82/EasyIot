@@ -27,6 +27,9 @@ void bleProvDebugStart();
 #include "ConfigOnofre.h"
 #include "WebServer.h"
 #include "SetupPortal.h"
+#ifdef ESP8266
+#include "OtaBootRetry.h"
+#endif
 #ifndef NO_KNX
 #include <esp-knx-ip.h>
 #endif
@@ -493,6 +496,15 @@ void infoCallback(justwifi_messages_t code, char *parameter)
       dissableAP();
       delay(20);
     }
+    // A boot that retries an update which found too little heap goes straight
+    // to it: the panel, KNX, the cloud sync and its watchdog would take back
+    // the heap the restart freed. The update ends in a restart either way, and
+    // the next boot starts them as usual.
+    if (otabootretry::pending())
+    {
+      otabootretry::onWifiConnected();
+      break;
+    }
 #endif
     // The clock can only sync once there is a network, and anything scheduled
     // on the device depends on it.
@@ -689,6 +701,19 @@ void loopWiFi()
 #endif
 #endif
 
+#ifdef ESP8266
+  // An update retry at boot wants the heap mDNS would take; the request stays
+  // queued, and the device restarts after the update either way.
+  if (otabootretry::pending())
+    return;
+#endif
   if (takeMDNSRefreshRequest())
     refreshMDNS();
 }
+
+#ifdef ESP8266
+void stopMDNSForUpdate()
+{
+  MDNS.end();
+}
+#endif

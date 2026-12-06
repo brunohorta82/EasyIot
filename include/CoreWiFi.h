@@ -29,3 +29,8 @@ void scanNewWifiNetworks();
 void enableScan();
 bool wifiConnected();
 void refreshMDNS();
+#ifdef ESP8266
+/** Release the mDNS responder before an update: the device restarts after it
+ *  either way, and its buffers and UDP socket are heap TLS can use. */
+void stopMDNSForUpdate();
+#endif

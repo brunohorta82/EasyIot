@@ -36,6 +36,8 @@
 #include <ESP8266httpUpdate.h>
 #include <ESP8266mDNS.h>
 #include <WiFiClientSecureBearSSL.h>
+#include "OtaBootRetry.h"
+#include "OtaImageCheck.h"
 #endif
 // Requests a person is waiting on wait for the feature lease instead of failing
 // on the first collision. 300ms is far longer than any feature loop holds it,
@@ -233,6 +235,8 @@ AutoUpdateResult performUpdate()
   // disposable across an update (success reboots; failure starts a fresh log).
   // Reclaim it before HTTPClient and BearSSL begin their allocation sequence.
   deviceLogReleaseForUpdate();
+  // An image the ESP8266 cannot boot is refused before eboot is told to copy it.
+  otaImageCheckInstall();
   ESPhttpUpdate.onProgress([](int done, int total)
                            { otaStatus.percent = total > 0 ? (int)((int64_t)done * 100 / total) : 0; });
 #else
@@ -283,7 +287,23 @@ AutoUpdateResult performUpdate()
     {
       ret = HTTP_UPDATE_FAILED;
       otaTlsErrorCode = -1000;
-      strlcpy(otaTlsError, "Memória insuficiente para ligação TLS", sizeof(otaTlsError));
+      // Texts in flash: the ESP8266's static RAM is at its budget.
+      char line[kDeviceLogLineSize];
+      snprintf_P(line, sizeof(line), PSTR("atualizacao: heap %u B, bloco %u B"),
+                 (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxFreeBlockSize());
+      deviceLog("%s", line);
+      if (!otabootretry::usedThisBoot())
+      {
+        // The device restarts after this failure anyway. A fresh boot has the
+        // unfragmented heap this one lacks, so try once more there, before the
+        // panel, MQTT, the cloud and the sensors take it (OtaBootRetry.h).
+        otabootretry::request();
+        strncpy_P(otaTlsError, PSTR("Pouca memória: a atualização continua após reiniciar"), sizeof(otaTlsError) - 1);
+      }
+      else
+      {
+        strncpy_P(otaTlsError, PSTR("Memória insuficiente para ligação TLS"), sizeof(otaTlsError) - 1);
+      }
     }
 #else
     WiFiClientSecure client;
@@ -309,7 +329,14 @@ AutoUpdateResult performUpdate()
     otaStatus.state = OtaState::FAILED;
     deviceLog("atualizacao falhou");
 #ifdef ESP8266
-    if (otaTlsErrorCode != 0 && otaTlsError[0] != '\0')
+    if (otaImageCheckRefused())
+    {
+      // Said before anything else: a TLS detail would hide that the server
+      // handed over the wrong image.
+      otaImageCheckReason(otaStatus.error, sizeof(otaStatus.error));
+      deviceLog("%s", otaStatus.error);
+    }
+    else if (otaTlsErrorCode != 0 && otaTlsError[0] != '\0')
       strlcpy(otaStatus.error, otaTlsError, sizeof(otaStatus.error));
     else
       strlcpy(otaStatus.error, ESPhttpUpdate.getLastErrorString().c_str(), sizeof(otaStatus.error));
@@ -411,6 +438,18 @@ public:
 #ifdef ONOFRE_SETUP_PORTAL_API
     if (setupApiHandleRequest(request))
       return;
+#endif
+#ifdef ESP8266
+    // A phone on the setup network probes it again and again. With the AP, a
+    // scan and a station still retrying, the 4 KB below was not always there,
+    // and the failed new[] aborted the board ("abort oom 4096B" in
+    // AsyncResponseStream, 9.248): a device whose setup network kept
+    // disappearing. A busy answer lets the phone ask again instead.
+    if (ESP.getMaxFreeBlockSize() < 4096 + 1536)
+    {
+      request->send(503);
+      return;
+    }
 #endif
     // One modest allocation avoids the repeated grow/copy cycle that could
     // silently truncate the ESP8266 response before the form was appended.
@@ -1554,11 +1593,19 @@ void loadAPI()
 
               manualUpdateOwner = request;
               state->ownsUpdate = true;
+              // The panel shows this after a refused upload; what an earlier
+              // update left behind must not be read as this upload's reason.
+              otaStatus.error[0] = '\0';
+              if (otaStatus.state == OtaState::FAILED)
+                otaStatus.state = OtaState::IDLE;
 #ifdef DEBUG_ONOFRE
               Log.notice("%s Update Start: %s" CR, tags::system, filename.c_str());
 #endif
 #ifdef ESP8266
               Update.runAsync(true);
+              // The panel checks only the first byte, which every ESP32-family
+              // image shares; the firmware has to tell them apart itself.
+              otaImageCheckInstall();
 #endif
               if (!Update.begin((ESP.getFreeSketchSpace() - 0x1000) & 0xFFFFF000))
               {
@@ -1604,6 +1651,13 @@ void loadAPI()
                 Update.printError(Serial);
                 deviceLog("envio .bin: verificacao final falhou (erro %d) aos %u bytes", (int)Update.getError(),
                           (unsigned)(index + len));
+#ifdef ESP8266
+                if (otaImageCheckRefused())
+                {
+                  otaImageCheckReason(otaStatus.error, sizeof(otaStatus.error));
+                  deviceLog("%s", otaStatus.error);
+                }
+#endif
               }
             }
           });
