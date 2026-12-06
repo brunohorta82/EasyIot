@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [9.249] - 2026-12-06
 
 ### Fixed
 
@@ -33,13 +33,20 @@ All notable changes to this project are documented in this file.
   hold the page's 4 KB buffer, the request gets 503 instead of aborting the
   board (`abort oom 4096B` in `AsyncResponseStream`, seen on 9.248 boards
   that then came back in setup mode again and again).
+- Web panel: when the device refuses a manually uploaded image, the panel
+  shows the device's reason instead of a generic failure.
 
 ### Para testers
 
-- ESP8266 que dizia «Memória insuficiente para ligação TLS» ao atualizar:
-  agora reinicia e faz a atualização logo no arranque, sozinho.
-- Enviar por engano o ficheiro de outra placa (ESP32) para um ESP8266 já não
-  o deixa morto: o envio é recusado e o firmware anterior continua.
+- ESP8266: a atualização já não falha com «Memória insuficiente para ligação
+  TLS»: liberta memória e, se preciso, reinicia e atualiza logo no arranque.
+- ESP8266: recusa imagens de outros chips (ESP32/C3/C6), que deixavam a placa
+  sem arrancar.
+- O painel mostra o motivo quando um envio por ficheiro é recusado.
+- A página de configuração responde com erro em vez de reiniciar quando falta
+  memória.
+- Escolham sempre a imagem da vossa própria placa; uma placa que deixou de
+  arrancar recupera-se por USB, sem perder a configuração.
 
 ## [9.248] - 2026-12-05
 
