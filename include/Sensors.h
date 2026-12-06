@@ -61,6 +61,13 @@ constexpr unsigned int PZEM_V01_TX{26u};
 #endif
 } // namespace SensorRuntimePins
 
+#ifdef ESP8266
+/** Free the serial ports the PZEM readers keep for the whole boot (~2.5 KB of
+ *  SoftwareSerial buffers each, sitting in the middle of the heap) before an
+ *  update asks BearSSL for one large block. The next reading builds them again
+ *  if the update fails and the device carries on. */
+void releaseSensorDriversForUpdate();
+#endif
 class Sensor
 {
 public:

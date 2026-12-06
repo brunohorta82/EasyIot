@@ -8,6 +8,10 @@
 #include "Mqtt.h"
 #include "Persistence.h"
 #include "LedStrip.h"
+#ifdef ESP8266
+#include "OtaBootRetry.h"
+#include "Sensors.h"
+#endif
 #if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "Boiler.h"
 #include "RoomThermostat.h"
@@ -254,6 +258,11 @@ void checkInternalRoutines()
 #ifdef ESP8266
       disconnectMqttForUpdate();
       disconnectCloudIOForUpdate();
+      // The device restarts after the update whatever its result, so anything
+      // that only holds heap can go: a PZEM's serial port (since 9.246 kept for
+      // the whole boot, in the middle of the heap) and the mDNS responder.
+      releaseSensorDriversForUpdate();
+      stopMDNSForUpdate();
       // AsyncTCP releases its PCB/buffers from deferred callbacks. Yield briefly
       // before measuring the OTA gate; otherwise the log can say the services
       // stopped while their heap is still owned by the network stack.
@@ -267,6 +276,9 @@ void checkInternalRoutines()
 #endif
 #endif
       const AutoUpdateResult updateResult = performUpdate();
+#ifdef ESP8266
+      otabootretry::finish();
+#endif
       if (updateResult == AutoUpdateResult::UPDATED)
       {
         // The updater normally reboots on success. Keep an explicit fallback
@@ -369,6 +381,11 @@ void setup()
   // request a controlled restart before the new snapshot becomes active.
   initializeWebAuthCredentials();
   recordBoot();
+#ifdef ESP8266
+  // After recordBoot(): the restart report is read first, the retry mark lives
+  // just after it in RTC memory.
+  otabootretry::takeAtBoot();
+#endif
 #ifdef DEBUG_ONOFRE
   logBootBanner();
 #endif
@@ -410,7 +427,19 @@ void loop()
 
   checkInternalRoutines();
   loopWiFi();
-  if (!config.isAutoUpdateRequested())
+#ifdef ESP8266
+  otabootretry::loop();
+  // While a boot retries an update, buttons and relays keep working; what takes
+  // heap -- the panel's services, local MQTT, sensor drivers -- waits for it.
+  const bool holdForUpdate = otabootretry::pending();
+#else
+  const bool holdForUpdate = false;
+#endif
+  if (!config.isAutoUpdateRequested() && holdForUpdate)
+  {
+    config.loopActuators();
+  }
+  else if (!config.isAutoUpdateRequested())
   {
     webserverServicesLoop();
     loopMqtt();
