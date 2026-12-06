@@ -1593,6 +1593,11 @@ void loadAPI()
 
               manualUpdateOwner = request;
               state->ownsUpdate = true;
+              // The panel shows this after a refused upload; what an earlier
+              // update left behind must not be read as this upload's reason.
+              otaStatus.error[0] = '\0';
+              if (otaStatus.state == OtaState::FAILED)
+                otaStatus.state = OtaState::IDLE;
 #ifdef DEBUG_ONOFRE
               Log.notice("%s Update Start: %s" CR, tags::system, filename.c_str());
 #endif

@@ -3489,7 +3489,17 @@ function uploadFirmware(btn) {
     };
     // The backend now returns a truthful status before scheduling a restart.
     // Sending every byte is not proof that flash finalization succeeded.
-    xhr.onload = () => done(xhr.status === 200);
+    xhr.onload = () => {
+      done(xhr.status === 200);
+      // 500 is the device refusing the image at the end. It says why (an image
+      // for another chip, an incomplete file), and "try again" alone would send
+      // the same wrong file a second time.
+      if (xhr.status !== 500) return;
+      readConfig().then((c) => {
+        if (c.ota && c.ota.error)
+          msg.textContent = "O envio falhou: " + c.ota.error + ". O firmware anterior continua ativo.";
+      }).catch(() => {});
+    };
     xhr.onerror = () => done(false);
     xhr.send(form);
   }
