@@ -524,7 +524,7 @@ void Sensor::publishDeyeState(const deye::PollResult &result)
     // Run state stays "normal" while the inverter is off grid on overvoltage;
     // this is the flag that tells.
     bool gridStop = false;
-    if (solarman::deyeGridStop(r, gridStop))
+    if (solarman::deyeGridStop(r, result.hasInverterState ? &result.inverterState : nullptr, gridStop))
       obj["gridStop"] = gridStop;
     addDeyeDetail(obj["detail"].to<JsonObject>(), r.detail);
   }

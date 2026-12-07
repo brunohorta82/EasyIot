@@ -54,7 +54,7 @@ const RegisterBlock kThreePhaseBlocks[] = {
     {0x0256, 12}, // grid L1..L3 voltage, internal CT, frequency (0x0261)
     {0x0265, 13}, // external CT L1..L3 and total (0x026B), grid L1..L3 and total
     {0x0273, 12}, // inverter output L1..L3 voltage and power, frequency
-    {0x0280, 14}, // UPS, load L1..L3 voltage and power, load total (0x028D)
+    {0x0280, 14}, // UPS L1..L3 and total power (0x0280..0x0283), load voltage and power, load consumption total (0x028D)
     {0x02A0, 12}, // PV1..PV4 power, voltage, current
 };
 // 1P: taken from the ha-solarman `deye_hybrid` definition. NOT verified on
@@ -372,6 +372,18 @@ bool decodeDeye(DeyeModel model, const uint16_t *registers, size_t count,
     d.dcTemperature = r.temperature(0x021C);
     d.acTemperature = r.temperature(0x021D);
     d.batteryTemperature = r.temperature(0x024A);
+    // House load. ha-solarman deye_p3 reads it from the UPS ("Load UPS")
+    // registers 0x0280..0x0282 (L1..L3) and 0x0283 (total), as the home
+    // installation's HA does. The older SG04LP3 / SG05LP3 map used 0x028A..0x028D
+    // ("Load Consumption", hidden in deye_p3), which can read 0 on some inverters
+    // while the house draws power. The UPS figures win; 0x028A..0x028D stay as the
+    // fallback when every UPS register is 0.
+    int16_t ups[3];
+    for (uint16_t p = 0; p < 3; p++)
+      ups[p] = r.s16(0x0280 + p);
+    const int16_t upsTotal = r.s16(0x0283);
+    const int32_t upsSum = static_cast<int32_t>(ups[0]) + ups[1] + ups[2];
+    const bool upsLoad = upsTotal != 0 || upsSum != 0;
     for (uint16_t p = 0; p < 3; p++)
     {
       d.gridVoltage[p] = r.u16(0x0256 + p) / 10.0;
@@ -380,7 +392,7 @@ bool decodeDeye(DeyeModel model, const uint16_t *registers, size_t count,
       d.outputVoltage[p] = r.u16(0x0273 + p) / 10.0;
       d.inverterPower[p] = r.s16(0x0279 + p);
       d.loadVoltage[p] = r.u16(0x0284 + p) / 10.0;
-      d.loadPower[p] = r.s16(0x028A + p);
+      d.loadPower[p] = upsLoad ? ups[p] : r.s16(0x028A + p);
     }
     d.hasInternalCt = true;
     d.internalCtPower = r.s16(0x025F);
@@ -410,7 +422,7 @@ bool decodeDeye(DeyeModel model, const uint16_t *registers, size_t count,
     out.frequency = r.u16(0x0261) / 100.0;
     // External CT total: positive = buying from the grid, negative = selling.
     out.grid = r.s16(0x026B);
-    out.load = r.s16(0x028D);
+    out.load = upsTotal != 0 ? upsTotal : (upsSum != 0 ? upsSum : r.s16(0x028D));
     out.pv = static_cast<int32_t>(r.u16(0x02A0)) + r.u16(0x02A1) +
              r.u16(0x02A2) + r.u16(0x02A3);
   }
@@ -473,7 +485,8 @@ bool decodeDeye(DeyeModel model, const uint16_t *registers, size_t count,
   return true;
 }
 
-bool deyeGridStop(const DeyeReading &reading, bool &stopped)
+bool deyeGridStop(const DeyeReading &reading, const DeyeStatus *status,
+                  bool &stopped)
 {
   const DeyeDetail &d = reading.detail;
   if (d.phases == 0 || d.phases > kMaxDeyePhases)
@@ -482,7 +495,17 @@ bool deyeGridStop(const DeyeReading &reading, bool &stopped)
   for (uint8_t p = 0; p < d.phases; p++)
     if (d.gridVoltage[p] >= kGridStopVoltage)
       overvoltage = true;
-  stopped = overvoltage && reading.grid == 0 && reading.load == 0;
+  if (status != nullptr)
+  {
+    // The inverter says it itself: its grid relay is open.
+    stopped = overvoltage && !status->gridRelay;
+    return true;
+  }
+  // No status: nothing is moving anywhere (house, UPS, grid, inverter output)
+  // while a phase is over the limit. Load alone is not enough: it reads 0 on
+  // some models while the house draws power.
+  stopped = overvoltage && reading.grid == 0 && reading.load == 0 &&
+            d.upsPower == 0 && d.inverterPowerTotal == 0;
   return true;
 }
 

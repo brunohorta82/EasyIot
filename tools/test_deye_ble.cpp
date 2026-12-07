@@ -268,7 +268,7 @@ static void testPollThroughTheSharedMap(solarman::DeyeModel model)
     CHECK(d.detail.inverterPowerTotal == 0x027C);
     CHECK(near(d.detail.dcTemperature, (0x021C - 1000) / 10.0));
     CHECK(near(d.detail.gridVoltage[2], 0x0258 / 10.0));
-    CHECK(d.load == 0x028D);
+    CHECK(d.load == 0x0283);
     CHECK(d.grid == 0x026B);
     CHECK(d.batteryPower == 0x024E);
     CHECK(d.soc == 0x024C);

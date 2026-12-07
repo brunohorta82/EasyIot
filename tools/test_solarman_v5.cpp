@@ -260,7 +260,7 @@ static void testThreePhaseMap()
   CHECK(near(d.gridVoltage, 0x0256 / 10.0));
   CHECK(near(d.frequency, 0x0261 / 100.0));
   CHECK(d.grid == 0x026B);
-  CHECK(d.load == 0x028D);
+  CHECK(d.load == 0x0283); // the UPS total, as ha-solarman deye_p3
   CHECK(d.pv == 0x02A0 + 0x02A1 + 0x02A2 + 0x02A3);
   CHECK(!decodeDeye(DeyeModel::THREE_PHASE, regs.data(), regs.size() - 1, d));
 
@@ -338,7 +338,7 @@ static void testThreePhaseDetail()
     CHECK(near(d.outputVoltage[p], (0x0273 + p) / 10.0));
     CHECK(d.inverterPower[p] == 0x0279 + p);
     CHECK(near(d.loadVoltage[p], (0x0284 + p) / 10.0));
-    CHECK(d.loadPower[p] == 0x028A + p);
+    CHECK(d.loadPower[p] == 0x0280 + p); // the UPS L1..L3
   }
   CHECK(d.hasInternalCt && d.internalCtPower == 0x025F);
   CHECK(d.externalCtPowerTotal == 0x026B && d.externalCtPowerTotal == r.grid);
@@ -413,35 +413,125 @@ static void testSinglePhaseDetail()
   (void)blocks;
 }
 
-// The bench case: L3 at 254 V, grid 0 and load 0 while run state says normal.
+// Overwrites one register of a three-phase poll, by address.
+static void setRegister(std::vector<uint16_t> &regs, uint16_t address, int16_t value)
+{
+  size_t n = 0;
+  const RegisterBlock *blocks = deyeBlocks(DeyeModel::THREE_PHASE, n);
+  size_t base = 0;
+  for (size_t b = 0; b < n; b++)
+  {
+    if (address >= blocks[b].start && address < blocks[b].start + blocks[b].count)
+    {
+      regs[base + (address - blocks[b].start)] = static_cast<uint16_t>(value);
+      return;
+    }
+    base += blocks[b].count;
+  }
+  CHECK(false); // the address is not read
+}
+
+// The house load comes from the UPS registers (0x0280..0x0283); the old
+// 0x028A..0x028D only when every UPS register is 0.
+static void testThreePhaseLoad()
+{
+  std::vector<uint16_t> regs;
+  fillWithAddresses(DeyeModel::THREE_PHASE, regs);
+  DeyeReading r;
+  // The home inverter: 711 / 65 / 263 W per phase (total 1039 W), while the old
+  // load register reads 0.
+  setRegister(regs, 0x0280, 711);
+  setRegister(regs, 0x0281, 65);
+  setRegister(regs, 0x0282, 263);
+  setRegister(regs, 0x0283, 1039);
+  for (uint16_t a = 0x028A; a <= 0x028D; a++)
+    setRegister(regs, a, 0);
+  CHECK(decodeDeye(DeyeModel::THREE_PHASE, regs.data(), regs.size(), r));
+  CHECK(r.load == 1039);
+  CHECK(r.detail.loadPower[0] == 711 && r.detail.loadPower[1] == 65 && r.detail.loadPower[2] == 263);
+  CHECK(r.detail.upsPower == 1039);
+
+  // A total of 0 with phase figures: their sum.
+  setRegister(regs, 0x0283, 0);
+  CHECK(decodeDeye(DeyeModel::THREE_PHASE, regs.data(), regs.size(), r));
+  CHECK(r.load == 1039);
+
+  // The UPS registers all 0 (an older model): the old registers.
+  setRegister(regs, 0x0280, 0);
+  setRegister(regs, 0x0281, 0);
+  setRegister(regs, 0x0282, 0);
+  setRegister(regs, 0x028A, 300);
+  setRegister(regs, 0x028B, 200);
+  setRegister(regs, 0x028C, 100);
+  setRegister(regs, 0x028D, 600);
+  CHECK(decodeDeye(DeyeModel::THREE_PHASE, regs.data(), regs.size(), r));
+  CHECK(r.load == 600);
+  CHECK(r.detail.loadPower[0] == 300 && r.detail.loadPower[1] == 200 && r.detail.loadPower[2] == 100);
+
+  // Everything 0: 0, not an error.
+  setRegister(regs, 0x028D, 0);
+  CHECK(decodeDeye(DeyeModel::THREE_PHASE, regs.data(), regs.size(), r));
+  CHECK(r.load == 0);
+}
+
+// The bench case: L3 at 254 V while the inverter has left the grid.
 static void testGridStop()
 {
   DeyeReading r;
   memset(&r, 0, sizeof(r));
   bool stopped = true;
-  CHECK(!deyeGridStop(r, stopped)); // no per-phase voltages: unknown
+  CHECK(!deyeGridStop(r, nullptr, stopped)); // no per-phase voltages: unknown
   CHECK(stopped);
   r.detail.phases = 3;
   r.detail.gridVoltage[0] = 236.0;
   r.detail.gridVoltage[1] = 241.5;
   r.detail.gridVoltage[2] = 254.0;
-  CHECK(deyeGridStop(r, stopped) && stopped);
+
+  // With the status read: the grid relay decides, whatever the readings say.
+  DeyeStatus st;
+  memset(&st, 0, sizeof(st));
+  st.gridRelay = false;
+  r.load = 640; // the UPS keeps feeding the house off grid
+  CHECK(deyeGridStop(r, &st, stopped) && stopped);
+  st.gridRelay = true; // connected: not stopped, even with load and grid at 0
+  r.load = 0;
+  CHECK(deyeGridStop(r, &st, stopped) && !stopped);
+  st.gridRelay = false;
+  r.detail.gridVoltage[2] = 252.9; // relay open but no overvoltage
+  CHECK(deyeGridStop(r, &st, stopped) && !stopped);
   r.detail.gridVoltage[2] = kGridStopVoltage; // the limit counts
-  CHECK(deyeGridStop(r, stopped) && stopped);
-  r.detail.gridVoltage[2] = 252.9;
-  CHECK(deyeGridStop(r, stopped) && !stopped);
-  r.detail.gridVoltage[2] = 258.0;
+  CHECK(deyeGridStop(r, &st, stopped) && stopped);
+
+  // The home inverter at 12:18: 248.8 V on L3, connected, load 1.04 kW.
+  r.detail.gridVoltage[2] = 248.8;
+  st.gridRelay = true;
+  r.load = 1039;
+  r.grid = 21;
+  CHECK(deyeGridStop(r, &st, stopped) && !stopped);
+
+  // Without a status: only when nothing moves anywhere.
+  r.detail.gridVoltage[2] = 254.0;
+  r.load = 0;
+  r.grid = 0;
+  CHECK(deyeGridStop(r, nullptr, stopped) && stopped);
+  r.detail.upsPower = 1039; // the UPS is feeding the house: not stopped
+  CHECK(deyeGridStop(r, nullptr, stopped) && !stopped);
+  r.detail.upsPower = 0;
+  r.detail.inverterPowerTotal = 900;
+  CHECK(deyeGridStop(r, nullptr, stopped) && !stopped);
+  r.detail.inverterPowerTotal = 0;
   r.load = 640; // still feeding the house: not stopped
-  CHECK(deyeGridStop(r, stopped) && !stopped);
+  CHECK(deyeGridStop(r, nullptr, stopped) && !stopped);
   r.load = 0;
   r.grid = -15;
-  CHECK(deyeGridStop(r, stopped) && !stopped);
+  CHECK(deyeGridStop(r, nullptr, stopped) && !stopped);
   r.grid = 0;
   // Split-phase: only L1/L2 count, whatever sits in the unused L3 slot.
   r.detail.phases = 2;
-  CHECK(deyeGridStop(r, stopped) && !stopped);
+  r.detail.gridVoltage[1] = 241.0;
+  CHECK(deyeGridStop(r, nullptr, stopped) && !stopped);
   r.detail.gridVoltage[1] = 253.4;
-  CHECK(deyeGridStop(r, stopped) && stopped);
+  CHECK(deyeGridStop(r, nullptr, stopped) && stopped);
 }
 
 static void testSerial()
@@ -573,6 +663,7 @@ int main()
   testSinglePhaseMap();
   testThreePhaseDetail();
   testSinglePhaseDetail();
+  testThreePhaseLoad();
   testGridStop();
   testSerial();
   testStatusMap(DeyeModel::THREE_PHASE, 0x01F4, 0x0229, 0x0228);
