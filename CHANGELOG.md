@@ -26,8 +26,49 @@ All notable changes to this project are documented in this file.
   - `LED_STRIP_README.md`: how to flash over USB-C, back up the original WLED
     flash first (`esptool.py read_flash 0 0x400000`) and erase on the first
     flash.
-  - Not included yet: RGBW strips, PWM outputs (GPIO25/26/27), the microphone
-    (GPIO36).
+  - Not included yet: PWM outputs (GPIO25/26/27), the microphone (GPIO36).
+- LED strip: the same one-wire strip types as WLED, on NeoPixelBus (the library
+  WLED uses) instead of Adafruit NeoPixel. Pinned: `makuna/NeoPixelBus@2.8.4` on
+  the Arduino 2.x envs (ESP32, ESP32-C3: RMT channel 0); the C6 uses the
+  library's CORE3 branch at `76afe83`, whose RMT method runs on IDF 5's new
+  driver (2.8.4 has only bit-bang on the C6, and its RMT method uses the legacy
+  driver that IDF 5 refuses next to the new one).
+  - Types (`stripType`, stored as `ty`; indices are append-only): 0 WS2812B /
+    WS2813 / WS2815 (800 kHz), 1 WS2811 400 kHz, 2 SK6812 RGB, 3 GS8208,
+    4 TM1914, 5 SK6812 RGBW, 6 WS2814 RGBW/RGBWW, 7 TM1814 RGBW, 8 UCS8904 RGBW
+    (16 bits per channel).
+  - Colour order GRB, RGB, BRG, RBG, GBR, BGR (`colorOrder`, same indices as
+    since 9.225; a name such as `"BRG"` is also accepted). It is now applied in
+    software, so changing it no longer rebuilds the output.
+  - RGBW strips: a white channel derived from the colour with WLED's modes
+    (`whiteMode`: none, brighter, accurate, dual, max; stored as `wm`) and a
+    manual white value (`white` 0-255, stored as `wh`; also read from
+    `color.w`). As in WLED, the manual value only acts in "none" and "dual".
+  - `led/state` (and the cloud status) gains `white` and `color.w`, and
+    `color_mode` becomes `rgbw`, for RGBW strips only; RGB strips publish
+    exactly what they did. Home Assistant discovery announces RGBW strips with
+    the `rgbw` colour mode, and is sent again when a strip changes between RGB
+    and RGBW.
+  - A `/led.json` saved by an older firmware has no `ty`, `wm` or `wh` and loads
+    as WS2812B with its saved order and no white: exactly what it drove before.
+    Unknown values (from a newer firmware) fall back to the same defaults.
+  - Panel: "Tipo de fita" and, for RGBW, "Canal branco" in the strip's settings,
+    and a "Branco" slider next to the brightness (shown only where it acts).
+    The strip test now also lights the white channel on RGBW strips. The labels
+    of these lists, the colour orders and the palettes now come from
+    `/ledstate` (`types`, `whiteModes`, `orders`, `palettes`) instead of the
+    panel's script, which every board embeds: the ESP8266 image, which has no
+    strip, is 48 bytes smaller rather than larger.
+  - `tools/test_led_types.py` (+ `test_led_types.cpp`): parsing, old-config
+    defaults, wire order, white calculation, and the panel/firmware lists.
+
+### Para testers
+
+- A fita LED passa a usar a mesma biblioteca do WLED e aceita os mesmos tipos de fita de um fio: WS2812B, WS2813, WS2815, WS2811 a 400 kHz, SK6812, GS8208 e TM1914.
+- As fitas RGBW também funcionam: SK6812 RGBW, WS2814, TM1814 e UCS8904, com um controlo de branco no painel da placa.
+- Nas definições da fita há agora o tipo de fita, a ordem das cores e, nas RGBW, a forma como o branco é calculado a partir da cor.
+- Uma fita que já estava configurada continua igual depois de atualizar, sem precisar de mexer em nada.
+- O botão «Testar fita» mostra vermelho, verde e azul pela ordem certa e, nas fitas RGBW, também branco.
 
 ## [9.249] - 2026-12-06
 

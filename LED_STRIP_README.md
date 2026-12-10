@@ -33,8 +33,7 @@ firmware (`-D LED_STRIP_PIN=16`, `-D LED_STRIP_BUTTON_PIN=0`).
 
 - **Fita:** no painel, em Nova função → **Fita LED**, o GPIO16 aparece à cabeça da lista (só para a fita) e vem escolhido.
   É o único pino que a fita aceita além dos da lista geral; relés, estores e sensores continuam sem o poder usar.
-  Fitas de um fio (WS2811, WS2812B, WS2815…), de 3 canais. Ainda não há RGBW (SK6812, WS2814), saídas PWM
-  (GPIO25/26/27) nem microfone (GPIO36).
+  Fitas de um fio, RGB ou RGBW (ver **Tipos de fita**). Ainda não há saídas PWM (GPIO25/26/27) nem microfone (GPIO36).
 - **Tecla (GPIO0):** toque curto liga/desliga a fita; carregar cerca de 1 s e largar passa ao preset seguinte (ou, sem
   presets guardados, à cor seguinte); carregar **10 s** e largar (antes dos 30 s) repõe o dispositivo de fábrica, o mesmo que o botão do painel
   (apaga a configuração e reinicia, também sem fita criada). A reposição só acontece ao largar: carregar mais de 30 s não
@@ -79,6 +78,33 @@ dados (um cabo só de carga não aparece como porta série).
   reduzir. É uma estimativa: deixa uma margem para a fonte, e não substitui um fusível.
 - Por MQTT: `"transition": 400`, `"limit": 2000` (mA) e `"maPerLed": 60`.
 
+## Tipos de fita
+Os mesmos tipos de um fio que o WLED, com a biblioteca NeoPixelBus (a do WLED). Na janela da rodinha, em
+**Ajuste de cores**, escolhe o **Tipo de fita** (vem escrito na fita ou na caixa):
+
+| Tipo | Canais | Notas |
+|---|---|---|
+| WS2812B / WS2813 / WS2815 (800 kHz) | RGB | o tipo de sempre; WS2811 a 800 kHz também é este |
+| WS2811 (400 kHz) | RGB | WS2811 no modo lento |
+| SK6812 RGB | RGB | |
+| GS8208 | RGB | |
+| TM1914 | RGB | sinal invertido; usa só a entrada DIN |
+| SK6812 RGBW | RGBW | |
+| WS2814 RGBW / RGBWW | RGBW | |
+| TM1814 RGBW | RGBW | sinal invertido; corrente de 22,5 mA por canal, como no WLED |
+| UCS8904 RGBW | RGBW | 16 bits por canal |
+
+Uma fita configurada antes desta versão continua como WS2812B, com a ordem de cores que tinha.
+
+**Canal branco (só RGBW)**, como o «auto white» do WLED: *Nenhum* (só o branco manual), *Mais brilho* (branco =
+o menor dos três canais, a cor fica igual), *Preciso* (o mesmo branco, tirado à cor), *Duplo* (o branco manual quando
+está acima de 0, senão como *Mais brilho*) e *Máximo* (branco = o maior dos três canais). O slider **Branco** só
+aparece onde atua, em *Nenhum* e *Duplo*; nos outros modos o branco vem da cor.
+
+Por MQTT: `"stripType": 0..8` (ou o nome, p. ex. `"SK6812_RGBW"`), `"whiteMode": 0..4` (ou `"accurate"`),
+`"white": 0..255`, e o Home Assistant pode mandar `"color": {"r":..,"g":..,"b":..,"w":..}`. O estado das fitas RGBW
+leva `"white"` e `color.w`, com `"color_mode": "rgbw"`; o das fitas RGB fica igual ao que era.
+
 ## Ajuste de cores
 Na janela da rodinha, em **Ajuste de cores**:
 - **Ordem das cores:** se o vermelho sair verde ou azul, escolhe outra (GRB é o normal nas WS2812B). Aplica-se logo, sem reiniciar.
@@ -86,7 +112,8 @@ Na janela da rodinha, em **Ajuste de cores**:
   com um pouco de verde ou azul fica rosa. Com a gama, as cores ficam mais fiéis e as transições mais naturais.
 - **Vermelho, verde e azul (%):** balanço de brancos. Baixa o verde e o azul se o vermelho sair rosado, ou o canal que
   domina se o branco sair com cor. O consumo estimado e o limite de corrente já contam com estes ajustes.
-- Por MQTT: `"colorOrder": 0..5`, `"gamma": 10|22|28` e `"cal": [100, 90, 80]`.
+- Por MQTT: `"colorOrder": 0..5` (GRB, RGB, BRG, RBG, GBR, BGR; ou o nome, p. ex. `"BRG"`), `"gamma": 10|22|28` e
+  `"cal": [100, 90, 80]`.
 
 ## Efeitos (31)
 Fixo, Piscar, Respirar, Arco-íris, Varrimento, Perseguição, Scanner, Cintilar, Fogo, Meteoro, Estroboscópio,
@@ -104,7 +131,8 @@ efeito, velocidade, intensidade e número de LEDs, e funciona bem no telemóvel.
 API: `GET /led/state` e `POST /led/set` (o mesmo JSON do MQTT).
 
 ## Home Assistant
-Aparecem sozinhos: uma luz **Fita LED** (cor, brilho, efeito) e dois sliders, **Velocidade** e **Intensidade**.
+Aparecem sozinhos: uma luz **Fita LED** (cor, brilho, efeito; numa fita RGBW, em modo `rgbw`, com o branco) e dois
+sliders, **Velocidade** e **Intensidade**.
 Os 31 efeitos aparecem na lista de efeitos da luz, com os nomes em inglês (Static, Blink, Breathe, …, TwinkleFox, TwinkleCat).
 Para a Alexa, a integração é pela nuvem: depois de adotada, a fita aparece como luz com ligar/desligar,
 brilho e cor. Efeitos e segmentos não têm vocabulário na Alexa e ficam no painel e no Home Assistant.
