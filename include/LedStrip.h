@@ -41,6 +41,9 @@ bool ledStripQueueCommand(JsonVariantConst json);
 int ledStripCreate(const char *name, int pin, int count);
 /** Remove the feature; the main loop releases the strip itself. */
 void ledStripRemove();
+/** The strip pin the build names with -D LED_STRIP_PIN (SP803E: GPIO16), or -1.
+ *  Accepted for the strip only; the panel offers it only for the strip. */
+int ledStripBoardPin();
 /** Is this pin the strip's? Keeps any other feature from claiming it. */
 bool ledStripUsesPin(unsigned int pin);
 /** KNX write from the bus. True when the address is the strip's; the main loop applies it. */
@@ -58,6 +61,7 @@ const char *ledStripCloudWriteTopic();
 void ledStripFeatureJson(JsonArray features);
 #else
 inline bool ledStripUsesPin(unsigned int) { return false; }
+inline int ledStripBoardPin() { return -1; }
 inline void ledStripConfigJson(JsonVariant) {}
 inline void ledStripCloudTopics(const char *, const char *) {}
 inline const char *ledStripCloudWriteTopic() { return ""; }

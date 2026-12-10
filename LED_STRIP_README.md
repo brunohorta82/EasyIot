@@ -6,7 +6,7 @@ Módulo opcional: só entra no firmware com `-D LED_STRIP`. Sem essa flag o cód
 O módulo vem incluído nos firmwares ESP32, ESP32-C3 e ESP32-C6 e só liga quando crias a função. Os ESP8266 não o trazem (não têm memória para ele) e o painel nem o oferece.
 
 1. Grava um ambiente ESP32 (placas de 4 MB, como o ESP32-PICO: `ESP32_4M_DEBUG` ou `ESP32_4M_RELEASE`;
-   placas de 8 MB: `ESP32_DEBUG` ou `ESP32_RELEASE`; ESP32-C3: `ESP32C3_LED_DEBUG` ou `ESP32C3_LED_RELEASE`; ESP32-C6: `ESP32C6_IRRIGATION` (ou `_DEBUG`); o `ESP32C3_HAN` é para o contador de energia e
+   placas de 8 MB: `ESP32_DEBUG` ou `ESP32_RELEASE`; ESP32-C3: `ESP32C3_LED_DEBUG` ou `ESP32C3_LED_RELEASE`; ESP32-C6: `ESP32C6_IRRIGATION` (ou `_DEBUG`); controlador BTF SP803E: `ESP32_SP803E_RELEASE`, ver abaixo; o `ESP32C3_HAN` é para o contador de energia e
    configura o Wi-Fi por Bluetooth, sem access point).
 2. No painel, em **Funções → Nova função**, escolhe o tipo **Fita LED**, dá-lhe um nome, escolhe o **GPIO**
    de dados e o **número de LEDs**, e carrega em **Adicionar função**.
@@ -25,6 +25,37 @@ controlam a fita toda.
 
 Só pode existir uma fita. O GPIO escolhido fica reservado: nenhuma outra função o pode usar.
 Evita 6 a 11, 16 e 17 (flash interna nos módulos PICO), 0, 2, 12, 15 (arranque) e 21/22 (I2C do firmware).
+
+## BTF-Lighting SP803E (WLED-ESP32)
+O ambiente `ESP32_SP803E_RELEASE` (variante OTA `ESP32-SP803E`) é para o controlador **BTF-Lighting SP803E**:
+ESP32-WROOM-32 de 4 MB, saída de dados da fita no **GPIO16** e tecla da própria placa no **GPIO0**. Os pinos já vêm no
+firmware (`-D LED_STRIP_PIN=16`, `-D LED_STRIP_BUTTON_PIN=0`).
+
+- **Fita:** no painel, em Nova função → **Fita LED**, o GPIO16 aparece à cabeça da lista (só para a fita) e vem escolhido.
+  É o único pino que a fita aceita além dos da lista geral; relés, estores e sensores continuam sem o poder usar.
+  Fitas de um fio (WS2811, WS2812B, WS2815…), de 3 canais. Ainda não há RGBW (SK6812, WS2814), saídas PWM
+  (GPIO25/26/27) nem microfone (GPIO36).
+- **Tecla (GPIO0):** toque curto liga/desliga a fita; carregar cerca de 1 s e largar passa ao preset seguinte (ou, sem
+  presets guardados, à cor seguinte); carregar **10 s** e largar (antes dos 30 s) repõe o dispositivo de fábrica, o mesmo que o botão do painel
+  (apaga a configuração e reinicia, também sem fita criada). A reposição só acontece ao largar: carregar mais de 30 s não
+  faz nada, para que uma linha presa em baixo (por exemplo um terminal série que só ativa o DTR) nunca apague a placa.
+  O pino só é lido, nunca é saída. Uma tecla que ainda esteja carregada quando o firmware arranca é ignorada até a largares.
+- **Alimentação:** 5 a 24 V DC, igual à da fita (5 V, 12 V ou 24 V).
+
+### Gravar por USB-C (a primeira vez)
+A placa vem com WLED. A porta **USB-C** tem circuito de auto-download: não é preciso ligar o GPIO0 à mão. Usa um cabo de
+dados (um cabo só de carga não aparece como porta série).
+
+1. **Guarda primeiro uma cópia do WLED original** (4 MB inteiros), para poderes voltar atrás:
+   `esptool.py --port <porta> --baud 460800 read_flash 0 0x400000 sp803e-wled-original.bin`
+   (no macOS a porta é `/dev/cu.usbserial-*` ou `/dev/cu.wchusbserial*`; no Linux `/dev/ttyUSB0`). Para repor:
+   `esptool.py --port <porta> --baud 460800 write_flash 0 sp803e-wled-original.bin`.
+2. **Apaga a flash e grava:** a tabela de partições é outra, por isso a primeira gravação tem de apagar tudo:
+   `pio run -e ESP32_SP803E_RELEASE -t erase` e depois `pio run -e ESP32_SP803E_RELEASE -t upload`.
+   O `erase` apaga também as definições do WLED (Wi-Fi incluído).
+3. A placa arranca em modo de configuração (access point) como as outras ESP32; configura o Wi-Fi e cria a fita.
+4. As atualizações seguintes fazem-se por web ou pela nuvem, **dentro do mesmo ambiente** (a variante `ESP32-SP803E`
+   só recebe imagens para esta placa); só se volta a apagar para mudar de ambiente.
 
 ## Atualizar e nuvem
 - **Atualizar por web (a que funciona com este firmware):** no painel, em Sistema → **Atualizar por ficheiro**, envia o

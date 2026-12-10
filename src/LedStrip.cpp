@@ -8,6 +8,9 @@
 #include "LittleFS.h"
 #include <Adafruit_NeoPixel.h>
 #include <ArduinoJson.h>
+#ifdef LED_STRIP_BUTTON_PIN
+#include <Button2.h>
+#endif
 #include <esp-knx-ip.h>
 #include <esp_system.h>
 #include "CoreWiFi.h"
@@ -15,7 +18,13 @@
 #include "WebServer.h"
 #include "CloudIO.h"
 
-#ifndef LED_STRIP_PIN
+// A board whose strip output is not on the general pin list (the BTF SP803E drives
+// the strip from GPIO16) passes -D LED_STRIP_PIN=<gpio>. That pin is then accepted for
+// the strip, and only for the strip: it is never added to DefaultPins::outputInputPins,
+// so relays, covers and sensors still cannot claim it.
+#ifdef LED_STRIP_PIN
+#define LED_STRIP_PIN_FROM_BUILD 1
+#else
 #if defined(CONFIG_IDF_TARGET_ESP32C3) || defined(CONFIG_IDF_TARGET_ESP32C6)
 #define LED_STRIP_PIN 4
 #else
@@ -1102,6 +1111,112 @@ namespace
     }
 } // namespace
 
+#ifdef LED_STRIP_BUTTON_PIN
+// The board's own key (the SP803E has it on GPIO0, wired to ground):
+//   tap               switches the strip on or off
+//   held 1 s+         next preset (or, with no preset saved, next colour), on release
+//   held 10 s to 30 s factory reset on release, through the same request the web panel makes
+// The pin is only ever read, never driven: GPIO0 is a strapping pin. The reset is
+// taken on release, never while the key is still down, and a press longer than 30 s
+// does nothing, so a line held low for good (a serial terminal that asserts DTR alone
+// through the USB-C auto-download circuit, a stuck key) can never wipe the device.
+// Button2 is only started once the pin has read high for a moment after boot, so a
+// key still held when the firmware starts is ignored until it is let go.
+namespace
+{
+constexpr unsigned kButtonCycleMs = 1000;
+constexpr unsigned kButtonResetMs = 10000;
+constexpr unsigned kButtonResetMaxMs = 30000;
+constexpr unsigned kButtonArmMs = 100;
+enum ButtonAction : uint8_t { BTN_NONE = 0, BTN_TOGGLE = 1, BTN_CYCLE = 2 };
+
+Button2 stripButton;
+uint8_t buttonAction = BTN_NONE;
+bool buttonStarted = false;
+unsigned long buttonHighSince = 0;
+uint8_t buttonColour = 0;
+const led::RGB kButtonColours[] = {
+    {255, 160, 60}, {255, 255, 255}, {255, 0, 0}, {255, 90, 0}, {255, 200, 0},
+    {0, 255, 0}, {0, 255, 200}, {0, 0, 255}, {160, 0, 255}, {255, 0, 120}};
+
+void onButtonReleased(Button2 &b)
+{
+    const unsigned long held = b.wasPressedFor();
+    if (held > kButtonResetMaxMs) return; // held low for good: never a reset
+    if (held >= kButtonResetMs)
+    {
+        deviceLog("botao: repor de fabrica (10 s)");
+        config.requestLoadDefaults();
+        return;
+    }
+    if (!created) return; // no strip yet: tap and 1 s have nothing to act on
+    buttonAction = held >= kButtonCycleMs ? BTN_CYCLE : BTN_TOGGLE;
+}
+
+/** Starts Button2 only after the key has read released (high) for kButtonArmMs. */
+void buttonPoll(unsigned long now)
+{
+    if (buttonStarted)
+    {
+        stripButton.loop();
+        return;
+    }
+    if (digitalRead(LED_STRIP_BUTTON_PIN) == LOW)
+    {
+        buttonHighSince = 0;
+        return;
+    }
+    if (buttonHighSince == 0)
+    {
+        buttonHighSince = now | 1;
+        return;
+    }
+    if (now - buttonHighSince < kButtonArmMs) return;
+    stripButton.begin(LED_STRIP_BUTTON_PIN); // INPUT_PULLUP, active low
+    stripButton.setReleasedHandler(onButtonReleased);
+    buttonStarted = true;
+}
+
+void buttonToggle()
+{
+    st.on = !st.on;
+    if (st.on)
+    {
+        if (st.brightness == 0) st.brightness = 255;
+        bool anyOn = false;
+        for (int i = 0; i < segCount; i++) if (segs[i].on) anyOn = true;
+        if (!anyOn) for (int i = 0; i < segCount; i++) segs[i].on = true;
+    }
+    touch();
+}
+
+void buttonCycle()
+{
+    for (int k = 1; k <= kPresetCount; k++)
+    {
+        const int slot = ((int)activePresetSlot + k - 1) % kPresetCount + 1;
+        if (kPresets[slot - 1].occupied)
+        {
+            applyPresetSlot(slot);
+            return;
+        }
+    }
+    // No preset saved: step through a short list of colours instead.
+    buttonColour = (uint8_t)((buttonColour + 1) % (sizeof(kButtonColours) / sizeof(kButtonColours[0])));
+    st.on = true;
+    if (st.brightness == 0) st.brightness = 255;
+    activePatternIdx = -1;
+    activePresetSlot = 0;
+    for (int i = 0; i < segCount; i++)
+    {
+        segs[i].on = true;
+        segs[i].color = kButtonColours[buttonColour];
+    }
+    touch();
+}
+} // namespace
+#endif
+
 void ledStripSetup()
 {
     topics();
@@ -1109,11 +1224,18 @@ void ledStripSetup()
     load();
     if (created) knxAssign();
     initAfter = millis() + kInitDelayMs;
+#ifdef LED_STRIP_BUTTON_PIN
+    pinMode(LED_STRIP_BUTTON_PIN, INPUT_PULLUP); // read only; Button2 starts once it reads released
+#endif
 }
 
 void ledStripLoop()
 {
     unsigned long now = millis();
+#ifdef LED_STRIP_BUTTON_PIN
+    // Before the early returns below: the factory reset must work with no strip yet.
+    buttonPoll(now);
+#endif
     if (created && !strip)
     {
         if ((long)(now - initAfter) >= 0) initStrip();
@@ -1139,6 +1261,17 @@ void ledStripLoop()
         applyCommand(local);
         needsPublish = true;
     }
+
+#ifdef LED_STRIP_BUTTON_PIN
+    if (buttonAction != BTN_NONE)
+    {
+        const uint8_t act = buttonAction;
+        buttonAction = BTN_NONE;
+        if (act == BTN_TOGGLE) buttonToggle();
+        else buttonCycle();
+        needsPublish = true;
+    }
+#endif
 
     tickDynamicPattern(now);
     tickNightlight(now);
@@ -1472,11 +1605,33 @@ void ledStripDiscovery()
     publishState();
 }
 
+/** A strip may use any general output pin, plus the board's own strip pin when the
+ *  build names one. Kept out of validOutputPin() on purpose. */
+static bool stripPinAllowed(int pin)
+{
+    if (pin < 0) return false;
+    if (config.validOutputPin((unsigned int)pin)) return true;
+#ifdef LED_STRIP_PIN_FROM_BUILD
+    return pin == LED_STRIP_PIN;
+#else
+    return false;
+#endif
+}
+
+int ledStripBoardPin()
+{
+#ifdef LED_STRIP_PIN_FROM_BUILD
+    return LED_STRIP_PIN;
+#else
+    return -1;
+#endif
+}
+
 int ledStripCreate(const char *name, int pin, int count)
 {
     if (!name || !*name || strlen(name) >= sizeof(fname)) return 1;
     if (created) return 7;
-    if (pin < 0 || !config.validOutputPin((unsigned int)pin)) return 2;
+    if (pin < 0 || !stripPinAllowed(pin)) return 2;
     if (config.pinInUse((unsigned int)pin)) return 5;
     strlcpy(fname, name, sizeof(fname));
     fpin = pin;

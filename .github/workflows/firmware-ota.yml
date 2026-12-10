@@ -33,6 +33,9 @@ jobs:
           # One build per OTA variant: the variant decides the image a device is
           # handed later, so boards with other pins must not share one.
           - { env: ESP32_4M_RELEASE,         mcu: ESP32-4M,        chip: esp32,   flash_size: 4MB }
+          # BTF SP803E: the strip data pin (GPIO16) and the key (GPIO0) are fixed by the
+          # build, so it gets its own variant and is never handed the generic 4 MB image.
+          - { env: ESP32_SP803E_RELEASE,     mcu: ESP32-SP803E,    chip: esp32,   flash_size: 4MB }
           - { env: ESP32C3_HAN,              mcu: ESP32-C3-HAN,    chip: esp32c3, flash_size: 4MB }
           - { env: ESP32C6_WATER,            mcu: ESP32-C6-GENERIC, chip: esp32c6, flash_size: 4MB }
           - { env: ESP32C6_NANO_WATER,       mcu: ESP32-C6-NANO,   chip: esp32c6, flash_size: 4MB }
