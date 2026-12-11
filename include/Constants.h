@@ -197,12 +197,26 @@ namespace DefaultPins
 #else
     constexpr int SCL{7u};
 #endif
+#if defined(ONOFRE_HAN_RX) && defined(ONOFRE_HAN_TX)
+    // A board with the meter's RS-485 transceiver wired in (EasyHAN B5) names
+    // its own UART pins; the runtime pins in Sensors.h follow the same flags.
+    constexpr int HAN_TX{ONOFRE_HAN_TX};
+    constexpr int HAN_RX{ONOFRE_HAN_RX};
+#else
     constexpr int HAN_TX{6u};
     constexpr int HAN_RX{7u};
+#endif
     // GPIO6/7 are the fixed Smart Bus I2C pins above. Exposing either one as a
     // configurable feature pin lets Wire take ownership after actuator setup,
     // leaving a persisted relay mapped to a pin that is no longer GPIO output.
+#ifdef EASYHAN_B5
+    // EasyHAN B5 (nikito7, easyhan.pt): GPIO2 is the board's LED and GPIO3 the
+    // MAX3485's driver enable, so neither may become a relay or a button.
+    // GPIO4/5 stay listed: they are the HAN reader's own RX/TX, claimed by it.
+    constexpr unsigned int outputInputPins[] = {0, 1, 4, 5, 10, 11, 18, 19, 20, 21, 22, 23};
+#else
     constexpr unsigned int outputInputPins[] = {0, 1, 2, 3, 4, 5, 10, 11, 18, 19, 20, 21, 22, 23};
+#endif
 }
 #endif
 #ifdef ESP8266

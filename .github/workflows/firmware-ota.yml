@@ -44,6 +44,9 @@ jobs:
           - { env: ESP32C6_DEYE,             mcu: ESP32-C6-DEYE,   chip: esp32c6, flash_size: 4MB }
           # The same bridge on an 8 MB C6, set up from the app over Bluetooth.
           - { env: ESP32C6_DEYE_8M,          mcu: ESP32-C6-DEYE-8M, chip: esp32c6, flash_size: 8MB }
+          # EasyHAN B5 (nikito7): HAN meter reader, C6 with 8 MB; the meter UART,
+          # the RS-485 enable and the LED are fixed by the board.
+          - { env: ESP32C6_EASYHAN_RELEASE,  mcu: ESP32-C6-EASYHAN, chip: esp32c6, flash_size: 8MB }
     steps:
       - uses: actions/checkout@v4
 

@@ -518,6 +518,8 @@ void addToHomeAssistant(Sensor &s)
     break;
 #ifndef NO_HAN
   case HAN:
+#ifndef EASYHAN_B5
+    // The EasyHAN board has no SHT4x: these two would never get a value.
     object["name"] = "Temperature";
     object["uniq_id"] = "temperature" + chip;
     object["unit_of_meas"] = "°C";
@@ -535,6 +537,7 @@ void addToHomeAssistant(Sensor &s)
     objectStr.clear();
     serializeJson(object, objectStr);
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+#endif
 
     object["name"] = "Contract";
     object["uniq_id"] = "demandControlT1" + chip;
@@ -734,6 +737,53 @@ void addToHomeAssistant(Sensor &s)
     objectStr.clear();
     serializeJson(object, objectStr);
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+#if defined(ESP32) && defined(HAN_METER_AUTODETECT)
+    // A three-phase (EB3) meter also reports each phase. Published only once
+    // the meter has said it is one (Sensors.cpp calls this again then), so a
+    // single-phase meter gets no entities that would stay unknown.
+    if (hanMeterPhases() == 3)
+    {
+      struct HanPhaseEntity
+      {
+        const char *key;
+        const char *name;
+        const char *unit;
+        const char *deviceClass;
+        const char *valueTemplate;
+      };
+      static const HanPhaseEntity phaseEntities[] = {
+          {"voltageL2", "Voltage L2", "V", "voltage", "{{value_json.voltageL2}}"},
+          {"voltageL3", "Voltage L3", "V", "voltage", "{{value_json.voltageL3}}"},
+          {"currentL2", "Current L2", "A", "current", "{{value_json.currentL2}}"},
+          {"currentL3", "Current L3", "A", "current", "{{value_json.currentL3}}"},
+          {"currentTotal", "Current Total", "A", "current", "{{value_json.currentTotal}}"},
+          {"powerL1", "Power Import L1", "W", "power", "{{value_json.powerL1}}"},
+          {"powerL2", "Power Import L2", "W", "power", "{{value_json.powerL2}}"},
+          {"powerL3", "Power Import L3", "W", "power", "{{value_json.powerL3}}"},
+          {"exportL1", "Power Export L1", "W", "power", "{{value_json.exportL1}}"},
+          {"exportL2", "Power Export L2", "W", "power", "{{value_json.exportL2}}"},
+          {"exportL3", "Power Export L3", "W", "power", "{{value_json.exportL3}}"},
+          {"powerFactorL1", "Power Factor L1", nullptr, "power_factor", "{{value_json.powerFactorL1}}"},
+          {"powerFactorL2", "Power Factor L2", nullptr, "power_factor", "{{value_json.powerFactorL2}}"},
+          {"powerFactorL3", "Power Factor L3", nullptr, "power_factor", "{{value_json.powerFactorL3}}"},
+      };
+      object["stat_cla"] = "measurement";
+      for (const auto &entity : phaseEntities)
+      {
+        object["name"] = entity.name;
+        object["uniq_id"] = String(entity.key) + chip;
+        if (entity.unit)
+          object["unit_of_meas"] = entity.unit;
+        else
+          object.remove("unit_of_meas");
+        object["dev_cla"] = entity.deviceClass;
+        object["val_tpl"] = entity.valueTemplate;
+        objectStr.clear();
+        serializeJson(object, objectStr);
+        publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+      }
+    }
+#endif
     break;
 #endif
 #ifdef ESP32
