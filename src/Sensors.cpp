@@ -13,6 +13,7 @@
 #include "CloudIO.h"
 #include <DallasTemperature.h>
 #include "HanOnofre.hpp"
+#include "HanLink.h"
 #include <SensirionI2cSht4x.h>
 #include <LTR303.h>
 #include "DHT.h"
@@ -140,6 +141,34 @@ FeatureTopic Sensor::cloudIOreadTopic()
 {
   return FeatureTopic(config.cloudIOUsername, config.chipId, familyToText().c_str(), uniqueId, "metrics");
 }
+
+#if defined(ESP32) && !defined(NO_HAN)
+namespace
+{
+#ifdef ONOFRE_HAN_DIR
+  // The RS-485 transceiver (EasyHAN B5: a MAX3485) drives the bus only while a
+  // request goes out; ModbusMaster flushes the UART before calling the second.
+  void hanDriverEnable() { digitalWrite(ONOFRE_HAN_DIR, HIGH); }
+  void hanDriverDisable() { digitalWrite(ONOFRE_HAN_DIR, LOW); }
+#endif
+#ifdef HAN_METER_AUTODETECT
+  hanlink::StopBits hanStopBits = hanlink::StopBits::ONE;
+  hanlink::Phases hanPhases = hanlink::Phases::UNKNOWN;
+
+  void hanBeginSerial()
+  {
+    Serial1.begin(9600, hanStopBits == hanlink::StopBits::TWO ? SERIAL_8N2 : SERIAL_8N1,
+                  SensorRuntimePins::HAN_RX, SensorRuntimePins::HAN_TX);
+  }
+#endif
+} // namespace
+#ifdef HAN_METER_AUTODETECT
+uint8_t hanMeterPhases()
+{
+  return static_cast<uint8_t>(hanPhases);
+}
+#endif
+#endif
 
 void Sensor::notifyState()
 {
@@ -1039,10 +1068,26 @@ void Sensor::loop()
       if (!isInitialized())
       {
         modbus = new ModbusMaster();
+#ifdef HAN_METER_AUTODETECT
+        hanBeginSerial();
+#else
         Serial1.begin(9600, SERIAL_8N1,
                       SensorRuntimePins::HAN_RX,
                       SensorRuntimePins::HAN_TX);
+#endif
         modbus->begin(1, Serial1);
+#ifdef ONOFRE_HAN_DIR
+        pinMode(ONOFRE_HAN_DIR, OUTPUT);
+        digitalWrite(ONOFRE_HAN_DIR, LOW);
+        modbus->preTransmission(hanDriverEnable);
+        modbus->postTransmission(hanDriverDisable);
+#endif
+#ifdef ONOFRE_HAN_LED
+        // On from power-up, as the board's own firmware does; the first pass
+        // that reads the meter turns it off, so a lit LED means "no meter".
+        pinMode(ONOFRE_HAN_LED, OUTPUT);
+        digitalWrite(ONOFRE_HAN_LED, HIGH);
+#endif
       }
 #endif
 
@@ -1117,6 +1162,28 @@ void Sensor::loop()
         Log.info("%s HAN  Error: %d. " CR, tags::sensors, rsl);
 #endif
       }
+#ifdef HAN_METER_AUTODETECT
+      // A silent meter may want the other stop bits (some Ziv meters use 8N2):
+      // the next pass asks with them. One that answered keeps what it has.
+      const hanlink::StopBits stopBits = hanlink::nextStopBits(hanStopBits, rsl);
+      if (stopBits != hanStopBits)
+      {
+        hanStopBits = stopBits;
+        Serial1.end();
+        hanBeginSerial();
+      }
+      // Ask once per boot whether this is a three-phase (EB3) meter. Home
+      // Assistant is told about the per-phase entities as soon as it is.
+      if (rsl == modbus->ku8MBSuccess && hanPhases == hanlink::Phases::UNKNOWN)
+      {
+        modbus->clearResponseBuffer();
+        const uint8_t probe = modbus->readInputRegisters(INSTANTANEOUS_VOLTAGE_L2, 1);
+        hanPhases = hanlink::phasesFromVoltageL2(probe, modbus->getResponseBuffer(0));
+        if (hanPhases == hanlink::Phases::THREE)
+          addToHomeAssistant(*this);
+        delay(50);
+      }
+#endif
       // A single register may fail without costing the rest of the payload:
       // skip that field and carry on. Two failures in a row mean the meter has
       // gone quiet, so the pass stops rather than blocking 2 s on each of the
@@ -1135,6 +1202,45 @@ void Sensor::loop()
         hanMisses++;
         return false;
       };
+#ifdef HAN_METER_AUTODETECT
+      // A three-phase meter answers 0x006C-0x0072 in one read: voltage and
+      // current per phase, then the sum of the currents. "voltage" and
+      // "current" stay L1, as they are on a single-phase meter.
+      if (hanPhases == hanlink::Phases::THREE)
+      {
+        if (hanRead(INSTANTANEOUS_VOLTAGE_L1, 7))
+        {
+          obj["voltage"] = modbus->getResponseBuffer(0) / 10.0;
+          obj["current"] = modbus->getResponseBuffer(1) / 10.0;
+          obj["voltageL2"] = modbus->getResponseBuffer(2) / 10.0;
+          obj["currentL2"] = modbus->getResponseBuffer(3) / 10.0;
+          obj["voltageL3"] = modbus->getResponseBuffer(4) / 10.0;
+          obj["currentL3"] = modbus->getResponseBuffer(5) / 10.0;
+          obj["currentTotal"] = modbus->getResponseBuffer(6) / 10.0;
+          delay(50);
+        }
+        // Import and export per phase, in W: each is a 32-bit value, so six
+        // registers answer twelve words.
+        if (hanRead(INSTANTANEOUS_ACTIVE_POWER_PLUS_L1, 6))
+        {
+          obj["powerL1"] = hanlink::u32(modbus->getResponseBuffer(0), modbus->getResponseBuffer(1));
+          obj["exportL1"] = hanlink::u32(modbus->getResponseBuffer(2), modbus->getResponseBuffer(3));
+          obj["powerL2"] = hanlink::u32(modbus->getResponseBuffer(4), modbus->getResponseBuffer(5));
+          obj["exportL2"] = hanlink::u32(modbus->getResponseBuffer(6), modbus->getResponseBuffer(7));
+          obj["powerL3"] = hanlink::u32(modbus->getResponseBuffer(8), modbus->getResponseBuffer(9));
+          obj["exportL3"] = hanlink::u32(modbus->getResponseBuffer(10), modbus->getResponseBuffer(11));
+          delay(50);
+        }
+        if (hanRead(INSTANTANEOUS_POWER_FACTOR_L1, 3))
+        {
+          obj["powerFactorL1"] = modbus->getResponseBuffer(0) / 1000.0;
+          obj["powerFactorL2"] = modbus->getResponseBuffer(1) / 1000.0;
+          obj["powerFactorL3"] = modbus->getResponseBuffer(2) / 1000.0;
+          delay(50);
+        }
+      }
+      else
+#endif
       if (hanRead(INSTANTANEOUS_VOLTAGE_L1, 2))
       {
         obj["voltage"] = modbus->getResponseBuffer(0) / 10.0;
@@ -1222,7 +1328,24 @@ void Sensor::loop()
         obj["status"] = "HAN OK";
       }
       obj["signal"] = WiFi.RSSI();
+#ifdef HAN_METER_AUTODETECT
+      obj["comm"] = hanStopBits == hanlink::StopBits::TWO ? "SERIAL_8N2" : "SERIAL_8N1";
+      if (hanPhases != hanlink::Phases::UNKNOWN)
+        obj["phases"] = static_cast<uint8_t>(hanPhases);
+#else
       obj["comm"] = "SWSERIAL_8N1";
+#endif
+#if defined(ESP32) && defined(ONOFRE_HAN_LED)
+      // Off once the meter answers, with a short blink for every pass that
+      // read it -- the signal the board gives on Tasmota and ESPHome. A pass
+      // that could not read the meter leaves it lit.
+      if (!error)
+      {
+        digitalWrite(ONOFRE_HAN_LED, HIGH);
+        delay(30);
+      }
+      digitalWrite(ONOFRE_HAN_LED, error ? HIGH : LOW);
+#endif
 #ifdef ESP8266
       if (!sensor.measureLowestPrecision(temperature, humidity))
       {

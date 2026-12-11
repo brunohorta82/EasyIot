@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- EasyHAN B5 board by nikito7 (easyhan.pt): new env `ESP32C6_EASYHAN_RELEASE`
+  with its own OTA variant `ESP32-C6-EASYHAN` (ESP32-C6-WROOM-1U-N8, 8 MB, two
+  3.2 MB slots in `partitions_custom_c6_easyhan.csv`), base + HAN only, Wi-Fi
+  set up over Bluetooth. The meter UART (RX 4, TX 5), the MAX3485 driver enable
+  (GPIO3) and the LED (GPIO2) come from the build; GPIO2/3 are not offered to
+  other functions. With `HAN_METER_AUTODETECT` (this build only) the reader
+  tries 8N2 when the meter stays silent on 8N1, and reads a three-phase (EB3)
+  meter's voltage, current, power and power factor per phase, published to Home
+  Assistant once the meter has said it is three-phase and shown in the panel
+  under "Por fase". The other HAN builds read exactly as before.
+
 ### Changed
 
 - The LED strip and KNX now build independently: `LED_STRIP` with `NO_KNX`
@@ -34,6 +47,7 @@ All notable changes to this project are documented in this file.
 
 ### Para testers
 
+- Nova placa EasyHAN (do nikito7) para ler o contador da E-Redes, com Wi-Fi configurado pela app por Bluetooth e as três fases nos contadores trifásicos.
 - Uma função que esta versão do firmware não suporta fica guardada e aparece a cinzento («Não disponível nesta versão do firmware»), e já não impede de guardar as outras alterações.
 - A cópia de segurança da configuração passa a incluir essas funções guardadas, e a recuperação devolve-as tal como estavam: numa versão do firmware que as suporte voltam a funcionar, numa que não as suporte ficam guardadas a cinzento.
 

@@ -54,12 +54,25 @@ namespace SensorRuntimePins
 #ifdef ESP32
 // These are the pins the legacy ESP32 implementations actually open. Keep
 // ownership validation and the runtime constructors on the same constants.
+#if defined(ONOFRE_HAN_RX) && defined(ONOFRE_HAN_TX)
+// A board that names its meter UART in the build (EasyHAN B5: RX 4, TX 5).
+constexpr unsigned int HAN_RX{ONOFRE_HAN_RX};
+constexpr unsigned int HAN_TX{ONOFRE_HAN_TX};
+#else
 constexpr unsigned int HAN_RX{21u};
 constexpr unsigned int HAN_TX{7u};
+#endif
 constexpr unsigned int PZEM_V01_RX{27u};
 constexpr unsigned int PZEM_V01_TX{26u};
 #endif
 } // namespace SensorRuntimePins
+
+#if defined(ESP32) && defined(HAN_METER_AUTODETECT)
+/** 3 once the meter answered as a three-phase (EB3) one, 1 for single-phase,
+ *  0 until it has said. Home Assistant discovery reads it to publish the
+ *  per-phase entities only for a meter that has them. */
+uint8_t hanMeterPhases();
+#endif
 
 #ifdef ESP8266
 /** Free the serial ports the PZEM readers keep for the whole boot (~2.5 KB of
@@ -211,9 +224,9 @@ public:
       return true;
 #ifdef ESP32
     case HAN:
-      // Sensor::loop() opens Serial1 as RX=21, TX=7 on every ESP32-family
-      // build. Keep that canonical order here even though the older
-      // DefaultPins HAN names describe a different pair.
+      // Sensor::loop() opens Serial1 on SensorRuntimePins (RX=21, TX=7 unless
+      // the build names its own pair). Keep that canonical order here even
+      // though the older DefaultPins HAN names describe a different pair.
       runtimeInputs = {SensorRuntimePins::HAN_RX,
                        SensorRuntimePins::HAN_TX};
       return true;

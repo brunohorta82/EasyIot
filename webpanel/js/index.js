@@ -2546,6 +2546,19 @@ const BATTERY_FIELDS = [
   { k: "batteryCurrent", n: "corrente da bateria", u: " A", d: 2 },
 ];
 
+/* A three-phase meter (EB3, EasyHAN board) also reports each phase; L1 is the
+   meter's plain voltage/current. Net power per phase: import minus export. */
+function phaseRows(o) {
+  if (o.voltageL2 == null) return "";
+  return [1, 2, 3].map((n) => {
+    const v = n === 1 ? o.voltage : o["voltageL" + n];
+    const a = n === 1 ? o.current : o["currentL" + n];
+    const w = o["powerL" + n] != null ? Number(o["powerL" + n]) - Number(o["exportL" + n] || 0) : null;
+    return '<div class="kv"><span>L' + n + "</span><b>" +
+      [v != null ? Number(v).toFixed(1) + " V" : "", a != null ? Number(a).toFixed(1) + " A" : "",
+       w != null ? Math.round(w) + " W" : ""].filter(Boolean).join(" · ") + "</b></div>";
+  }).join("");
+}
 function metric(value, unit, label, cls) {
   return '<div class="metric ' + (cls || "") + '">' +
     '<b>' + esc(value) + '<small>' + unit + "</small></b>" +
@@ -2637,6 +2650,7 @@ function energyCard(f) {
 
   const totals = fieldRows(o, TOTALS_FIELDS);
   const advanced = fieldRows(o, ADVANCED_FIELDS);
+  const phases = phaseRows(o);
 
   return '<div class="card energy"><h4>' + esc(f.name) +
     (o.tarif != null ? '<span class="chip">' + esc(TARIFF[o.tarif] || o.tarif) + "</span>" : "") +
@@ -2650,6 +2664,7 @@ function energyCard(f) {
     periodBlock +
     (totals ? '<div class="sub">Acumulado</div>' + totals : "") +
     (advanced ? '<div class="sub">Instantâneo</div>' + advanced : "") +
+    (phases ? '<div class="sub">Por fase</div>' + phases : "") +
     (o.dateTime ? '<div class="note">leitura de ' + esc(o.dateTime) + "</div>" : "") +
     (f.driver === "PZEM_004T_V03"
       ? '<div class="btns" style="margin-top:10px">' +
