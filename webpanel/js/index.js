@@ -3200,6 +3200,12 @@ function deyeBleEditor(f, i) {
 }
 const DEYE_BLE_FIELDS = { deyeBleAddress: "address", deyeBleName: "name", deyeBleModel: "model", deyeBleSlaveId: "slave", deyeBleInterval: "interval", deyeBleKeep: "keep" };
 
+// The firmware sets knxFull on a feature whose KNX group addresses did not fit
+// in the KNX library's table (16 features with distinct lines and areas).
+const KNX_FULL_NOTE = '<p class="note err" style="margin:6px 2px 0">' +
+  'O KNX desta função não ficou ativo: a placa já ouve o máximo de endereços KNX. ' +
+  'Põe as funções na mesma área e linha, ou tira o KNX a uma delas, e reinicia.</p>';
+
 function renderFeatures() {
   const feats = config.features || [];
   const led = config.ledStrip || null;
@@ -3219,7 +3225,8 @@ function renderFeatures() {
     '<input type="number" min="0" max="31" data-led-knx="area" value="' + (led.area || 0) + '">' +
     '<input type="number" min="0" max="7" data-led-knx="line" value="' + (led.line || 0) + '">' +
     '<input type="number" min="0" max="255" data-led-knx="member" value="' + (led.member || 0) + '"></div>' +
-    '<p class="note" style="margin:6px 2px 0">Liga/desliga a fita e devolve o estado ao bus. 0 / 0 / 0 = sem KNX.</p></div>' +
+    '<p class="note" style="margin:6px 2px 0">Liga/desliga a fita e devolve o estado ao bus. 0 / 0 / 0 = sem KNX.</p>' +
+    (led.knxFull ? KNX_FULL_NOTE : "") + '</div>' +
     '<p class="note" style="margin:0 2px 10px">Liga e desliga-se no mosaico da Visão geral; a rodinha desse mosaico abre a cor, o brilho e os efeitos. ' +
     'Para mudar o pino, remove a função e cria-a de novo.</p>' +
     '<div class="feature-card-actions"><button class="btn d" data-led-del="1">Remover função</button></div></div>';
@@ -3278,7 +3285,7 @@ function renderFeatures() {
         '<input type="number" min="0" max="31" data-f="area" data-i="' + i + '" value="' + (f.area || 0) + '">' +
         '<input type="number" min="0" max="7" data-f="line" data-i="' + i + '" value="' + (f.line || 0) + '">' +
         '<input type="number" min="0" max="255" data-f="member" data-i="' + i + '" value="' + (f.member || 0) + '">' +
-        "</div></div>" : "") +
+        "</div>" + (f.knxFull ? KNX_FULL_NOTE : "") + "</div>" : "") +
       '<div class="feature-card-actions"><button class="btn d" data-del="' + esc(f.id) + '">Remover função</button></div></div>';
   }).join("") + bCard + ledCard + unsupportedCards : '<div class="note">Ainda não há funções configuradas.</div>';
 }

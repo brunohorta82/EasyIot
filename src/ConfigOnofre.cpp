@@ -3091,6 +3091,10 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
     a["area"] = s.knxAddress[0];
     a["line"] = s.knxAddress[1];
     a["member"] = s.knxAddress[2];
+    // Only when it happened, and only for the panel: the KNX library had no
+    // slot left for this feature's group addresses (knxBindFeature).
+    if (allFields && s.knxUnbound)
+      a["knxFull"] = true;
     JsonArray inputs = a["inputs"].to<JsonArray>();
     for (auto in : s.inputs)
     {
