@@ -27,12 +27,13 @@ import tempfile
 import unittest
 
 from test_config_updates import block_after
+import firmware_source
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def _read(*parts: str) -> str:
-    return ROOT.joinpath(*parts).read_text(encoding="utf-8")
+    return firmware_source.read(ROOT.joinpath(*parts))
 
 
 def _compiler() -> str | None:

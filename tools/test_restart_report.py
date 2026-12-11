@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import firmware_source
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -28,7 +29,7 @@ def _compiler() -> str | None:
 
 
 def _read(*parts: str) -> str:
-    return ROOT.joinpath(*parts).read_text(encoding="utf-8")
+    return firmware_source.read(ROOT.joinpath(*parts))
 
 
 def _debug_only_lines(source: str) -> set[int]:

@@ -22,13 +22,14 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import firmware_source
 
 ROOT = Path(__file__).resolve().parent.parent
 KNX_PIN = re.compile(r"ESP KNX IP Library=(https://github\.com/brunohorta82/esp-knx-ip\.git)#([0-9a-f]{40})")
 
 
 def _read(*parts: str) -> str:
-    return ROOT.joinpath(*parts).read_text(encoding="utf-8")
+    return firmware_source.read(ROOT.joinpath(*parts))
 
 
 def _compiler() -> str | None:
