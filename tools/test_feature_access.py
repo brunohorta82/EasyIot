@@ -921,7 +921,7 @@ class FeatureAccessSourceContracts(unittest.TestCase):
             ),
             (
                 "ConfigOnofre::persist",
-                block_after(self.config, r"bool\s+ConfigOnofre::persist\s*\(\s*\)"),
+                block_after(self.config, r"bool\s+ConfigOnofre::persist\s*\("),
             ),
             (
                 "ConfigOnofre::reloadFeatures",

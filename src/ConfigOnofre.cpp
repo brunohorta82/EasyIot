@@ -18,6 +18,7 @@
 #include "Irrigation.h"
 #include "Persistence.h"
 #include "DeviceLog.h"
+#include "StoredFeatures.h"
 #ifdef ESP32
 #include "DeyeSolarman.h"
 #ifdef DEYE_BLE_SUPPORT
@@ -549,6 +550,97 @@ void ConfigOnofre::clearTemplateChangeRequest(int templateId)
     requestedTemplateId = Template::NO_TEMPLATE;
 #endif
 }
+namespace
+{
+bool supportedActuatorDriver(ActuatorDriver driver)
+{
+  switch (driver)
+  {
+  case ActuatorDriver::SWITCH_PUSH:
+  case ActuatorDriver::SWITCH_LATCH:
+  case ActuatorDriver::COVER_SINGLE_PUSH:
+  case ActuatorDriver::COVER_DUAL_PUSH:
+  case ActuatorDriver::COVER_DUAL_LATCH:
+  case ActuatorDriver::LIGHT_PUSH:
+  case ActuatorDriver::LIGHT_LATCH:
+  case ActuatorDriver::GARAGE_PUSH:
+  case ActuatorDriver::GARDEN_VALVE:
+    return true;
+  case ActuatorDriver::INVALID:
+  default:
+    return false;
+  }
+}
+
+// Whether this build can run a stored feature. load() leaves out every feature
+// for which this is false, and persist() writes those back as they were read:
+// one test for both, so a feature is always either loaded or kept, never lost.
+bool storedFeatureRuns(const ConfigOnofre &cfg, JsonObjectConst feature)
+{
+  const char *group = feature["group"] | "";
+  if (strcmp(group, "SENSOR") == 0)
+    return Sensor::isSupportedOnCurrentTarget(
+        static_cast<SensorDriver>(feature["driver"] | static_cast<int>(SensorDriver::INVALID_SENSOR)));
+  if (strcmp(group, "ACTUATOR") != 0)
+    return false; // a group this build does not know, written by another one
+  if (!supportedActuatorDriver(
+          static_cast<ActuatorDriver>(feature["driver"] | static_cast<int>(ActuatorDriver::INVALID))))
+    return false;
+  // Stored configurations predate the live-update validator. Fail closed
+  // before setup() can drive a pin that is reserved on the current target
+  // (for example the ESP32-C6 Smart Bus on GPIO6/7).
+  for (JsonVariantConst output : feature["outputs"].as<JsonArrayConst>())
+    if (!cfg.validOutputPin(output.as<unsigned int>()))
+      return false;
+  for (JsonVariantConst input : feature["inputs"].as<JsonArrayConst>())
+    if (!cfg.validInputPin(input.as<unsigned int>()))
+      return false;
+  return true;
+}
+
+/** Hands `each(text, parsed)` every feature in the stored file that this build
+ *  cannot run, with the exact text it was stored with. True only when the whole
+ *  features array was read and every one of them parsed: a caller about to
+ *  replace the file must not go ahead on less, or a feature would be lost. */
+template <class Each>
+bool forEachKeptFeature(const ConfigOnofre &cfg, Each &&each)
+{
+  File stored = LittleFS.open(configFilenames::config, "r");
+  if (!stored)
+    return false;
+  uint8_t chunk[64];
+  size_t have = 0;
+  size_t at = 0;
+  auto next = [&]() -> int
+  {
+    if (at == have)
+    {
+      have = stored.read(chunk, sizeof(chunk));
+      at = 0;
+      if (have == 0)
+        return -1;
+    }
+    return chunk[at++];
+  };
+  bool parsed = true;
+  String text;
+  text.reserve(192);
+  const bool complete = storedfeatures::forEachStoredFeature(
+      next, text, [&](String &raw)
+      {
+        JsonDocument item;
+        if (deserializeJson(item, raw) || !item.is<JsonObject>())
+        {
+          parsed = false;
+          return false;
+        }
+        JsonObjectConst feature = item.as<JsonObjectConst>();
+        return storedFeatureRuns(cfg, feature) || each(raw, feature); });
+  stored.close();
+  return complete && parsed;
+}
+} // namespace
+
 ConfigOnofre &ConfigOnofre::load()
 {
 #ifdef ESP32
@@ -624,8 +716,22 @@ ConfigOnofre &ConfigOnofre::load()
   strlcpy(apiPassword, doc["apiPassword"] | constantsConfig::apiPassword, sizeof(apiPassword));
   JsonArray features = doc["features"];
 
+  keptFeatures = false;
   for (auto d : features)
   {
+    // A feature this build cannot run stays in the file, untouched, and out of
+    // the live graph: no pins claimed, nothing started, nothing announced to
+    // Home Assistant or the cloud. persist() writes it back as it was read, so
+    // the same file on a build that has its code runs it again.
+    if (!storedFeatureRuns(*this, d.as<JsonObjectConst>()))
+    {
+      keptFeatures = true;
+#ifdef DEBUG_ONOFRE
+      Log.notice("%s Stored feature %s cannot run on this firmware; kept as stored." CR,
+                 tags::config, d["id"] | "");
+#endif
+      continue;
+    }
     if (strcmp(d["group"] | "", "ACTUATOR") == 0)
     {
       Actuator actuator;
@@ -650,26 +756,6 @@ ConfigOnofre &ConfigOnofre::load()
       for (auto in : inputs)
       {
         actuator.inputs.push_back(in);
-      }
-
-      // Stored configurations predate the live-update validator. Fail closed
-      // before setup() can drive a pin that is reserved on the current target
-      // (for example the ESP32-C6 Smart Bus on GPIO6/7).
-      bool storedPinsValid = true;
-      for (auto output : actuator.outputs)
-        storedPinsValid = storedPinsValid && validOutputPin(output);
-      for (auto input : actuator.inputs)
-        storedPinsValid = storedPinsValid && validInputPin(input);
-      if (!storedPinsValid)
-      {
-        // Guarded like every other log here: a release build has no ArduinoLog,
-        // so an unguarded call breaks the four release targets while the debug
-        // ones keep compiling.
-#ifdef DEBUG_ONOFRE
-        Log.error("%s Stored actuator has an invalid pin mapping; leaving it inactive." CR,
-                  tags::config);
-#endif
-        continue;
       }
 
       actuator.setup();
@@ -765,7 +851,7 @@ bool ConfigOnofre::loadTemplate(int templateId)
   this->templateId = templateId;
   return true;
 }
-bool ConfigOnofre::persist()
+bool ConfigOnofre::persist(const std::vector<String> *forget)
 {
   JsonDocument doc;
   doc["templateId"] = templateId;
@@ -906,6 +992,25 @@ bool ConfigOnofre::persist()
     stored = writeFeature(item);
   }
 
+  // Last, the features this build cannot run, copied byte for byte from the
+  // file this one replaces (it stays untouched until commit()). A file that
+  // cannot be read through to the end fails the save: the old one then stays
+  // authoritative, rather than a new one quietly losing a feature.
+  bool stillKept = false;
+  if (stored && keptFeatures)
+    stored = forEachKeptFeature(
+        *this, [&](const String &raw, JsonObjectConst feature)
+        {
+          const char *id = feature["id"] | "";
+          if (forget != nullptr)
+            for (const auto &gone : *forget)
+              if (gone.equals(id))
+                return true; // removed on request: the one way it goes
+          stillKept = true;
+          const bool written = writer.text(first ? "" : ",") && writer.text(raw.c_str());
+          first = false;
+          return written; });
+
   if (!stored || !writer.text("]}") || !writer.commit())
   {
 #ifdef DEBUG_ONOFRE
@@ -913,6 +1018,7 @@ bool ConfigOnofre::persist()
 #endif
     return false;
   }
+  keptFeatures = stillKept;
 #ifdef DEBUG_ONOFRE
   Log.notice("%s Config Onofre stored." CR, tags::config);
 #endif
@@ -1167,26 +1273,6 @@ bool planIdExists(const std::vector<FeaturePinPlan> &plans, const String &id)
     if (plan.id.equals(id))
       return true;
   return false;
-}
-
-bool supportedActuatorDriver(ActuatorDriver driver)
-{
-  switch (driver)
-  {
-  case ActuatorDriver::SWITCH_PUSH:
-  case ActuatorDriver::SWITCH_LATCH:
-  case ActuatorDriver::COVER_SINGLE_PUSH:
-  case ActuatorDriver::COVER_DUAL_PUSH:
-  case ActuatorDriver::COVER_DUAL_LATCH:
-  case ActuatorDriver::LIGHT_PUSH:
-  case ActuatorDriver::LIGHT_LATCH:
-  case ActuatorDriver::GARAGE_PUSH:
-  case ActuatorDriver::GARDEN_VALVE:
-    return true;
-  case ActuatorDriver::INVALID:
-  default:
-    return false;
-  }
 }
 
 bool boundedString(JsonObjectConst object, const char *key, size_t capacity,
@@ -1444,8 +1530,10 @@ ConfigUpdateResult preparePinUpdate(ConfigOnofre &cfg, JsonObject &root,
     }
   }
 
-  // A legacy unsupported sensor must not make itself impossible to remove.
-  // Reject it only after processing removals, while every surviving driver is
+  // load() keeps a sensor this build cannot run out of memory (it stays in
+  // the file only), so none should reach this point. Should one ever be added
+  // to the live graph some other way, it still cannot block its own removal:
+  // reject it only after processing removals, while every surviving driver is
   // still validated before any GPIO or vector mutation.
   for (const auto &plan : plans)
     if (!plan.removed && plan.kind == FeatureKind::SENSOR &&
@@ -2268,8 +2356,12 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
   if (!apiUserValue.isUnbound())
     strlcpy(apiUser, apiUserValue.as<const char *>(), sizeof(apiUser));
   JsonArray featuresToRemove = root["featuresToRemove"];
+  // Ids for persist() too: a feature this build cannot run is not in memory,
+  // only in the file, and this is the one request allowed to drop it.
+  std::vector<String> forget;
   for (String id : featuresToRemove)
   {
+    forget.push_back(id);
     auto match = std::find_if(actuatores.begin(), actuatores.end(), [id](const Actuator &item)
                               { return id.equals(item.uniqueId); });
     if (match != actuatores.end())
@@ -2527,7 +2619,7 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
     restartRequired = true;
   }
   root.clear();
-  if (!persist())
+  if (!persist(&forget))
   {
     // The previous atomic file is still authoritative, but the live graph has
     // already changed. Transfer ownership of the feature lease to a controlled
@@ -2770,6 +2862,16 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
       inputs.add(in);
     }
   }
+  // Features this build cannot run, as stored, flagged for the panel to show
+  // as unavailable and offer to remove. Only on the full payload: the cloud
+  // sync must not list them as working features.
+  if (allFields && keptFeatures)
+    forEachKeptFeature(*this, [&](const String &, JsonObjectConst feature)
+                       {
+                         JsonObject entry = features.add<JsonObject>();
+                         entry.set(feature);
+                         entry[F("unsupported")] = true;
+                         return true; });
   // The strip lives outside actuatores and sensors, so it would otherwise never
   // reach the cloud and could not be adopted as a feature. Only on the cloud
   // payload: the panel draws its own strip tile from the "ledStrip" key, and
