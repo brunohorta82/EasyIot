@@ -1,6 +1,7 @@
 #ifndef IRRIGATION_H
 #define IRRIGATION_H
 
+#include "Features.h"
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <vector>
@@ -79,6 +80,16 @@ public:
 
   /** The same object, written straight into root: what the endpoints return. */
   void jsonBody(JsonVariant &irr);
+
+  /** On an image without the scheduler (Features.h), the programs stored on
+      the board, written into irr["programs"] exactly as stored, so GET /config
+      and the backup carry them and nothing is lost. False, and irr untouched,
+      when there are none or the image runs them itself. */
+#ifdef WITH_IRRIGATION
+  bool keptSchedule(JsonVariant &) const { return false; }
+#else
+  bool keptSchedule(JsonVariant &irr) const;
+#endif
 
   /** jsonBody plus the countdown of every open valve, including the moment each
       closes. This is the message the cloud and Home Assistant both receive, so
