@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Removed
+
+- `ESP32C6_DEYE` (OTA variant `ESP32-C6-DEYE`, 4 MB ESP32-C6 Deye bridge) and its partition table `partitions_custom_c6_deye.csv`. Its OTA slot had only 46.8 KiB (2.4 %) of headroom. The Deye bridge keeps `ESP32C6_DEYE_8M` (8 MB, set up from the app over Bluetooth) and the USB-only `ESP32C6_DEYE_BLE_BENCH`. A 4 MB board already running `ESP32-C6-DEYE` gets no further updates and needs a USB flash of the 8 MB image, which means moving to an 8 MB C6.
+
 ## [9.253] - 2026-12-11
 
 ### Changed

@@ -23,7 +23,7 @@
 #ifdef ESP32
 #include <OpenTherm.h>
 // NO_LD2410 / NO_TMF882X leave a driver and its library out of a build that
-// has no room for it (ESP32C6_DEYE); the feature is then unsupported there.
+// has no room for it (ESP32C6_DEYE_8M); the feature is then unsupported there.
 #ifndef NO_LD2410
 #include <ld2410.h>
 #endif
