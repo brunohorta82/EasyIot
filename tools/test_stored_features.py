@@ -116,6 +116,24 @@ class StoredFeaturesHostTest(unittest.TestCase):
                                  capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
+            # A backup taken on the build without HAN carries the kept meter...
+            copy = Path(tmp) / "backup.json"
+            run = subprocess.run([str(binaries["without_han"]), "--write-backup", str(copy)],
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn('"driver":80', copy.read_text(encoding="utf-8"))
+            self.assertNotIn('"unsupported"', copy.read_text(encoding="utf-8"))
+            # ...restored on a build with the reader, the meter runs...
+            run = subprocess.run([str(binaries["with_han"]), "--restore", str(copy)],
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("restore: HAN runs", run.stdout)
+            # ...and restored on one without it, it is kept again.
+            run = subprocess.run([str(binaries["without_han"]), "--restore", str(copy)],
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("restore: HAN kept", run.stdout)
+
 
 class StoredFeaturesFirmwareContracts(unittest.TestCase):
     @classmethod
@@ -189,6 +207,44 @@ class StoredFeaturesFirmwareContracts(unittest.TestCase):
     def test_a_template_replaces_the_kept_features_too(self) -> None:
         select = _block(self.templates, "bool templateSelect(")
         self.assertLess(select.index("config.sensors.clear();"), select.index("config.dropKeptFeatures();"))
+
+    def test_a_backup_carries_them_as_stored(self) -> None:
+        backup = _block(self.config, "bool ConfigOnofre::backup(")
+        copy = backup.index("forEachKeptFeature(")
+        self.assertLess(backup.index("for (const auto &sensor : sensors)"), copy)
+        self.assertIn("if (keptFeatures)", backup)
+        self.assertIn("features.add(serialized(raw))", backup)  # the stored text
+        self.assertNotIn("unsupported", backup.replace('"unsupported" flag', ""))
+        self.assertIn("return complete;", backup)
+        self.assertIn("bool backup(JsonVariant &root);", self.header)
+        # An incomplete copy is refused, never handed out.
+        web = _read("src", "WebServer.cpp")
+        handler = web[web.index('server.on("/backup"'):]
+        handler = handler[:handler.index("/*STAGE FULL RECOVERY*/")]
+        self.assertIn("const bool complete = config.backup(root);", handler)
+        self.assertIn("if (!complete || document.overflowed())", handler)
+
+    def test_a_restore_writes_them_back_by_the_same_test_load_applies(self) -> None:
+        restore = _block(self.config, "ConfigUpdateResult ConfigOnofre::stageRestore(")
+        gate = restore.index("if (!storedFeatureRuns(*this, feature))")
+        # Ids are checked first, for every feature: a kept one can be removed.
+        self.assertLess(restore.index('boundedString(feature, "id"'), gate)
+        self.assertLess(restore.index("keptId.equals(id)"), gate)
+        self.assertLess(restore.index("(knownGroup && !driverValue.is<unsigned int>())"), gate)
+        # Before any check of pins or drivers, and nothing claimed for it.
+        for later in ("readPinArrayStrict(", "Sensor::isSupportedOnCurrentTarget(",
+                      "supportedActuatorDriver(", "plans.push_back(plan);"):
+            self.assertLess(gate, restore.index(later), later)
+        branch = _block(restore[gate:], "if (!storedFeatureRuns(")
+        self.assertIn("storedFeatures.add(feature)", branch)
+        self.assertIn("keptIds.push_back(id);", branch)
+        self.assertIn("continue;", branch)
+        self.assertNotIn("plans.push_back", branch)
+        # The chip family is still checked first.
+        self.assertLess(restore.index("currentMcuName()"), gate)
+        # And the panel still compares the variant only when it knows it.
+        panel_restore = _block(self.panel, "async function restoreConfig(")
+        self.assertIn('if (variant && String(snapshot.target.mcu || "") !== variant)', panel_restore)
 
     def test_the_panel_greys_them_out_and_can_remove_them(self) -> None:
         self.assertIn("Não disponível nesta versão do firmware.", self.panel)

@@ -967,7 +967,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         for func in (
             r"bool\s+ConfigOnofre::persist\s*\(",
             r"void\s+ConfigOnofre::json\s*\(",
-            r"void\s+ConfigOnofre::backup\s*\(",
+            r"bool\s+ConfigOnofre::backup\s*\(",
         ):
             body = block_after(self.config, func)
             self.assertIn(
@@ -1736,7 +1736,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         export = block_after(self.panel, r"function\s+exportConfig\s*\(")
         restore = block_after(self.panel, r"function\s+restoreConfig\s*\(")
         firmware_export = block_after(
-            self.config, r"void\s+ConfigOnofre::backup\s*\("
+            self.config, r"bool\s+ConfigOnofre::backup\s*\("
         )
         firmware_restore = block_after(
             self.config, r"ConfigUpdateResult\s+ConfigOnofre::stageRestore\s*\("
@@ -2359,7 +2359,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         self.assertIn('restoredIrrigation["maxConcurrentZones"] = restoredMaxZones;', block)
         # And a backup has to contain it in the first place, which it does because
         # the snapshot is jsonBody's own output.
-        backup = block_after(self.config, r"void ConfigOnofre::backup\(JsonVariant &root\)")
+        backup = block_after(self.config, r"bool ConfigOnofre::backup\(JsonVariant &root\)")
         self.assertIn("irrigation.jsonBody(irrigationRoot)", backup)
 
     def test_valve_interlock_enforces_the_configured_limit_oldest_first(self) -> None:

@@ -88,7 +88,7 @@ class DeyeBleDriverContracts(unittest.TestCase):
     def test_settings_survive_every_round_trip(self) -> None:
         for signature in (
             "bool ConfigOnofre::persist(",
-            "void ConfigOnofre::backup(",
+            "bool ConfigOnofre::backup(",
             "void ConfigOnofre::json(",
             "ConfigUpdateResult ConfigOnofre::stageRestore(",
         ):
