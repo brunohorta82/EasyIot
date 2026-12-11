@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import firmware_source
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV = "env:ESP32_SP803E_RELEASE"
@@ -46,19 +47,19 @@ class Sp803eContracts(unittest.TestCase):
         )
 
     def test_strip_pin_is_not_a_general_pin(self) -> None:
-        constants = (ROOT / "include/Constants.h").read_text(encoding="utf-8")
+        constants = firmware_source.read(ROOT / "include/Constants.h")
         # The classic-ESP32 table (the ESP8266 has its own, where 16 is a normal pin).
         esp32 = constants.split("#if defined(ESP32) && !defined(ESP32C6) && !defined(ESP32C3)", 1)[1].split("#endif", 1)[0]
         table = re.search(r"outputInputPins\[\]\s*=\s*\{([^}]*)\}", esp32).group(1)
         pins = {int(p) for p in re.findall(r"\d+", table)}
         self.assertNotIn(16, pins)
         self.assertNotIn(0, pins)
-        cpp = (ROOT / "src/LedStrip.cpp").read_text(encoding="utf-8")
+        cpp = firmware_source.read(ROOT / "src/LedStrip.cpp")
         self.assertIn("stripPinAllowed(pin)", cpp)
         self.assertIn("pin == LED_STRIP_PIN", cpp)
 
     def test_button_is_read_only_and_resets_through_the_panel_path(self) -> None:
-        cpp = (ROOT / "src/LedStrip.cpp").read_text(encoding="utf-8")
+        cpp = firmware_source.read(ROOT / "src/LedStrip.cpp")
         block = cpp.split("// The board's own key", 1)[1].split("void ledStripSetup()", 1)[0]
         self.assertIn("stripButton.begin(LED_STRIP_BUTTON_PIN)", cpp)
         self.assertNotIn("OUTPUT", cpp[cpp.index("stripButton.begin") - 200 : cpp.index("stripButton.begin") + 400])
@@ -81,7 +82,7 @@ class Sp803eContracts(unittest.TestCase):
         self.assertIn("config.ledStripPin", js)
         self.assertIn("fillNewFeaturePins(!!d && d.v === 200)", js)
         self.assertIn('"ledStripPin"', js)  # read-only: never sent back with POST /config
-        cfg = (ROOT / "src/ConfigOnofre.cpp").read_text(encoding="utf-8")
+        cfg = firmware_source.read(ROOT / "src/ConfigOnofre.cpp")
         self.assertIn('root["ledStripPin"]', cfg)
 
 

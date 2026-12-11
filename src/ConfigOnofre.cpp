@@ -69,8 +69,8 @@ static void writeMotionOutputs(const Sensor &sensor, JsonObject out)
 {
   if (!sensor.isPresenceDriver())
     return;
-  out["motionOffDelay"] = sensor.motionOffDelay;
-  JsonArray ids = out["motionOutputs"].to<JsonArray>();
+  out[F("motionOffDelay")] = sensor.motionOffDelay;
+  JsonArray ids = out[F("motionOutputs")].to<JsonArray>();
   for (const auto &id : sensor.motionOutputs)
   {
     // As a pointer, so ArduinoJson copies the text: the array form is linked,
@@ -702,22 +702,22 @@ bool supportedActuatorDriver(ActuatorDriver driver)
 // one test for both, so a feature is always either loaded or kept, never lost.
 bool storedFeatureRuns(const ConfigOnofre &cfg, JsonObjectConst feature)
 {
-  const char *group = feature["group"] | "";
+  const char *group = feature[F("group")] | "";
   if (strcmp(group, "SENSOR") == 0)
     return Sensor::isSupportedOnCurrentTarget(
-        static_cast<SensorDriver>(feature["driver"] | static_cast<int>(SensorDriver::INVALID_SENSOR)));
+        static_cast<SensorDriver>(feature[F("driver")] | static_cast<int>(SensorDriver::INVALID_SENSOR)));
   if (strcmp(group, "ACTUATOR") != 0)
     return false; // a group this build does not know, written by another one
   if (!supportedActuatorDriver(
-          static_cast<ActuatorDriver>(feature["driver"] | static_cast<int>(ActuatorDriver::INVALID))))
+          static_cast<ActuatorDriver>(feature[F("driver")] | static_cast<int>(ActuatorDriver::INVALID))))
     return false;
   // Stored configurations predate the live-update validator. Fail closed
   // before setup() can drive a pin that is reserved on the current target
   // (for example the ESP32-C6 Smart Bus on GPIO6/7).
-  for (JsonVariantConst output : feature["outputs"].as<JsonArrayConst>())
+  for (JsonVariantConst output : feature[F("outputs")].as<JsonArrayConst>())
     if (!cfg.validOutputPin(output.as<unsigned int>()))
       return false;
-  for (JsonVariantConst input : feature["inputs"].as<JsonArrayConst>())
+  for (JsonVariantConst input : feature[F("inputs")].as<JsonArrayConst>())
     if (!cfg.validInputPin(input.as<unsigned int>()))
       return false;
   return true;
@@ -807,39 +807,36 @@ ConfigOnofre &ConfigOnofre::load()
   sprintf(provisionId, "ONOFRE%s", chipId);
 
 #endif
-  templateId = doc["templateId"] | 0;
+  templateId = doc[F("templateId")] | 0;
   strlcpy(nodeId,
-          doc["nodeId"] | chipId,
+          doc[F("nodeId")] | chipId,
           sizeof(nodeId));
   // CLOUDIO
-  strlcpy(cloudIOUsername, doc["cloudIOUsername"] | "", sizeof(cloudIOUsername));
-  strlcpy(cloudIOPassword, doc["cloudIOPassword"] | "", sizeof(cloudIOPassword));
-  sprintf(cloudIOhealthTopic, "%s/%s/available", cloudIOUsername, chipId);
+  strlcpy(cloudIOUsername, doc[F("cloudIOUsername")] | "", sizeof(cloudIOUsername));
+  strlcpy(cloudIOPassword, doc[F("cloudIOPassword")] | "", sizeof(cloudIOPassword));
 
   // MQTT
-  strlcpy(mqttIpDns, doc["mqttIpDns"] | "", sizeof(mqttIpDns));
-  mqttPort = doc["mqttPort"] | 1883;
-  strlcpy(mqttUsername, doc["mqttUsername"] | "", sizeof(mqttUsername));
-  strlcpy(mqttPassword, doc["mqttPassword"] | "", sizeof(mqttPassword));
+  strlcpy(mqttIpDns, doc[F("mqttIpDns")] | "", sizeof(mqttIpDns));
+  mqttPort = doc[F("mqttPort")] | 1883;
+  strlcpy(mqttUsername, doc[F("mqttUsername")] | "", sizeof(mqttUsername));
+  strlcpy(mqttPassword, doc[F("mqttPassword")] | "", sizeof(mqttPassword));
   sprintf(healthTopic, "onofre/%s/available", chipId);
-  sprintf(irrigationStateTopic, "onofre/%s/irrigation/state", chipId);
-  sprintf(irrigationWriteTopic, "onofre/%s/irrigation/set", chipId);
 
   // WIFI
-  strlcpy(wifiSSID, doc["wifiSSID"] | "", sizeof(wifiSSID));
-  strlcpy(wifiSecret, doc["wifiSecret"] | "", sizeof(wifiSecret));
-  dhcp = doc["dhcp"] | true;
-  wifiAntenna = doc["wifiAntenna"] | 0;
+  strlcpy(wifiSSID, doc[F("wifiSSID")] | "", sizeof(wifiSSID));
+  strlcpy(wifiSecret, doc[F("wifiSecret")] | "", sizeof(wifiSecret));
+  dhcp = doc[F("dhcp")] | true;
+  wifiAntenna = doc[F("wifiAntenna")] | 0;
   if (wifiAntenna > 2)
     wifiAntenna = 0;
-  strlcpy(wifiIp, doc["wifiIp"] | "", sizeof(wifiIp));
-  strlcpy(wifiMask, doc["wifiMask"] | "", sizeof(wifiMask));
-  strlcpy(wifiGw, doc["wifiGw"] | "", sizeof(wifiGw));
+  strlcpy(wifiIp, doc[F("wifiIp")] | "", sizeof(wifiIp));
+  strlcpy(wifiMask, doc[F("wifiMask")] | "", sizeof(wifiMask));
+  strlcpy(wifiGw, doc[F("wifiGw")] | "", sizeof(wifiGw));
   // ACCESS POINT AND PANNEL ADMIN
-  strlcpy(accessPointPassword, doc["accessPointPassword"] | constantsConfig::apSecret, sizeof(accessPointPassword));
-  strlcpy(apiUser, doc["apiUser"] | constantsConfig::apiUser, sizeof(apiUser));
-  strlcpy(apiPassword, doc["apiPassword"] | constantsConfig::apiPassword, sizeof(apiPassword));
-  JsonArray features = doc["features"];
+  strlcpy(accessPointPassword, doc[F("accessPointPassword")] | constantsConfig::apSecret, sizeof(accessPointPassword));
+  strlcpy(apiUser, doc[F("apiUser")] | constantsConfig::apiUser, sizeof(apiUser));
+  strlcpy(apiPassword, doc[F("apiPassword")] | constantsConfig::apiPassword, sizeof(apiPassword));
+  JsonArray features = doc[F("features")];
 
   keptFeatures = false;
   for (auto d : features)
@@ -858,27 +855,27 @@ ConfigOnofre &ConfigOnofre::load()
       continue;
     }
 #ifdef WITH_ACTUATORS
-    if (strcmp(d["group"] | "", "ACTUATOR") == 0)
+    if (strcmp(d[F("group")] | "", "ACTUATOR") == 0)
     {
       Actuator actuator;
-      strlcpy(actuator.uniqueId, d["id"] | "", sizeof(actuator.uniqueId));
-      strlcpy(actuator.name, d["name"] | "", sizeof(actuator.name));
-      actuator.driver = d["driver"];
-      actuator.typeControl = d["typeControl"];
-      actuator.knxAddress[0] = d["area"] | 0;
-      actuator.knxAddress[1] = d["line"] | 0;
-      actuator.knxAddress[2] = d["member"] | 0;
-      actuator.upCourseTime = d["upCourseTime"] | constantsConfig::SHUTTER_DEFAULT_COURSE_TIME_SECONS;
-      actuator.downCourseTime = d["downCourseTime"] | constantsConfig::SHUTTER_DEFAULT_COURSE_TIME_SECONS;
-      actuator.state = d["state"] | 0;
-      actuator.autoOff = d["autoOff"] | 0ul;
-      actuator.sensorInverted = d["sensorInverted"] | false;
-      JsonArray outputs = d["outputs"];
+      strlcpy(actuator.uniqueId, d[F("id")] | "", sizeof(actuator.uniqueId));
+      strlcpy(actuator.name, d[F("name")] | "", sizeof(actuator.name));
+      actuator.driver = d[F("driver")];
+      actuator.typeControl = d[F("typeControl")];
+      actuator.knxAddress[0] = d[F("area")] | 0;
+      actuator.knxAddress[1] = d[F("line")] | 0;
+      actuator.knxAddress[2] = d[F("member")] | 0;
+      actuator.upCourseTime = d[F("upCourseTime")] | constantsConfig::SHUTTER_DEFAULT_COURSE_TIME_SECONS;
+      actuator.downCourseTime = d[F("downCourseTime")] | constantsConfig::SHUTTER_DEFAULT_COURSE_TIME_SECONS;
+      actuator.state = d[F("state")] | 0;
+      actuator.autoOff = d[F("autoOff")] | 0ul;
+      actuator.sensorInverted = d[F("sensorInverted")] | false;
+      JsonArray outputs = d[F("outputs")];
       for (auto out : outputs)
       {
         actuator.outputs.push_back(out);
       }
-      JsonArray inputs = d["inputs"];
+      JsonArray inputs = d[F("inputs")];
       for (auto in : inputs)
       {
         actuator.inputs.push_back(in);
@@ -889,25 +886,25 @@ ConfigOnofre &ConfigOnofre::load()
     }
     else
 #endif
-        if (strcmp(d["group"] | "", "SENSOR") == 0)
+        if (strcmp(d[F("group")] | "", "SENSOR") == 0)
     {
       Sensor sensor;
-      strlcpy(sensor.uniqueId, d["id"] | "", sizeof(sensor.uniqueId));
-      strlcpy(sensor.name, d["name"] | "", sizeof(sensor.name));
-      sensor.delayRead = d["delayRead"];
-      sensor.driver = d["driver"];
-      sensor.hwAddress = d["hwAddress"] | 0x10;
+      strlcpy(sensor.uniqueId, d[F("id")] | "", sizeof(sensor.uniqueId));
+      strlcpy(sensor.name, d[F("name")] | "", sizeof(sensor.name));
+      sensor.delayRead = d[F("delayRead")];
+      sensor.driver = d[F("driver")];
+      sensor.hwAddress = d[F("hwAddress")] | 0x10;
       // A water totaliser has to come back with the same reading it went down with:
       // the coil counts turns of a target and knows nothing of the water that ran
       // before it. Both values are seeded by hand from the meter's own dial.
-      sensor.waterLiters = d["waterLiters"] | 0.0;
-      sensor.litersPerTurn = d["litersPerTurn"] | 1.0;
+      sensor.waterLiters = d[F("waterLiters")] | 0.0;
+      sensor.litersPerTurn = d[F("litersPerTurn")] | 1.0;
       if (sensor.litersPerTurn <= 0.0)
         sensor.litersPerTurn = 1.0;
       if (sensor.isPresenceDriver())
       {
-        readMotionOutputs(d["motionOutputs"], sensor);
-        sensor.motionOffDelay = readMotionOffDelay(d["motionOffDelay"], 0ul);
+        readMotionOutputs(d[F("motionOutputs")], sensor);
+        sensor.motionOffDelay = readMotionOffDelay(d[F("motionOffDelay")], 0ul);
       }
 #ifdef ESP32
       readRadarSettings(d, sensor);
@@ -938,7 +935,7 @@ ConfigOnofre &ConfigOnofre::load()
 #endif
       sensor.id = featureIds++;
       sensor.state = "";
-      JsonArray inputs = d["inputs"];
+      JsonArray inputs = d[F("inputs")];
       for (auto in : inputs)
       {
         sensor.inputs.push_back(in);
@@ -992,42 +989,67 @@ bool ConfigOnofre::loadTemplate(int templateId)
   this->templateId = templateId;
   return true;
 }
+DeviceTopic ConfigOnofre::cloudIOhealthTopic() const
+{
+  return DeviceTopic(PSTR("%s/%s/available"), cloudIOUsername, chipId);
+}
+DeviceTopic ConfigOnofre::cloudIOwriteTopic() const
+{
+  return DeviceTopic(PSTR("%s/%s/config/set"), cloudIOUsername, chipId);
+}
+DeviceTopic ConfigOnofre::cloudIOIrrigationStatusTopic() const
+{
+  return DeviceTopic(PSTR("%s/%s/irrigation/status"), cloudIOUsername, chipId);
+}
+DeviceTopic ConfigOnofre::cloudIOIrrigationWriteTopic() const
+{
+  return DeviceTopic(PSTR("%s/%s/irrigation/set"), cloudIOUsername, chipId);
+}
+DeviceTopic ConfigOnofre::irrigationStateTopic() const
+{
+  return DeviceTopic(PSTR("%s/%s/irrigation/state"), "onofre", chipId);
+}
+DeviceTopic ConfigOnofre::irrigationWriteTopic() const
+{
+  return DeviceTopic(PSTR("%s/%s/irrigation/set"), "onofre", chipId);
+}
+
 bool ConfigOnofre::persist(const std::vector<String> *forget)
 {
   JsonDocument doc;
-  doc["templateId"] = templateId;
+  doc[F("templateId")] = templateId;
   if (!String(nodeId).isEmpty())
-    doc["nodeId"] = nodeId;
+    doc[F("nodeId")] = nodeId;
   // MQTT
   if (!String(mqttIpDns).isEmpty())
-    doc["mqttIpDns"] = mqttIpDns;
-  doc["mqttPort"] = mqttPort;
+    doc[F("mqttIpDns")] = mqttIpDns;
+  doc[F("mqttPort")] = mqttPort;
   if (!String(mqttUsername).isEmpty())
-    doc["mqttUsername"] = mqttUsername;
+    doc[F("mqttUsername")] = mqttUsername;
   if (!String(mqttPassword).isEmpty())
-    doc["mqttPassword"] = mqttPassword;
+    doc[F("mqttPassword")] = mqttPassword;
   // CLOUDIO
   if (!String(cloudIOUsername).isEmpty())
-    doc["cloudIOUsername"] = cloudIOUsername;
+    doc[F("cloudIOUsername")] = cloudIOUsername;
   if (!String(cloudIOPassword).isEmpty())
-    doc["cloudIOPassword"] = cloudIOPassword;
+    doc[F("cloudIOPassword")] = cloudIOPassword;
   // WIFI
   if (!String(wifiSSID).isEmpty())
-    doc["wifiSSID"] = wifiSSID;
+    doc[F("wifiSSID")] = wifiSSID;
   if (!String(wifiSecret).isEmpty())
-    doc["wifiSecret"] = wifiSecret;
-  doc["dhcp"] = dhcp;
-  doc["wifiAntenna"] = wifiAntenna;
+    doc[F("wifiSecret")] = wifiSecret;
+  doc[F("dhcp")] = dhcp;
+  doc[F("wifiAntenna")] = wifiAntenna;
   if (!String(wifiIp).isEmpty())
-    doc["wifiIp"] = wifiIp;
+    doc[F("wifiIp")] = wifiIp;
   if (!String(wifiMask).isEmpty())
-    doc["wifiMask"] = wifiMask;
+    doc[F("wifiMask")] = wifiMask;
   if (!String(wifiGw).isEmpty())
-    doc["wifiGw"] = wifiGw;
+    doc[F("wifiGw")] = wifiGw;
   // ACCESS POINT AND PANNEL ADMIN
-  doc["accessPointPassword"] = accessPointPassword;
-  doc["apiUser"] = apiUser;
-  doc["apiPassword"] = apiPassword;
+  doc[F("accessPointPassword")] = accessPointPassword;
+  doc[F("apiUser")] = apiUser;
+  doc[F("apiPassword")] = apiPassword;
 
   // The file is written one feature at a time: the settings above, then each
   // feature from its own small document. Building it all in one document
@@ -1062,29 +1084,29 @@ bool ConfigOnofre::persist(const std::vector<String> *forget)
       break;
     JsonDocument item;
     JsonObject a = item.to<JsonObject>();
-    a["group"] = "ACTUATOR";
-    a["driver"] = s.driver;
-    a["id"] = s.uniqueId;
-    a["name"] = s.name;
-    a["typeControl"] = s.typeControl;
-    a["upCourseTime"] = s.upCourseTime;
-    a["downCourseTime"] = s.downCourseTime;
-    a["area"] = s.knxAddress[0];
-    a["line"] = s.knxAddress[1];
-    a["member"] = s.knxAddress[2];
-    a["autoOff"] = s.autoOff;
+    a[F("group")] = F("ACTUATOR");
+    a[F("driver")] = s.driver;
+    a[F("id")] = s.uniqueId;
+    a[F("name")] = s.name;
+    a[F("typeControl")] = s.typeControl;
+    a[F("upCourseTime")] = s.upCourseTime;
+    a[F("downCourseTime")] = s.downCourseTime;
+    a[F("area")] = s.knxAddress[0];
+    a[F("line")] = s.knxAddress[1];
+    a[F("member")] = s.knxAddress[2];
+    a[F("autoOff")] = s.autoOff;
     // Only written when set: a config without it reads as not inverted.
     if (s.sensorInverted)
-      a["sensorInverted"] = true;
+      a[F("sensorInverted")] = true;
     // A garden valve's live state is never a boot command. Persisting ON here
     // can reopen water after an unrelated save and power cycle.
-    a["state"] = s.isGardenValve() ? ActuatorState::OFF_OPEN : s.state;
-    JsonArray outputs = a["outputs"].to<JsonArray>();
+    a[F("state")] = s.isGardenValve() ? ActuatorState::OFF_OPEN : s.state;
+    JsonArray outputs = a[F("outputs")].to<JsonArray>();
     for (auto out : s.outputs)
     {
       outputs.add(out);
     }
-    JsonArray inputs = a["inputs"].to<JsonArray>();
+    JsonArray inputs = a[F("inputs")].to<JsonArray>();
     for (auto in : s.inputs)
     {
       inputs.add(in);
@@ -1097,16 +1119,16 @@ bool ConfigOnofre::persist(const std::vector<String> *forget)
       break;
     JsonDocument item;
     JsonObject a = item.to<JsonObject>();
-    a["group"] = "SENSOR";
-    a["id"] = ss.uniqueId;
-    a["name"] = ss.name;
-    a["driver"] = ss.driver;
-    a["hwAddress"] = ss.hwAddress;
-    a["delayRead"] = ss.delayRead;
+    a[F("group")] = F("SENSOR");
+    a[F("id")] = ss.uniqueId;
+    a[F("name")] = ss.name;
+    a[F("driver")] = ss.driver;
+    a[F("hwAddress")] = ss.hwAddress;
+    a[F("delayRead")] = ss.delayRead;
     if (ss.driver == SensorDriver::LDC1612)
     {
-      a["waterLiters"] = ss.waterLiters;
-      a["litersPerTurn"] = ss.litersPerTurn;
+      a[F("waterLiters")] = ss.waterLiters;
+      a[F("litersPerTurn")] = ss.litersPerTurn;
     }
     writeMotionOutputs(ss, a);
 #ifdef ESP32
@@ -1128,7 +1150,7 @@ bool ConfigOnofre::persist(const std::vector<String> *forget)
       deyeble::writeSettings(bleSettings, a);
     }
 #endif
-    JsonArray inputs = a["inputs"].to<JsonArray>();
+    JsonArray inputs = a[F("inputs")].to<JsonArray>();
     for (auto in : ss.inputs)
     {
       inputs.add(in);
@@ -1145,7 +1167,7 @@ bool ConfigOnofre::persist(const std::vector<String> *forget)
     stored = forEachKeptFeature(
         *this, [&](const String &raw, JsonObjectConst feature)
         {
-          const char *id = feature["id"] | "";
+          const char *id = feature[F("id")] | "";
           if (forget != nullptr)
             for (const auto &gone : *forget)
               if (gone.equals(id))
@@ -1171,69 +1193,69 @@ bool ConfigOnofre::persist(const std::vector<String> *forget)
 
 bool ConfigOnofre::backup(JsonVariant &root)
 {
-  root["format"] = "easyiot-backup";
-  root["version"] = 1;
-  JsonObject target = root["target"].to<JsonObject>();
-  target["mcu"] = currentMcuName();
-  target["firmware"] = String(VERSION);
+  root[F("format")] = F("easyiot-backup");
+  root[F("version")] = 1;
+  JsonObject target = root[F("target")].to<JsonObject>();
+  target[F("mcu")] = currentMcuName();
+  target[F("firmware")] = String(VERSION);
 
-  JsonObject stored = root["configuration"].to<JsonObject>();
-  stored["templateId"] = templateId;
-  stored["nodeId"] = nodeId;
-  stored["mqttIpDns"] = mqttIpDns;
-  stored["mqttPort"] = mqttPort;
-  stored["mqttUsername"] = mqttUsername;
-  stored["cloudIOUsername"] = cloudIOUsername;
-  stored["wifiSSID"] = wifiSSID;
-  stored["dhcp"] = dhcp;
-  stored["wifiAntenna"] = wifiAntenna;
-  stored["wifiIp"] = wifiIp;
-  stored["wifiMask"] = wifiMask;
-  stored["wifiGw"] = wifiGw;
-  stored["apiUser"] = apiUser;
+  JsonObject stored = root[F("configuration")].to<JsonObject>();
+  stored[F("templateId")] = templateId;
+  stored[F("nodeId")] = nodeId;
+  stored[F("mqttIpDns")] = mqttIpDns;
+  stored[F("mqttPort")] = mqttPort;
+  stored[F("mqttUsername")] = mqttUsername;
+  stored[F("cloudIOUsername")] = cloudIOUsername;
+  stored[F("wifiSSID")] = wifiSSID;
+  stored[F("dhcp")] = dhcp;
+  stored[F("wifiAntenna")] = wifiAntenna;
+  stored[F("wifiIp")] = wifiIp;
+  stored[F("wifiMask")] = wifiMask;
+  stored[F("wifiGw")] = wifiGw;
+  stored[F("apiUser")] = apiUser;
 
-  JsonArray features = stored["features"].to<JsonArray>();
+  JsonArray features = stored[F("features")].to<JsonArray>();
   for (const auto &actuator : actuatores)
   {
     JsonObject item = features.add<JsonObject>();
-    item["group"] = "ACTUATOR";
-    item["id"] = actuator.uniqueId;
-    item["name"] = actuator.name;
-    item["driver"] = actuator.driver;
-    item["typeControl"] = actuator.typeControl;
-    item["upCourseTime"] = actuator.upCourseTime;
-    item["downCourseTime"] = actuator.downCourseTime;
-    item["area"] = actuator.knxAddress[0];
-    item["line"] = actuator.knxAddress[1];
-    item["member"] = actuator.knxAddress[2];
-    item["autoOff"] = actuator.autoOff;
+    item[F("group")] = F("ACTUATOR");
+    item[F("id")] = actuator.uniqueId;
+    item[F("name")] = actuator.name;
+    item[F("driver")] = actuator.driver;
+    item[F("typeControl")] = actuator.typeControl;
+    item[F("upCourseTime")] = actuator.upCourseTime;
+    item[F("downCourseTime")] = actuator.downCourseTime;
+    item[F("area")] = actuator.knxAddress[0];
+    item[F("line")] = actuator.knxAddress[1];
+    item[F("member")] = actuator.knxAddress[2];
+    item[F("autoOff")] = actuator.autoOff;
     if (actuator.sensorInverted)
-      item["sensorInverted"] = true;
-    item["state"] = actuator.driver == ActuatorDriver::GARDEN_VALVE
+      item[F("sensorInverted")] = true;
+    item[F("state")] = actuator.driver == ActuatorDriver::GARDEN_VALVE
                         ? ActuatorState::OFF_OPEN
                         : actuator.state;
-    JsonArray outputs = item["outputs"].to<JsonArray>();
+    JsonArray outputs = item[F("outputs")].to<JsonArray>();
     for (auto pin : actuator.outputs)
       outputs.add(pin);
-    JsonArray inputs = item["inputs"].to<JsonArray>();
+    JsonArray inputs = item[F("inputs")].to<JsonArray>();
     for (auto pin : actuator.inputs)
       inputs.add(pin);
   }
   for (const auto &sensor : sensors)
   {
     JsonObject item = features.add<JsonObject>();
-    item["group"] = "SENSOR";
-    item["id"] = sensor.uniqueId;
-    item["name"] = sensor.name;
-    item["driver"] = sensor.driver;
-    item["hwAddress"] = sensor.hwAddress;
-    item["delayRead"] = sensor.delayRead;
+    item[F("group")] = F("SENSOR");
+    item[F("id")] = sensor.uniqueId;
+    item[F("name")] = sensor.name;
+    item[F("driver")] = sensor.driver;
+    item[F("hwAddress")] = sensor.hwAddress;
+    item[F("delayRead")] = sensor.delayRead;
     if (sensor.driver == SensorDriver::LDC1612)
     {
       // A coil counts turns from the moment it was fitted; the total is the only
       // part of this sensor that cannot be reconstructed from the hardware.
-      item["waterLiters"] = sensor.waterLiters;
-      item["litersPerTurn"] = sensor.litersPerTurn;
+      item[F("waterLiters")] = sensor.waterLiters;
+      item[F("litersPerTurn")] = sensor.litersPerTurn;
     }
     writeMotionOutputs(sensor, item);
 #ifdef ESP32
@@ -1257,7 +1279,7 @@ bool ConfigOnofre::backup(JsonVariant &root)
       deyeble::writeSettings(bleSettings, item);
     }
 #endif
-    JsonArray inputs = item["inputs"].to<JsonArray>();
+    JsonArray inputs = item[F("inputs")].to<JsonArray>();
     for (auto pin : sensor.inputs)
       inputs.add(pin);
   }
@@ -1272,7 +1294,7 @@ bool ConfigOnofre::backup(JsonVariant &root)
     complete = forEachKeptFeature(*this, [&](const String &raw, JsonObjectConst)
                                   { return features.add(serialized(raw)); });
 
-  JsonVariant irrigationRoot = root["irrigation"].to<JsonObject>();
+  JsonVariant irrigationRoot = root[F("irrigation")].to<JsonObject>();
   irrigation.jsonBody(irrigationRoot);
   irrigationRoot.remove("running");
   // An image without the scheduler hands out the stored programs as stored.
@@ -1290,8 +1312,8 @@ ConfigOnofre &ConfigOnofre::reloadFeatures()
 ConfigUpdateResult ConfigOnofre::controlFeature(StateOrigin origin, JsonObject &action, JsonVariant &result)
 {
   const ConfigUpdateResult controlResult =
-      controlFeature(origin, action["id"] | "0", action["state"] | 0);
-  result["result"] = static_cast<uint8_t>(controlResult);
+      controlFeature(origin, action[F("id")] | "0", action[F("state")] | 0);
+  result[F("result")] = static_cast<uint8_t>(controlResult);
   return controlResult;
 }
 ConfigUpdateResult ConfigOnofre::controlFeature(StateOrigin origin, String topic, String payload)
@@ -1541,16 +1563,16 @@ bool validateConfigScalarTypes(JsonObjectConst root)
       return false;
   }
 
-  JsonVariantConst dhcpValue = root["dhcp"];
+  JsonVariantConst dhcpValue = root[F("dhcp")];
   if (!dhcpValue.isUnbound() && !dhcpValue.is<bool>())
     return false;
 
-  JsonVariantConst antennaValue = root["wifiAntenna"];
+  JsonVariantConst antennaValue = root[F("wifiAntenna")];
   if (!antennaValue.isUnbound() &&
       (!antennaValue.is<unsigned int>() || antennaValue.as<unsigned int>() > 2u))
     return false;
 
-  JsonVariantConst mqttPortValue = root["mqttPort"];
+  JsonVariantConst mqttPortValue = root[F("mqttPort")];
   if (!mqttPortValue.isUnbound())
   {
     if (!mqttPortValue.is<unsigned int>())
@@ -1560,7 +1582,7 @@ bool validateConfigScalarTypes(JsonObjectConst root)
       return false;
   }
 
-  JsonVariantConst backupValue = root["backup"];
+  JsonVariantConst backupValue = root[F("backup")];
   if (!backupValue.isUnbound() && !backupValue.is<bool>())
     return false;
   return true;
@@ -1651,7 +1673,7 @@ ConfigUpdateResult preparePinUpdate(ConfigOnofre &cfg, JsonObject &root,
     plans.push_back(plan);
   }
 
-  JsonVariantConst removeValue = root["featuresToRemove"];
+  JsonVariantConst removeValue = root[F("featuresToRemove")];
   if (!removeValue.isUnbound())
   {
     if (!removeValue.is<JsonArrayConst>())
@@ -1696,7 +1718,7 @@ ConfigUpdateResult preparePinUpdate(ConfigOnofre &cfg, JsonObject &root,
         !Sensor::isSupportedOnCurrentTarget(plan.sensorDriver))
       return ConfigUpdateResult::INVALID_REQUEST;
 
-  JsonVariantConst featuresValue = root["features"];
+  JsonVariantConst featuresValue = root[F("features")];
   if (!featuresValue.isUnbound())
   {
     if (!featuresValue.is<JsonArrayConst>())
@@ -1706,7 +1728,7 @@ ConfigUpdateResult preparePinUpdate(ConfigOnofre &cfg, JsonObject &root,
       if (!feature.is<JsonObjectConst>())
         return ConfigUpdateResult::INVALID_REQUEST;
 
-      const String group = feature["group"] | "";
+      const String group = feature[F("group")] | "";
       FeatureKind kind;
       if (group.equals("ACTUATOR"))
         kind = FeatureKind::ACTUATOR;
@@ -1715,7 +1737,7 @@ ConfigUpdateResult preparePinUpdate(ConfigOnofre &cfg, JsonObject &root,
       else
         continue; // Preserve compatibility with fields/groups this build ignores.
 
-      const String id = feature["id"] | "";
+      const String id = feature[F("id")] | "";
       if (id.length() == 0)
         return ConfigUpdateResult::INVALID_REQUEST;
       FeaturePinPlan *plan = findPlan(plans, id, kind);
@@ -1934,18 +1956,18 @@ void releaseChangedOutputs(ConfigOnofre &cfg,
 
 ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
 {
-  if (strcmp(root["format"] | "", "easyiot-backup") != 0 ||
-      (root["version"] | 0u) != 1u ||
-      !root["target"].is<JsonObject>() ||
-      !root["configuration"].is<JsonObject>() ||
-      !root["irrigation"].is<JsonObject>())
+  if (strcmp(root[F("format")] | "", "easyiot-backup") != 0 ||
+      (root[F("version")] | 0u) != 1u ||
+      !root[F("target")].is<JsonObject>() ||
+      !root[F("configuration")].is<JsonObject>() ||
+      !root[F("irrigation")].is<JsonObject>())
     return ConfigUpdateResult::INVALID_REQUEST;
 
-  JsonObjectConst target = root["target"].as<JsonObjectConst>();
-  if (strcmp(target["mcu"] | "", currentMcuName()) != 0)
+  JsonObjectConst target = root[F("target")].as<JsonObjectConst>();
+  if (strcmp(target[F("mcu")] | "", currentMcuName()) != 0)
     return ConfigUpdateResult::INVALID_REQUEST;
 
-  JsonObjectConst submitted = root["configuration"].as<JsonObjectConst>();
+  JsonObjectConst submitted = root[F("configuration")].as<JsonObjectConst>();
   static constexpr const char *forbiddenCredentialFields[] = {
       "mqttPassword", "wifiSecret", "accessPointPassword", "apiPassword",
       "cloudIOPassword"};
@@ -1974,10 +1996,10 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
       !boundedString(submitted, "apiUser", sizeof(apiUser), restoredApiUser))
     return ConfigUpdateResult::INVALID_REQUEST;
 
-  JsonVariantConst templateValue = submitted["templateId"];
-  JsonVariantConst mqttPortValue = submitted["mqttPort"];
-  JsonVariantConst dhcpValue = submitted["dhcp"];
-  JsonVariantConst featuresValue = submitted["features"];
+  JsonVariantConst templateValue = submitted[F("templateId")];
+  JsonVariantConst mqttPortValue = submitted[F("mqttPort")];
+  JsonVariantConst dhcpValue = submitted[F("dhcp")];
+  JsonVariantConst featuresValue = submitted[F("features")];
   if (!templateValue.is<unsigned int>() ||
       (templateValue.as<unsigned int>() != static_cast<unsigned int>(Template::NO_TEMPLATE) &&
        (templateValue.as<unsigned int>() > static_cast<unsigned int>(Template::LED_STRIP_BOARD) ||
@@ -1989,39 +2011,39 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
     return ConfigUpdateResult::INVALID_REQUEST;
 
   JsonDocument transaction;
-  transaction["format"] = "easyiot-restore-transaction";
-  transaction["version"] = 1;
-  transaction["committed"] = false;
-  transaction["hadConfig"] = LittleFS.exists(configFilenames::config);
-  transaction["hadIrrigation"] = LittleFS.exists(configFilenames::irrigation);
-  JsonObject restoredConfig = transaction["config"].to<JsonObject>();
-  restoredConfig["templateId"] = templateValue.as<unsigned int>();
-  restoredConfig["nodeId"] = restoredNodeId;
-  restoredConfig["mqttIpDns"] = restoredMqttHost;
-  restoredConfig["mqttPort"] = mqttPortValue.as<unsigned int>();
-  restoredConfig["mqttUsername"] = restoredMqttUsername;
+  transaction[F("format")] = F("easyiot-restore-transaction");
+  transaction[F("version")] = 1;
+  transaction[F("committed")] = false;
+  transaction[F("hadConfig")] = LittleFS.exists(configFilenames::config);
+  transaction[F("hadIrrigation")] = LittleFS.exists(configFilenames::irrigation);
+  JsonObject restoredConfig = transaction[F("config")].to<JsonObject>();
+  restoredConfig[F("templateId")] = templateValue.as<unsigned int>();
+  restoredConfig[F("nodeId")] = restoredNodeId;
+  restoredConfig[F("mqttIpDns")] = restoredMqttHost;
+  restoredConfig[F("mqttPort")] = mqttPortValue.as<unsigned int>();
+  restoredConfig[F("mqttUsername")] = restoredMqttUsername;
   if (mqttPassword[0])
-    restoredConfig["mqttPassword"] = mqttPassword;
-  restoredConfig["cloudIOUsername"] = restoredCloudIOUsername;
+    restoredConfig[F("mqttPassword")] = mqttPassword;
+  restoredConfig[F("cloudIOUsername")] = restoredCloudIOUsername;
   if (cloudIOPassword[0])
-    restoredConfig["cloudIOPassword"] = cloudIOPassword;
-  restoredConfig["wifiSSID"] = restoredWifiSsid;
+    restoredConfig[F("cloudIOPassword")] = cloudIOPassword;
+  restoredConfig[F("wifiSSID")] = restoredWifiSsid;
   if (wifiSecret[0])
-    restoredConfig["wifiSecret"] = wifiSecret;
-  restoredConfig["dhcp"] = dhcpValue.as<bool>();
-  JsonVariantConst antennaValue = submitted["wifiAntenna"];
+    restoredConfig[F("wifiSecret")] = wifiSecret;
+  restoredConfig[F("dhcp")] = dhcpValue.as<bool>();
+  JsonVariantConst antennaValue = submitted[F("wifiAntenna")];
   if (!antennaValue.isUnbound())
   {
     if (!antennaValue.is<unsigned int>() || antennaValue.as<unsigned int>() > 2u)
       return ConfigUpdateResult::INVALID_REQUEST;
-    restoredConfig["wifiAntenna"] = antennaValue.as<unsigned int>();
+    restoredConfig[F("wifiAntenna")] = antennaValue.as<unsigned int>();
   }
-  restoredConfig["wifiIp"] = restoredWifiIp;
-  restoredConfig["wifiMask"] = restoredWifiMask;
-  restoredConfig["wifiGw"] = restoredWifiGw;
-  restoredConfig["accessPointPassword"] = accessPointPassword;
-  restoredConfig["apiUser"] = restoredApiUser;
-  restoredConfig["apiPassword"] = apiPassword;
+  restoredConfig[F("wifiIp")] = restoredWifiIp;
+  restoredConfig[F("wifiMask")] = restoredWifiMask;
+  restoredConfig[F("wifiGw")] = restoredWifiGw;
+  restoredConfig[F("accessPointPassword")] = accessPointPassword;
+  restoredConfig[F("apiUser")] = restoredApiUser;
+  restoredConfig[F("apiPassword")] = apiPassword;
 
   // The transaction is written as it is built, one feature at a time, as
   // persist() writes the configuration: the backup being restored is already
@@ -2069,8 +2091,8 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
       if (keptId.equals(id))
         return ConfigUpdateResult::INVALID_REQUEST;
 
-    const String group = feature["group"] | "";
-    JsonVariantConst driverValue = feature["driver"];
+    const String group = feature[F("group")] | "";
+    JsonVariantConst driverValue = feature[F("driver")];
     const bool knownGroup = group.equals("ACTUATOR") || group.equals("SENSOR");
     if (group.isEmpty() || (knownGroup && !driverValue.is<unsigned int>()))
       return ConfigUpdateResult::INVALID_REQUEST;
@@ -2100,15 +2122,15 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
 
     JsonDocument item;
     JsonObject storedFeature = item.to<JsonObject>();
-    storedFeature["group"] = group;
-    storedFeature["id"] = id;
-    storedFeature["name"] = name;
+    storedFeature[F("group")] = group;
+    storedFeature[F("id")] = id;
+    storedFeature[F("name")] = name;
 
     if (group.equals("ACTUATOR"))
     {
       plan.kind = FeatureKind::ACTUATOR;
       plan.driver = static_cast<ActuatorDriver>(driverValue.as<unsigned int>());
-      JsonVariantConst controlValue = feature["typeControl"];
+      JsonVariantConst controlValue = feature[F("typeControl")];
       if (!supportedActuatorDriver(plan.driver) ||
           !controlValue.is<unsigned int>() ||
           (controlValue.as<unsigned int>() != ActuatorControlType::GPIO_OUTPUT &&
@@ -2131,14 +2153,14 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
           (plan.driver != ActuatorDriver::GARDEN_VALVE && plan.inputs.size() != expectedInputs))
         return ConfigUpdateResult::PIN_COUNT_MISMATCH;
 
-      JsonVariantConst upValue = feature["upCourseTime"];
-      JsonVariantConst downValue = feature["downCourseTime"];
-      JsonVariantConst autoOffValue = feature["autoOff"];
-      JsonVariantConst stateValue = feature["state"];
-      JsonVariantConst areaValue = feature["area"];
-      JsonVariantConst lineValue = feature["line"];
-      JsonVariantConst memberValue = feature["member"];
-      JsonVariantConst invertedValue = feature["sensorInverted"];
+      JsonVariantConst upValue = feature[F("upCourseTime")];
+      JsonVariantConst downValue = feature[F("downCourseTime")];
+      JsonVariantConst autoOffValue = feature[F("autoOff")];
+      JsonVariantConst stateValue = feature[F("state")];
+      JsonVariantConst areaValue = feature[F("area")];
+      JsonVariantConst lineValue = feature[F("line")];
+      JsonVariantConst memberValue = feature[F("member")];
+      JsonVariantConst invertedValue = feature[F("sensorInverted")];
       if (!invertedValue.isNull() && !invertedValue.is<bool>())
         return ConfigUpdateResult::INVALID_REQUEST;
       if (!upValue.is<unsigned long>() || !downValue.is<unsigned long>() ||
@@ -2149,17 +2171,17 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
           !memberValue.is<unsigned int>() || memberValue.as<unsigned int>() > 255u)
         return ConfigUpdateResult::INVALID_REQUEST;
 
-      storedFeature["driver"] = plan.driver;
-      storedFeature["typeControl"] = controlValue.as<unsigned int>();
-      storedFeature["upCourseTime"] = upValue.as<unsigned long>();
-      storedFeature["downCourseTime"] = downValue.as<unsigned long>();
-      storedFeature["area"] = areaValue.as<unsigned int>();
-      storedFeature["line"] = lineValue.as<unsigned int>();
-      storedFeature["member"] = memberValue.as<unsigned int>();
-      storedFeature["autoOff"] = autoOffValue.as<unsigned long>();
+      storedFeature[F("driver")] = plan.driver;
+      storedFeature[F("typeControl")] = controlValue.as<unsigned int>();
+      storedFeature[F("upCourseTime")] = upValue.as<unsigned long>();
+      storedFeature[F("downCourseTime")] = downValue.as<unsigned long>();
+      storedFeature[F("area")] = areaValue.as<unsigned int>();
+      storedFeature[F("line")] = lineValue.as<unsigned int>();
+      storedFeature[F("member")] = memberValue.as<unsigned int>();
+      storedFeature[F("autoOff")] = autoOffValue.as<unsigned long>();
       if (invertedValue.as<bool>())
-        storedFeature["sensorInverted"] = true;
-      storedFeature["state"] = plan.driver == ActuatorDriver::GARDEN_VALVE
+        storedFeature[F("sensorInverted")] = true;
+      storedFeature[F("state")] = plan.driver == ActuatorDriver::GARDEN_VALVE
                                    ? ActuatorState::OFF_OPEN
                                    : stateValue.as<unsigned int>();
       if (plan.driver == ActuatorDriver::GARDEN_VALVE)
@@ -2176,14 +2198,14 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
       if (Sensor::fixedRuntimeInputs(plan.sensorDriver, fixedInputs) &&
           plan.inputs != fixedInputs)
         return ConfigUpdateResult::INVALID_PIN;
-      JsonVariantConst addressValue = feature["hwAddress"];
-      JsonVariantConst delayValue = feature["delayRead"];
+      JsonVariantConst addressValue = feature[F("hwAddress")];
+      JsonVariantConst delayValue = feature[F("delayRead")];
       if (!addressValue.is<unsigned int>() || addressValue.as<unsigned int>() > 255u ||
           !delayValue.is<unsigned long>() || delayValue.as<unsigned long>() == 0)
         return ConfigUpdateResult::INVALID_REQUEST;
-      storedFeature["driver"] = plan.sensorDriver;
-      storedFeature["hwAddress"] = addressValue.as<unsigned int>();
-      storedFeature["delayRead"] = delayValue.as<unsigned long>();
+      storedFeature[F("driver")] = plan.sensorDriver;
+      storedFeature[F("hwAddress")] = addressValue.as<unsigned int>();
+      storedFeature[F("delayRead")] = delayValue.as<unsigned long>();
       if (plan.sensorDriver == SensorDriver::PIR || plan.sensorDriver == SensorDriver::LD2410 ||
           plan.sensorDriver == SensorDriver::LD2420 || plan.sensorDriver == SensorDriver::LD2412)
       {
@@ -2191,8 +2213,8 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
         // rules as a stored configuration: four ids at most, none repeated.
         Sensor scratch;
         scratch.driver = plan.sensorDriver;
-        readMotionOutputs(feature["motionOutputs"], scratch);
-        scratch.motionOffDelay = readMotionOffDelay(feature["motionOffDelay"], 0ul);
+        readMotionOutputs(feature[F("motionOutputs")], scratch);
+        scratch.motionOffDelay = readMotionOffDelay(feature[F("motionOffDelay")], 0ul);
         writeMotionOutputs(scratch, storedFeature);
 #ifdef ESP32
         // Same cleaning as a stored configuration; nothing written means untouched.
@@ -2230,12 +2252,12 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
       return ConfigUpdateResult::INVALID_REQUEST;
     }
 
-    JsonArray storedInputs = storedFeature["inputs"].to<JsonArray>();
+    JsonArray storedInputs = storedFeature[F("inputs")].to<JsonArray>();
     for (auto pin : plan.inputs)
       storedInputs.add(pin);
     if (plan.kind == FeatureKind::ACTUATOR)
     {
-      JsonArray storedOutputs = storedFeature["outputs"].to<JsonArray>();
+      JsonArray storedOutputs = storedFeature[F("outputs")].to<JsonArray>();
       for (auto pin : plan.outputs)
         storedOutputs.add(pin);
     }
@@ -2265,10 +2287,10 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
   std::vector<FeaturePinPlan>().swap(plans);
   std::vector<String>().swap(keptIds);
 
-  JsonObjectConst submittedIrrigation = root["irrigation"].as<JsonObjectConst>();
-  JsonVariantConst irrEnabled = submittedIrrigation["enabled"];
-  JsonVariantConst skipOnRain = submittedIrrigation["skipOnRain"];
-  JsonVariantConst programsValue = submittedIrrigation["programs"];
+  JsonObjectConst submittedIrrigation = root[F("irrigation")].as<JsonObjectConst>();
+  JsonVariantConst irrEnabled = submittedIrrigation[F("enabled")];
+  JsonVariantConst skipOnRain = submittedIrrigation[F("skipOnRain")];
+  JsonVariantConst programsValue = submittedIrrigation[F("programs")];
   if (!irrEnabled.is<bool>() || !skipOnRain.is<bool>() ||
       !programsValue.is<JsonArrayConst>() ||
       programsValue.as<JsonArrayConst>().size() > maxRestorePrograms)
@@ -2278,7 +2300,7 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
   // does not. Restoring must not quietly put the installation back to one zone —
   // the whole point of a restore is that nothing else changes — so an absent
   // value keeps what this device is set to.
-  JsonVariantConst submittedMaxZones = submittedIrrigation["maxConcurrentZones"];
+  JsonVariantConst submittedMaxZones = submittedIrrigation[F("maxConcurrentZones")];
   uint8_t restoredMaxZones = irrigation.openZoneLimit();
   if (!submittedMaxZones.isNull())
   {
@@ -2292,21 +2314,21 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
 
   JsonDocument irrigationDocument;
   JsonObject restoredIrrigation = irrigationDocument.to<JsonObject>();
-  restoredIrrigation["enabled"] = irrEnabled.as<bool>();
-  restoredIrrigation["skipOnRain"] = skipOnRain.as<bool>();
-  restoredIrrigation["maxConcurrentZones"] = restoredMaxZones;
-  JsonArray storedPrograms = restoredIrrigation["programs"].to<JsonArray>();
+  restoredIrrigation[F("enabled")] = irrEnabled.as<bool>();
+  restoredIrrigation[F("skipOnRain")] = skipOnRain.as<bool>();
+  restoredIrrigation[F("maxConcurrentZones")] = restoredMaxZones;
+  JsonArray storedPrograms = restoredIrrigation[F("programs")].to<JsonArray>();
   std::vector<unsigned int> programIds;
   for (JsonVariantConst programValue : programsValue.as<JsonArrayConst>())
   {
     if (!programValue.is<JsonObjectConst>())
       return ConfigUpdateResult::INVALID_REQUEST;
     JsonObjectConst program = programValue.as<JsonObjectConst>();
-    JsonVariantConst idValue = program["id"];
-    JsonVariantConst enabledValue = program["enabled"];
-    JsonVariantConst startValue = program["startMinute"];
-    JsonVariantConst weekdaysValue = program["weekdays"];
-    JsonVariantConst zonesValue = program["zones"];
+    JsonVariantConst idValue = program[F("id")];
+    JsonVariantConst enabledValue = program[F("enabled")];
+    JsonVariantConst startValue = program[F("startMinute")];
+    JsonVariantConst weekdaysValue = program[F("weekdays")];
+    JsonVariantConst zonesValue = program[F("zones")];
     if (!idValue.is<unsigned int>() || idValue.as<unsigned int>() == 0 ||
         idValue.as<unsigned int>() > 255u || !enabledValue.is<bool>() ||
         !startValue.is<unsigned int>() || startValue.as<unsigned int>() > 1439u ||
@@ -2319,11 +2341,11 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
     programIds.push_back(idValue.as<unsigned int>());
 
     JsonObject storedProgram = storedPrograms.add<JsonObject>();
-    storedProgram["id"] = idValue.as<unsigned int>();
-    storedProgram["enabled"] = enabledValue.as<bool>();
-    storedProgram["startMinute"] = startValue.as<unsigned int>();
-    storedProgram["weekdays"] = weekdaysValue.as<unsigned int>();
-    JsonArray storedZones = storedProgram["zones"].to<JsonArray>();
+    storedProgram[F("id")] = idValue.as<unsigned int>();
+    storedProgram[F("enabled")] = enabledValue.as<bool>();
+    storedProgram[F("startMinute")] = startValue.as<unsigned int>();
+    storedProgram[F("weekdays")] = weekdaysValue.as<unsigned int>();
+    JsonArray storedZones = storedProgram[F("zones")].to<JsonArray>();
     std::vector<String> seenZones;
     for (JsonVariantConst zoneValue : zonesValue.as<JsonArrayConst>())
     {
@@ -2331,7 +2353,7 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
         return ConfigUpdateResult::INVALID_REQUEST;
       JsonObjectConst zone = zoneValue.as<JsonObjectConst>();
       const char *zoneId = nullptr;
-      JsonVariantConst minutesValue = zone["minutes"];
+      JsonVariantConst minutesValue = zone[F("minutes")];
       if (!boundedString(zone, "uniqueId", sizeof(IrrigationZone{}.uniqueId), zoneId) ||
           !zoneId[0] || !minutesValue.is<unsigned int>() ||
           minutesValue.as<unsigned int>() == 0 ||
@@ -2347,8 +2369,8 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
         return ConfigUpdateResult::INVALID_REQUEST;
       seenZones.push_back(zoneId);
       JsonObject storedZone = storedZones.add<JsonObject>();
-      storedZone["uniqueId"] = zoneId;
-      storedZone["minutes"] = minutesValue.as<unsigned int>();
+      storedZone[F("uniqueId")] = zoneId;
+      storedZone[F("minutes")] = minutesValue.as<unsigned int>();
     }
   }
 
@@ -2372,7 +2394,7 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
   // preflight, drops sensors, regenerates IDs and cannot restore the credentials
   // omitted by GET /config. Keep the old parser only as migration reference
   // until a versioned candidate/rollback design replaces it.
-  JsonVariantConst backupValue = root["backup"];
+  JsonVariantConst backupValue = root[F("backup")];
   if (!backupValue.isUnbound() && backupValue.as<bool>())
     return ConfigUpdateResult::INVALID_REQUEST;
   if (!tryBeginConfigUpdate())
@@ -2496,14 +2518,14 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
     actuatores.clear();
     sensors.clear();
   }
-  JsonVariantConst dhcpValue = root["dhcp"];
+  JsonVariantConst dhcpValue = root[F("dhcp")];
   if (!dhcpValue.isUnbound())
     dhcp = dhcpValue.as<bool>();
-  JsonVariantConst antennaValue = root["wifiAntenna"];
+  JsonVariantConst antennaValue = root[F("wifiAntenna")];
   if (!antennaValue.isUnbound())
     wifiAntenna = static_cast<uint8_t>(antennaValue.as<unsigned int>());
 
-  JsonVariantConst mqttPasswordValue = root["mqttPassword"];
+  JsonVariantConst mqttPasswordValue = root[F("mqttPassword")];
   if (!mqttPasswordValue.isUnbound() &&
       strcmp(mqttPasswordValue.as<const char *>(), constantsConfig::PW_HIDE) != 0)
   {
@@ -2513,7 +2535,7 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
 #endif
   }
 
-  JsonVariantConst wifiSecretValue = root["wifiSecret"];
+  JsonVariantConst wifiSecretValue = root[F("wifiSecret")];
   if (!wifiSecretValue.isUnbound() &&
       strcmp(wifiSecretValue.as<const char *>(), constantsConfig::PW_HIDE) != 0)
   {
@@ -2523,7 +2545,7 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
 #endif
   }
 
-  JsonVariantConst accessPointPasswordValue = root["accessPointPassword"];
+  JsonVariantConst accessPointPasswordValue = root[F("accessPointPassword")];
   if (!accessPointPasswordValue.isUnbound() &&
       strcmp(accessPointPasswordValue.as<const char *>(), constantsConfig::PW_HIDE) != 0)
   {
@@ -2534,7 +2556,7 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
 #endif
   }
 
-  JsonVariantConst apiPasswordValue = root["apiPassword"];
+  JsonVariantConst apiPasswordValue = root[F("apiPassword")];
   if (!apiPasswordValue.isUnbound() &&
       strcmp(apiPasswordValue.as<const char *>(), constantsConfig::PW_HIDE) != 0)
   {
@@ -2544,7 +2566,7 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
 #endif
   }
 
-  JsonVariantConst nodeIdValue = root["nodeId"];
+  JsonVariantConst nodeIdValue = root[F("nodeId")];
   if (!nodeIdValue.isUnbound())
   {
     String normalizedName = nodeIdValue.as<const char *>();
@@ -2553,31 +2575,31 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
       normalizedName = chipId;
     strlcpy(nodeId, normalizedName.c_str(), sizeof(nodeId));
   }
-  JsonVariantConst mqttHostValue = root["mqttIpDns"];
+  JsonVariantConst mqttHostValue = root[F("mqttIpDns")];
   if (!mqttHostValue.isUnbound())
     strlcpy(mqttIpDns, mqttHostValue.as<const char *>(), sizeof(mqttIpDns));
-  JsonVariantConst mqttPortValue = root["mqttPort"];
+  JsonVariantConst mqttPortValue = root[F("mqttPort")];
   if (!mqttPortValue.isUnbound())
     mqttPort = mqttPortValue.as<unsigned int>();
-  JsonVariantConst mqttUsernameValue = root["mqttUsername"];
+  JsonVariantConst mqttUsernameValue = root[F("mqttUsername")];
   if (!mqttUsernameValue.isUnbound())
     strlcpy(mqttUsername, mqttUsernameValue.as<const char *>(), sizeof(mqttUsername));
-  JsonVariantConst wifiSsidValue = root["wifiSSID"];
+  JsonVariantConst wifiSsidValue = root[F("wifiSSID")];
   if (!wifiSsidValue.isUnbound())
     strlcpy(wifiSSID, wifiSsidValue.as<const char *>(), sizeof(wifiSSID));
-  JsonVariantConst wifiIpValue = root["wifiIp"];
+  JsonVariantConst wifiIpValue = root[F("wifiIp")];
   if (!dhcp && !wifiIpValue.isUnbound())
     strlcpy(wifiIp, wifiIpValue.as<const char *>(), sizeof(wifiIp));
-  JsonVariantConst wifiMaskValue = root["wifiMask"];
+  JsonVariantConst wifiMaskValue = root[F("wifiMask")];
   if (!dhcp && !wifiMaskValue.isUnbound())
     strlcpy(wifiMask, wifiMaskValue.as<const char *>(), sizeof(wifiMask));
-  JsonVariantConst wifiGwValue = root["wifiGw"];
+  JsonVariantConst wifiGwValue = root[F("wifiGw")];
   if (!dhcp && !wifiGwValue.isUnbound())
     strlcpy(wifiGw, wifiGwValue.as<const char *>(), sizeof(wifiGw));
-  JsonVariantConst apiUserValue = root["apiUser"];
+  JsonVariantConst apiUserValue = root[F("apiUser")];
   if (!apiUserValue.isUnbound())
     strlcpy(apiUser, apiUserValue.as<const char *>(), sizeof(apiUser));
-  JsonArray featuresToRemove = root["featuresToRemove"];
+  JsonArray featuresToRemove = root[F("featuresToRemove")];
   // Ids for persist() too: a feature this build cannot run is not in memory,
   // only in the file, and this is the one request allowed to drop it.
   std::vector<String> forget;
@@ -2615,40 +2637,40 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
       }
     }
   }
-  JsonArray features = root["features"];
+  JsonArray features = root[F("features")];
   int counter = 0;
   bool restartRequired = false;
   for (auto feature : features)
   {
     counter++;
-    String id = feature["id"] | "";
-    if (String("ACTUATOR").equals(feature["group"] | ""))
+    String id = feature[F("id")] | "";
+    if (String("ACTUATOR").equals(feature[F("group")] | ""))
     {
       if (restore)
       {
 #ifdef WITH_ACTUATORS
         Actuator actuator;
-        if (strlen(feature["name"] | I18N::NO_NAME) > 0)
-          strlcpy(actuator.name, feature["name"] | I18N::NO_NAME, sizeof(actuator.name));
-        actuator.driver = actuator.findDriverFromName(feature["driver"] | "INVALID");
+        if (strlen(feature[F("name")] | I18N::NO_NAME) > 0)
+          strlcpy(actuator.name, feature[F("name")] | I18N::NO_NAME, sizeof(actuator.name));
+        actuator.driver = actuator.findDriverFromName(feature[F("driver")] | "INVALID");
         String idStr;
         generateId(idStr, actuator.name, actuator.driver, counter, sizeof(actuator.uniqueId));
         strlcpy(actuator.uniqueId, idStr.c_str(), sizeof(actuator.uniqueId));
-        actuator.upCourseTime = feature["upCourseTime"] | constantsConfig::SHUTTER_DEFAULT_COURSE_TIME_SECONS;
-        actuator.downCourseTime = feature["downCourseTime"] | constantsConfig::SHUTTER_DEFAULT_COURSE_TIME_SECONS;
-        actuator.typeControl = feature["typeControl"] | ActuatorControlType::VIRTUAL;
-        actuator.knxAddress[0] = feature["area"] | 0;
-        actuator.knxAddress[1] = feature["line"] | 0;
-        actuator.knxAddress[2] = feature["member"] | 0;
-        actuator.autoOff = feature["autoOff"] | 0ul;
-        actuator.sensorInverted = feature["sensorInverted"] | false;
-        actuator.state = feature["state"] | 0;
-        JsonArray inputsJson = feature["inputs"];
+        actuator.upCourseTime = feature[F("upCourseTime")] | constantsConfig::SHUTTER_DEFAULT_COURSE_TIME_SECONS;
+        actuator.downCourseTime = feature[F("downCourseTime")] | constantsConfig::SHUTTER_DEFAULT_COURSE_TIME_SECONS;
+        actuator.typeControl = feature[F("typeControl")] | ActuatorControlType::VIRTUAL;
+        actuator.knxAddress[0] = feature[F("area")] | 0;
+        actuator.knxAddress[1] = feature[F("line")] | 0;
+        actuator.knxAddress[2] = feature[F("member")] | 0;
+        actuator.autoOff = feature[F("autoOff")] | 0ul;
+        actuator.sensorInverted = feature[F("sensorInverted")] | false;
+        actuator.state = feature[F("state")] | 0;
+        JsonArray inputsJson = feature[F("inputs")];
         for (auto in : inputsJson)
         {
           actuator.inputs.push_back(in | 0u);
         }
-        JsonArray outputsJson = feature["outputs"];
+        JsonArray outputsJson = feature[F("outputs")];
         for (auto out : outputsJson)
         {
           actuator.outputs.push_back(out | 0u);
@@ -2671,29 +2693,29 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
 
           const ActuatorDriver oldDriver = actuator.driver;
           const std::vector<unsigned int> oldInputs = actuator.inputs;
-          const unsigned long nextUpCourseTime = feature["upCourseTime"] | actuator.upCourseTime;
-          const unsigned long nextDownCourseTime = feature["downCourseTime"] | actuator.downCourseTime;
-          const uint8_t nextKnxArea = feature["area"] | actuator.knxAddress[0];
-          const uint8_t nextKnxLine = feature["line"] | actuator.knxAddress[1];
-          const uint8_t nextKnxMember = feature["member"] | actuator.knxAddress[2];
+          const unsigned long nextUpCourseTime = feature[F("upCourseTime")] | actuator.upCourseTime;
+          const unsigned long nextDownCourseTime = feature[F("downCourseTime")] | actuator.downCourseTime;
+          const uint8_t nextKnxArea = feature[F("area")] | actuator.knxAddress[0];
+          const uint8_t nextKnxLine = feature[F("line")] | actuator.knxAddress[1];
+          const uint8_t nextKnxMember = feature[F("member")] | actuator.knxAddress[2];
 
           const bool driverChanged = oldDriver != plan->driver;
           const bool inputsChanged = oldInputs != plan->inputs;
           const bool restartRequiredForActuator = plan->restartRequired;
 
-          if (strlen(feature["name"] | I18N::NO_NAME) > 0)
-            strlcpy(actuator.name, feature["name"] | I18N::NO_NAME, sizeof(actuator.name));
+          if (strlen(feature[F("name")] | I18N::NO_NAME) > 0)
+            strlcpy(actuator.name, feature[F("name")] | I18N::NO_NAME, sizeof(actuator.name));
           actuator.driver = plan->driver;
           actuator.upCourseTime = nextUpCourseTime;
           actuator.downCourseTime = nextDownCourseTime;
           actuator.knxAddress[0] = nextKnxArea;
           actuator.knxAddress[1] = nextKnxLine;
           actuator.knxAddress[2] = nextKnxMember;
-          actuator.autoOff = feature["autoOff"] | actuator.autoOff;
+          actuator.autoOff = feature[F("autoOff")] | actuator.autoOff;
           // Absent means "leave it alone": an app that does not know the field
           // must not turn a gate's inversion off.
           const bool oldInverted = actuator.sensorInverted;
-          JsonVariantConst invertedValue = feature["sensorInverted"];
+          JsonVariantConst invertedValue = feature[F("sensorInverted")];
           if (invertedValue.is<bool>())
             actuator.sensorInverted = invertedValue.as<bool>();
           const bool gateSensorFlipped = actuator.isGarage() && oldInverted != actuator.sensorInverted;
@@ -2722,7 +2744,7 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
 #endif
       }
     }
-    if (String("SENSOR").equals(feature["group"] | ""))
+    if (String("SENSOR").equals(feature[F("group")] | ""))
     {
       if (restore)
       {
@@ -2734,14 +2756,14 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
         if (match != sensors.end())
         {
           Sensor &sensor = *match;
-          if (strlen(feature["name"] | I18N::NO_NAME) > 0)
-            strlcpy(sensor.name, feature["name"] | I18N::NO_NAME, sizeof(sensor.name));
+          if (strlen(feature[F("name")] | I18N::NO_NAME) > 0)
+            strlcpy(sensor.name, feature[F("name")] | I18N::NO_NAME, sizeof(sensor.name));
 
           // Absent means "leave it alone", as for every optional field: an app
           // that does not know the automation must not wipe it on a rename.
           if (sensor.isPresenceDriver())
           {
-            JsonVariantConst outputs = feature["motionOutputs"];
+            JsonVariantConst outputs = feature[F("motionOutputs")];
             if (outputs.is<JsonArrayConst>())
             {
               readMotionOutputs(outputs, sensor);
@@ -2749,7 +2771,7 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
               // is no longer this automation's to switch off.
               sensor.motionHold = motion::Hold();
             }
-            sensor.motionOffDelay = readMotionOffDelay(feature["motionOffDelay"], sensor.motionOffDelay);
+            sensor.motionOffDelay = readMotionOffDelay(feature[F("motionOffDelay")], sensor.motionOffDelay);
           }
 #ifdef ESP32
           // Absent fields leave the radar's settings alone; a change is applied
@@ -2764,14 +2786,14 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
           // field must not reset somebody's meter reading to zero.
           if (sensor.driver == SensorDriver::LDC1612)
           {
-            JsonVariantConst liters = feature["waterLiters"];
+            JsonVariantConst liters = feature[F("waterLiters")];
             if (liters.is<double>() || liters.is<unsigned int>())
             {
               const double value = liters.as<double>();
               if (value >= 0.0)
                 sensor.waterLiters = value;
             }
-            JsonVariantConst perTurn = feature["litersPerTurn"];
+            JsonVariantConst perTurn = feature[F("litersPerTurn")];
             if (perTurn.is<double>() || perTurn.is<unsigned int>())
             {
               const double value = perTurn.as<double>();
@@ -2864,7 +2886,7 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
     // The previous atomic file is still authoritative, but the live graph has
     // already changed. Transfer ownership of the feature lease to a controlled
     // response-after-disconnect restart so no loop can act on an undurable map.
-    responseRoot["restartRequired"] = true;
+    responseRoot[F("restartRequired")] = true;
     return ConfigUpdateResult::PERSISTENCE_FAILED;
   }
 #ifdef ESP32
@@ -2873,75 +2895,75 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
   // An ESP8266 cannot hold the saved configuration twice — once in the request
   // still being handled, once in the reply — with a dozen features. The panel
   // reads it back with GET /config once this request has released its memory.
-  responseRoot["result"] = static_cast<int>(ConfigUpdateResult::OK);
+  responseRoot[F("result")] = static_cast<int>(ConfigUpdateResult::OK);
 #endif
   if (restartRequired)
-    responseRoot["restartRequired"] = true;
+    responseRoot[F("restartRequired")] = true;
   endConfigUpdate();
   return ConfigUpdateResult::OK;
 }
 
 void ConfigOnofre::json(JsonVariant &root, bool allFields)
 {
-  root["templateId"] = templateId;
-  root["nodeId"] = nodeId;
-  root["chipId"] = chipId;
-  root["mqttIpDns"] = mqttIpDns;
-  root["mqttPort"] = mqttPort;
-  root["mqttUsername"] = mqttUsername;
-  root["apiUser"] = apiUser;
-  root["wifiSSID"] = wifiSSID;
-  root["dhcp"] = dhcp;
+  root[F("templateId")] = templateId;
+  root[F("nodeId")] = nodeId;
+  root[F("chipId")] = chipId;
+  root[F("mqttIpDns")] = mqttIpDns;
+  root[F("mqttPort")] = mqttPort;
+  root[F("mqttUsername")] = mqttUsername;
+  root[F("apiUser")] = apiUser;
+  root[F("wifiSSID")] = wifiSSID;
+  root[F("dhcp")] = dhcp;
   // DYNAMIC VALUES
   if (allFields)
   {
     // Recovery needs an exact hardware family. The historical `mcu` field is
     // also an OTA folder selector and reports C3 as ESP32, so do not overload it.
-    root["backupVariant"] = currentMcuName();
+    root[F("backupVariant")] = currentMcuName();
 #ifdef ESP32C6
     // Only C6 builds can drive the XIAO's RF switch, so only they offer it.
     root["antennaSwitch"] = true;
     root["wifiAntenna"] = wifiAntenna;
 #endif
-    root["mqttConnected"] = mqttConnected();
+    root[F("mqttConnected")] = mqttConnected();
     // Expose configuration state without returning CloudIO credentials to the
     // browser. The panel cannot inspect the deliberately omitted username.
-    root["cloudConfigured"] = cloudIOUsername[0] != '\0';
+    root[F("cloudConfigured")] = cloudIOUsername[0] != '\0';
     // Credentials present is not the same as a working link: a device can be
     // adopted and still be offline. The panel needs to tell those apart.
-    root["cloudConnected"] = cloudIOConnected();
+    root[F("cloudConnected")] = cloudIOConnected();
     // Shown so the panel can say why a schedule is not running: without a clock
     // the device deliberately refuses to water rather than guess the hour.
-    root["clockSynced"] = clockSynced();
-    root["clockNow"] = clockNowIso();
+    root[F("clockSynced")] = clockSynced();
+    root[F("clockNow")] = clockNowIso();
     // So the panel can follow an update it asked for instead of guessing.
     otaStatusJson(root);
     // Diagnostics for the local panel. Deliberately not sent to the cloud sync,
     // which has no use for them and is posted far more often.
-    root["freeHeap"] = ESP.getFreeHeap();
+    root[F("freeHeap")] = ESP.getFreeHeap();
 #ifdef ESP8266
-    root["heapFrag"] = ESP.getHeapFragmentation();
-    root["maxFreeBlock"] = ESP.getMaxFreeBlockSize();
+    root[F("heapFrag")] = ESP.getHeapFragmentation();
+    root[F("maxFreeBlock")] = ESP.getMaxFreeBlockSize();
 #endif
-    root["uptime"] = millis() / 1000;
-    root["bootId"] = kBootId;
-    root["resetReason"] = deviceResetReason();
-    root["sketchSize"] = ESP.getSketchSize();
-    root["freeSketchSpace"] = ESP.getFreeSketchSpace();
+    root[F("uptime")] = millis() / 1000;
+    root[F("bootId")] = kBootId;
+    root[F("resetReason")] = deviceResetReason();
+    root[F("sketchSize")] = ESP.getSketchSize();
+    root[F("freeSketchSpace")] = ESP.getFreeSketchSpace();
     // The board's usable GPIOs, so the panel draws its pin map from what the
     // firmware actually accepts instead of keeping a copy that drifts.
-    JsonArray usable = root["usablePins"].to<JsonArray>();
+    JsonArray usable = root[F("usablePins")].to<JsonArray>();
     for (auto pin : DefaultPins::outputInputPins)
       usable.add(pin);
     ledStripConfigJson(root); // the LED strip feature, when one exists
-    root["ledSupport"] = ledStripSupported(); // the panel offers the strip only when the firmware carries it
+    root[F("ledSupport")] = ledStripSupported(); // the panel offers the strip only when the firmware carries it
     if (ledStripBoardPin() >= 0)
-      root["ledStripPin"] = ledStripBoardPin(); // the board's own strip output, offered for the strip only
+      root[F("ledStripPin")] = ledStripBoardPin(); // the board's own strip output, offered for the strip only
 #if defined(ESP32) && defined(BOILER_SUPPORT)
     boilerConfigJson(root);
     root["boilerSupport"] = true;
 #else
-    root["boilerSupport"] = false;
+    root[F("boilerSupport")] = false;
 #endif
 #ifdef ESP32
     // The panel offers the Deye inverter only where the driver can run; the
@@ -3003,21 +3025,21 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
 #endif
 #endif
   }
-  root["wifiIp"] = WiFi.localIP().toString();
-  root["wifiMask"] = WiFi.subnetMask().toString();
-  root["wifiGw"] = WiFi.gatewayIP().toString();
-  root["firmware"] = String(VERSION);
-  root["buildDate"] = kFirmwareBuildDate;
+  root[F("wifiIp")] = WiFi.localIP().toString();
+  root[F("wifiMask")] = WiFi.subnetMask().toString();
+  root[F("wifiGw")] = WiFi.gatewayIP().toString();
+  root[F("firmware")] = String(VERSION);
+  root[F("buildDate")] = kFirmwareBuildDate;
   // This string picks the OTA folder, so it has to name this build's image, not
   // just its chip: reporting "ESP32-C6" from a NanoC6 water meter sent the panel
   // and the cloud to the irrigation folder. It used to be worked out here a
   // second time, which is how a C3 once called itself "ESP32"; it now comes
   // from the one place the device's own update URL comes from.
-  root["mcu"] = otaVariantName();
-  root["mac"] = WiFi.macAddress();
+  root[F("mcu")] = otaVariantName();
+  root[F("mac")] = WiFi.macAddress();
   if (allFields)
-    root["signal"] = WiFi.RSSI();
-  JsonArray outInPins = root["outInPins"].to<JsonArray>();
+    root[F("signal")] = WiFi.RSSI();
+  JsonArray outInPins = root[F("outInPins")].to<JsonArray>();
 #ifdef ESP32
   JsonVariant inPins = root["inPins"].to<JsonArray>();
 
@@ -3048,35 +3070,35 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
     }
   }
 
-  JsonArray features = root["features"].to<JsonArray>();
+  JsonArray features = root[F("features")].to<JsonArray>();
   for (auto s : actuatores)
   {
     JsonObject a = features.add<JsonObject>();
     if (allFields)
-      a["group"] = "ACTUATOR";
-    a["id"] = s.uniqueId;
-    a["name"] = s.name;
-    a["typeControl"] = s.typeControl;
+      a[F("group")] = F("ACTUATOR");
+    a[F("id")] = s.uniqueId;
+    a[F("name")] = s.name;
+    a[F("typeControl")] = s.typeControl;
     if (s.typeControl == ActuatorControlType::GPIO_OUTPUT)
     {
       if (allFields)
-        a["upCourseTime"] = s.upCourseTime;
+        a[F("upCourseTime")] = s.upCourseTime;
       if (allFields)
-        a["downCourseTime"] = s.downCourseTime;
-      JsonArray outputs = a["outputs"].to<JsonArray>();
+        a[F("downCourseTime")] = s.downCourseTime;
+      JsonArray outputs = a[F("outputs")].to<JsonArray>();
       for (auto out : s.outputs)
       {
         outputs.add(out);
       }
     }
     if (allFields)
-      a["inputMode"] = s.driverToInputMode();
-    a["family"] = s.familyToText();
-    a["driver"] = s.driverToText();
-    a["state"] = s.state;
-    a["autoOff"] = s.autoOff;
+      a[F("inputMode")] = s.driverToInputMode();
+    a[F("family")] = s.familyToText();
+    a[F("driver")] = s.driverToText();
+    a[F("state")] = s.state;
+    a[F("autoOff")] = s.autoOff;
     if (s.isGarage())
-      a["sensorInverted"] = s.sensorInverted;
+      a[F("sensorInverted")] = s.sensorInverted;
     // An open valve is always on a clock: the program's minutes while a cycle is
     // watering it, its own autoOff otherwise (the loop enforces both). Reporting
     // where it is between the two ends is what lets a panel show the time
@@ -3085,17 +3107,17 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
     unsigned long valveTotal = 0ul;
     if (s.valveClock(valveLeft, valveTotal))
     {
-      a["secondsLeft"] = valveLeft;
-      a["totalSeconds"] = valveTotal;
+      a[F("secondsLeft")] = valveLeft;
+      a[F("totalSeconds")] = valveTotal;
     }
-    a["area"] = s.knxAddress[0];
-    a["line"] = s.knxAddress[1];
-    a["member"] = s.knxAddress[2];
+    a[F("area")] = s.knxAddress[0];
+    a[F("line")] = s.knxAddress[1];
+    a[F("member")] = s.knxAddress[2];
     // Only when it happened, and only for the panel: the KNX library had no
     // slot left for this feature's group addresses (knxBindFeature).
     if (allFields && s.knxUnbound)
-      a["knxFull"] = true;
-    JsonArray inputs = a["inputs"].to<JsonArray>();
+      a[F("knxFull")] = true;
+    JsonArray inputs = a[F("inputs")].to<JsonArray>();
     for (auto in : s.inputs)
     {
       inputs.add(in);
@@ -3105,20 +3127,20 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
   {
     JsonObject a = features.add<JsonObject>();
     if (allFields)
-      a["group"] = "SENSOR";
-    a["id"] = s.uniqueId;
-    a["name"] = s.name;
-    a["family"] = s.familyToText();
+      a[F("group")] = F("SENSOR");
+    a[F("id")] = s.uniqueId;
+    a[F("name")] = s.name;
+    a[F("family")] = s.familyToText();
     if (s.lastBinaryState >= 0)
     {
       if (allFields)
-        a["state"] = s.state;
+        a[F("state")] = s.state;
     }
-    a["driver"] = s.driverToText();
+    a[F("driver")] = s.driverToText();
     if (s.driver == SensorDriver::LDC1612)
     {
-      a["waterLiters"] = s.waterLiters;
-      a["litersPerTurn"] = s.litersPerTurn;
+      a[F("waterLiters")] = s.waterLiters;
+      a[F("litersPerTurn")] = s.litersPerTurn;
     }
     // For the panel, which edits it. The cloud has no use for it and its sync
     // is not sent a field it does not know.
@@ -3150,7 +3172,7 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
       a["delayRead"] = s.delayRead;
     }
 #endif
-    JsonArray inputs = a["inputs"].to<JsonArray>();
+    JsonArray inputs = a[F("inputs")].to<JsonArray>();
     for (auto in : s.inputs)
     {
       inputs.add(in);

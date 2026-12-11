@@ -26,13 +26,14 @@ import tempfile
 import unittest
 
 from test_config_updates import block_after
+import firmware_source
 
 ROOT = Path(__file__).resolve().parent.parent
 TEST_SOURCE = ROOT / "tools" / "test_stored_features.cpp"
 
 
 def _read(*parts: str) -> str:
-    return ROOT.joinpath(*parts).read_text(encoding="utf-8")
+    return firmware_source.read(ROOT.joinpath(*parts))
 
 
 def _compiler() -> str | None:
@@ -257,7 +258,7 @@ class StoredFeaturesFirmwareContracts(unittest.TestCase):
     def test_get_config_flags_them_and_the_cloud_never_sees_them(self) -> None:
         json = _block(self.config, "void ConfigOnofre::json(")
         listing = json[json.index("if (allFields && keptFeatures)"):]
-        self.assertIn('entry[F("unsupported")] = true;', listing[:600])
+        self.assertIn('entry["unsupported"] = true;', listing[:600])
         # The cloud sync is the payload without allFields.
         self.assertIn("config.json(root, false);", self.cloud)
 

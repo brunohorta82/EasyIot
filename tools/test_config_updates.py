@@ -12,6 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import unittest
+import firmware_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -111,26 +112,26 @@ def esp32_branches(block: str) -> tuple[str, str]:
 class ConfigUpdateSourceContracts(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.header = CONFIG_HEADER.read_text(encoding="utf-8")
-        cls.config = CONFIG_SOURCE.read_text(encoding="utf-8")
-        cls.constants = CONSTANTS_HEADER.read_text(encoding="utf-8")
-        cls.actuator_header = ACTUATOR_HEADER.read_text(encoding="utf-8")
-        cls.actuator = ACTUATOR_SOURCE.read_text(encoding="utf-8")
-        cls.sensor_header = SENSOR_HEADER.read_text(encoding="utf-8")
-        cls.sensor = SENSOR_SOURCE.read_text(encoding="utf-8")
-        cls.main = MAIN_SOURCE.read_text(encoding="utf-8")
-        cls.wifi = CORE_WIFI_SOURCE.read_text(encoding="utf-8")
-        cls.templates = TEMPLATES_SOURCE.read_text(encoding="utf-8")
-        cls.server = WEB_SERVER.read_text(encoding="utf-8")
-        cls.cloud = CLOUD_SOURCE.read_text(encoding="utf-8")
-        cls.panel = WEB_PANEL.read_text(encoding="utf-8")
-        cls.panel_html = WEB_PANEL_HTML.read_text(encoding="utf-8")
-        cls.persistence = PERSISTENCE_SOURCE.read_text(encoding="utf-8")
-        cls.irrigation = IRRIGATION_SOURCE.read_text(encoding="utf-8")
-        cls.sensors = SENSORS_SOURCE.read_text(encoding="utf-8")
-        cls.homeassistant = HOME_ASSISTANT_SOURCE.read_text(encoding="utf-8")
-        cls.mqtt = MQTT_SOURCE.read_text(encoding="utf-8")
-        cls.device_log = DEVICE_LOG_SOURCE.read_text(encoding="utf-8")
+        cls.header = firmware_source.read(CONFIG_HEADER)
+        cls.config = firmware_source.read(CONFIG_SOURCE)
+        cls.constants = firmware_source.read(CONSTANTS_HEADER)
+        cls.actuator_header = firmware_source.read(ACTUATOR_HEADER)
+        cls.actuator = firmware_source.read(ACTUATOR_SOURCE)
+        cls.sensor_header = firmware_source.read(SENSOR_HEADER)
+        cls.sensor = firmware_source.read(SENSOR_SOURCE)
+        cls.main = firmware_source.read(MAIN_SOURCE)
+        cls.wifi = firmware_source.read(CORE_WIFI_SOURCE)
+        cls.templates = firmware_source.read(TEMPLATES_SOURCE)
+        cls.server = firmware_source.read(WEB_SERVER)
+        cls.cloud = firmware_source.read(CLOUD_SOURCE)
+        cls.panel = firmware_source.read(WEB_PANEL)
+        cls.panel_html = firmware_source.read(WEB_PANEL_HTML)
+        cls.persistence = firmware_source.read(PERSISTENCE_SOURCE)
+        cls.irrigation = firmware_source.read(IRRIGATION_SOURCE)
+        cls.sensors = firmware_source.read(SENSORS_SOURCE)
+        cls.homeassistant = firmware_source.read(HOME_ASSISTANT_SOURCE)
+        cls.mqtt = firmware_source.read(MQTT_SOURCE)
+        cls.device_log = firmware_source.read(DEVICE_LOG_SOURCE)
 
     def assertOrdered(self, source: str, *needles: str) -> None:  # noqa: N802
         cursor = -1
@@ -361,7 +362,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         # off unless set, and an app that does not know it must not clear it.
         self.assertIn("bool sensorInverted{false};", self.actuator_header)
         self.assertIn("return (high != sensorInverted) ? OFF_OPEN : ON_CLOSE;", self.actuator_header)
-        actuator = ACTUATOR_SOURCE.read_text()
+        actuator = firmware_source.read(ACTUATOR_SOURCE)
         self.assertIn("a.state = a.garageStateFromSensor(digitalRead(btn.getPin()));", actuator)
         self.assertIn("state = garageStateFromSensor(digitalRead(inputs[0]));", actuator)
         self.assertNotIn("? OFF_OPEN : ON_CLOSE", actuator)
@@ -369,13 +370,13 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         update = block_after(self.config, r"ConfigUpdateResult ConfigOnofre::update\(JsonObject &root, JsonVariant &responseRoot\)")
         self.assertIn("if (invertedValue.is<bool>())", update)
         self.assertIn("else if (inputsChanged || driverChanged || gateSensorFlipped)", update)
-        panel = WEB_PANEL.read_text()
+        panel = firmware_source.read(WEB_PANEL)
         self.assertIn('data-f="sensorInverted"', panel)
 
     def test_cloud_can_flip_a_gate_sensor_and_nothing_else(self) -> None:
         # The apps reach a board only through the cloud. The one remote config
         # command is a gate's sensor sense: never pins, never a whole config.
-        cloud = CLOUD_SOURCE.read_text()
+        cloud = firmware_source.read(CLOUD_SOURCE)
         self.assertIn('strncmp(command.payload, "SENSOR_INVERTED:", 16) == 0', cloud)
         self.assertIn("config.setGarageSensorInverted(command.payload + 16)", cloud)
         setter = block_after(self.config, r"ConfigUpdateResult ConfigOnofre::setGarageSensorInverted\(const char \*argument\)")
@@ -1054,7 +1055,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         water_id = [x.strip() for x in water_id if x.strip()].index("WATER_METER")
         self.assertEqual(water_id, 7)
 
-        portal = CAPTIVE_PORTAL_HEADER.read_text(encoding="utf-8")
+        portal = firmware_source.read(CAPTIVE_PORTAL_HEADER)
         self.assertIn(f"<option value='{water_id}'>", portal)
         self.assertRegex(self.panel, r"\{\s*v:\s*7\s*,\s*(?:m:\s*\"water_meter\"\s*,\s*)?n:\s*\"Contador de água\"")
 
@@ -2267,11 +2268,11 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
     def test_irrigation_reaches_the_apps_over_its_own_topic(self) -> None:
         # Irrigation is device-wide: the cycle spans valves and the schedule
         # belongs to none of them, so it cannot travel on a feature topic.
-        self.assertIn('"%s/%s/irrigation/status"', self.cloud)
-        self.assertIn('"%s/%s/irrigation/set"', self.cloud)
+        self.assertIn('PSTR("%s/%s/irrigation/status")', self.config)
+        self.assertIn('PSTR("%s/%s/irrigation/set"), cloudIOUsername', self.config)
         publish = block_after(self.cloud, r"void notifyIrrigationToCloudIO\(\)")
         # Retained: an app opening after the cycle started must still see it.
-        self.assertIn("mqttClient.publish(config.cloudIOIrrigationStatusTopic, 0, true", publish)
+        self.assertIn("mqttClient.publish(config.cloudIOIrrigationStatusTopic(), 0, true", publish)
         # One payload for both audiences, so the cloud and Home Assistant cannot
         # describe the same garden differently.
         self.assertIn("irrigation.statusJson(root)", publish)
@@ -2321,7 +2322,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         self.assertIn('object["has_entity_name"] = true;', naming)
         # And the local broker is where Home Assistant listens, so the command
         # topic has to be subscribed there.
-        self.assertIn("subscribeOnMqtt(config.irrigationWriteTopic)", self.mqtt)
+        self.assertIn("subscribeOnMqtt(config.irrigationWriteTopic())", self.mqtt)
         self.assertIn("irrigation.command(payload_as_string)", self.mqtt)
         # A valve moving republishes; so does a schedule save, which moves none.
         self.assertIn("if (isGardenValve())\n        notifyIrrigation();", self.actuator)

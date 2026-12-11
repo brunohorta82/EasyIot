@@ -51,6 +51,20 @@ enum class ConfigUpdateResult : uint8_t
   PERSISTENCE_FAILED = 6
 };
 
+/** A device-wide topic, "<user or onofre>/<chip>/<suffix>", built on demand.
+ *  Pass it where a const char * is read during the call (publish, subscribe,
+ *  strcmp); for a JSON value use c_str(), which ArduinoJson copies. */
+struct DeviceTopic
+{
+  char text[128];
+  DeviceTopic(PGM_P format, const char *first, const char *chipId)
+  {
+    snprintf_P(text, sizeof(text), format, first, chipId);
+  }
+  const char *c_str() const { return text; }
+  operator const char *() const { return text; }
+};
+
 class ConfigOnofre
 {
 public:
@@ -70,16 +84,20 @@ public:
   char cloudIOUsername[40];
   char cloudIOPassword[64];
   bool cloudIOReady{false};
-  char cloudIOhealthTopic[128];
-  char cloudIOwriteTopic[128];
+  // The device-wide topics are built when used, from cloudIOUsername and
+  // chipId, as the feature topics are: six 128-byte copies kept for the whole
+  // uptime were RAM an ESP8266 could not spare. The cloud MQTT session only
+  // starts after the cloud configuration is applied, so every cloud use sees
+  // the topic the copies used to hold.
+  DeviceTopic cloudIOhealthTopic() const;
+  DeviceTopic cloudIOwriteTopic() const;
   // Irrigation is a device-wide thing, not a feature: the cycle spans several
   // valves and the schedule belongs to none of them. So it gets its own pair.
-  char cloudIOIrrigationStatusTopic[128];
-  char cloudIOIrrigationWriteTopic[128];
+  DeviceTopic cloudIOIrrigationStatusTopic() const;
+  DeviceTopic cloudIOIrrigationWriteTopic() const;
   // The same pair on the local broker, which is where Home Assistant listens.
-  char irrigationStateTopic[128];
-  char irrigationWriteTopic[128];
-  char cloudIOreadTopic[128];
+  DeviceTopic irrigationStateTopic() const;
+  DeviceTopic irrigationWriteTopic() const;
   // WIFI
   char wifiSSID[32];
   char wifiSecret[64];

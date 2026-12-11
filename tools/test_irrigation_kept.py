@@ -30,6 +30,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import firmware_source
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -38,7 +39,7 @@ CARRIERS = {"ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG"}
 
 
 def _read(*parts: str) -> str:
-    return ROOT.joinpath(*parts).read_text(encoding="utf-8")
+    return firmware_source.read(ROOT.joinpath(*parts))
 
 
 def _compiler() -> str | None:
