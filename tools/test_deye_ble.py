@@ -133,9 +133,9 @@ class DeyeBleDriverContracts(unittest.TestCase):
         }
         self.assertEqual(
             carrying,
-            # ESP32C6_DEYE_8M (9.247): the same bridge on an 8 MB C6, 3.3 MB OTA slots.
-            {"ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG", "ESP32C6_DEYE_BLE_BENCH", "ESP32C6_DEYE",
-             "ESP32C6_DEYE_8M"},
+            # ESP32C6_DEYE_8M (9.247): the bridge on an 8 MB C6, 3.3 MB OTA slots. The 4 MB
+            # OTA env (ESP32C6_DEYE) was removed: only the USB-only bench env carries it on 4 MB.
+            {"ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG", "ESP32C6_DEYE_BLE_BENCH", "ESP32C6_DEYE_8M"},
         )
         # Never through a shared section that 4 MB or C6 builds extend.
         for shared in ("ESP32_8M", "ESP32_4M", "ESP32_C3", "env:ESP32C6_WATER"):
@@ -145,7 +145,7 @@ class DeyeBleDriverContracts(unittest.TestCase):
     def test_production_bridge_env_has_two_ota_slots_and_its_own_variant(self) -> None:
         parser = configparser.ConfigParser(interpolation=None, strict=False)
         parser.read_string(self.ini)
-        env = parser["env:ESP32C6_DEYE"]
+        env = parser["env:ESP32C6_DEYE_8M"]
         table = ROOT / env["board_build.partitions"].strip()
         rows = [
             [field.strip() for field in line.split(",")]
@@ -155,14 +155,17 @@ class DeyeBleDriverContracts(unittest.TestCase):
         apps = [row for row in rows if row[1] == "app"]
         self.assertEqual([row[2] for row in apps], ["ota_0", "ota_1"])
         self.assertEqual(int(apps[0][4], 16), int(apps[1][4], 16))
-        # Contiguous and ending exactly at 4 MB: nothing overlaps, nothing is lost.
+        # Contiguous and ending exactly at 8 MB: nothing overlaps, nothing is lost.
         for previous, following in zip(rows, rows[1:]):
             self.assertEqual(int(previous[3], 16) + int(previous[4], 16), int(following[3], 16))
-        self.assertEqual(int(rows[-1][3], 16) + int(rows[-1][4], 16), 4 * 1024 * 1024)
-        self.assertIn("ONOFRE_OTA_VARIANT='\"ESP32-C6-DEYE\"'", env["build_flags"])
+        self.assertEqual(int(rows[-1][3], 16) + int(rows[-1][4], 16), 8 * 1024 * 1024)
+        self.assertIn("ONOFRE_OTA_VARIANT='\"ESP32-C6-DEYE-8M\"'", env["build_flags"])
         # A bridge with a different partition table must only ever get its own image.
         workflow = (ROOT / ".github/workflows/firmware-ota.yml").read_text(encoding="utf-8")
-        self.assertRegex(workflow, r"env:\s*ESP32C6_DEYE\s*,\s*mcu:\s*ESP32-C6-DEYE\s*,")
+        self.assertRegex(workflow, r"env:\s*ESP32C6_DEYE_8M\s*,\s*mcu:\s*ESP32-C6-DEYE-8M\s*,")
+        # The removed 4 MB image must not come back in the OTA matrix nor the build file.
+        self.assertNotRegex(workflow, r"env:\s*ESP32C6_DEYE\s*,")
+        self.assertNotIn("[env:ESP32C6_DEYE]", self.ini)
 
 
 if __name__ == "__main__":
