@@ -179,6 +179,23 @@ class SpooledHandlerWiring(unittest.TestCase):
         self.assertLess(restore.index("std::vector<FeaturePinPlan>().swap(plans);"),
                         restore.index("JsonDocument irrigationDocument;"))
 
+    def test_a_config_reply_is_sent_without_its_document(self) -> None:
+        # GET /config and GET /backup: the document is emptied as soon as its
+        # text is written, on every path. With a kept feature on top of ten,
+        # holding both left an ESP8266 under 3 KB to send the reply with, and
+        # the library sent it corrupted (no status line, or a missing piece).
+        serialize = block_after(
+            self.server, r"ConfigPayload\s+serializeConfigPayload\s*\(\s*JsonDocument\s*&document"
+        )
+        self.assertNotIn("const JsonDocument", self.server[
+            self.server.index("ConfigPayload serializeConfigPayload("):
+            self.server.index("ConfigPayload serializeConfigPayload(") + 80])
+        self.assertEqual(serialize.count("document.clear();"), 3)
+        written = serialize.index("serializeJson(document, payload);")
+        self.assertLess(written, serialize.index("document.clear();", written))
+        self.assertLess(serialize.index("document.clear();", written),
+                        serialize.index("if (written == expected)"))
+
     def test_esp8266_documents_grow_in_small_pools(self) -> None:
         ini = _read("platformio.ini")
         section = ini[ini.index("[ESP8266]"):ini.index("[env:ESP8266_RELEASE]")]

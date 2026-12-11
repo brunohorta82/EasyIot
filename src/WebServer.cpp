@@ -674,17 +674,28 @@ enum class ConfigPayload
 // Pretty output is kept when it fits; compact is the fallback that needs less.
 // A size that changes between measuring and writing means a value points at
 // memory that moved underneath (a linked string): never send that as JSON.
-ConfigPayload serializeConfigPayload(const JsonDocument &document, String &payload)
+// The document is emptied once written, whatever the outcome: the reply needs
+// only the text. Kept alive until the handler returned, the two together left
+// an ESP8266 with ten-odd features under 3 KB to send it with, and the library
+// then sent a corrupted reply (a missing piece, or no status line at all).
+ConfigPayload serializeConfigPayload(JsonDocument &document, String &payload)
 {
   if (document.overflowed() || document.isNull())
+  {
+    document.clear();
     return ConfigPayload::NO_MEMORY;
+  }
   // Compact, never pretty: the indentation made the payload about a third
   // larger, and on an ESP8266 that third is the difference between a panel
   // that loads and one that stalls. The panel formats the backup it saves.
   const size_t expected = measureJson(document);
   if (!payload.reserve(expected))
+  {
+    document.clear();
     return ConfigPayload::NO_MEMORY;
+  }
   const size_t written = serializeJson(document, payload);
+  document.clear();
   if (written == expected)
     return ConfigPayload::OK;
 #ifdef DEBUG_ONOFRE

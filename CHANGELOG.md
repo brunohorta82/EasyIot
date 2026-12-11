@@ -58,6 +58,12 @@ All notable changes to this project are documented in this file.
   3.0 KB (largest block 1.6 KB) to 4.2 KB (3.5 KB) for a request that carries
   its credentials, as a browser's does, and from failing to 2.6 KB (1.8 KB) for
   a client that sends the body twice. Same files on flash, no extra static RAM.
+- `GET /config` and `GET /backup` empty their JSON document as soon as its
+  text is written, before the reply is sent. With a kept (unsupported) feature
+  on top of ten virtual switches, an ESP8266 had under 3 KB left to send the
+  configuration and the web library sent it corrupted (a missing piece, or no
+  status line at all), so the panel could not load it; now about 7.9 KB are
+  free while it is sent.
 - A save that fails to write (507) restarts the device straight away, so the
   previous configuration (untouched on flash) is reloaded. In 9.250 the restart
   hung on a `restartRequired` flag in the reply, which the reply did not always
