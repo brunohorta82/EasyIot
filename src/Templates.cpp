@@ -582,6 +582,8 @@ bool templateSelect(enum Template _template)
     clearLiveFeatureGraphSafely();
     config.actuatores.clear();
     config.sensors.clear();
+    // A template replaces every feature, the ones this build cannot run too.
+    config.dropKeptFeatures();
     switch (_template)
     {
     case Template::NO_TEMPLATE:

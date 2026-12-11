@@ -281,6 +281,10 @@ input[type=range] { width: 100%; margin-top: 7px; accent-color: var(--grn); }
 .feature-card { min-width: 0; display: flex; flex-direction: column;
   border-left: 3px solid var(--dim); transition: border-color .15s; }
 .feature-card.on { border-left-color: var(--grn); }
+/* A stored feature this firmware cannot run: kept, shown greyed out, removable. */
+.feature-card.unsupported { opacity: .6; filter: grayscale(1); }
+.feature-card.unsupported .btn { filter: none; }
+.kind-unsupported { color: var(--dim); background: var(--panel2); }
 .feature-card-head { justify-content: space-between; align-items: flex-start; padding-bottom: 9px;
   margin-bottom: 11px; border-bottom: 1px solid var(--line); }
 .feature-index { color: var(--dim); font-size: 10px; font-weight: 700; letter-spacing: .12em; padding-top: 3px; }

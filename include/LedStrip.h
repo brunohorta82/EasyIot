@@ -10,11 +10,9 @@ constexpr int kLedStripDriverCode = 200;
 
 class AsyncWebServerRequest;
 
-/** Does this firmware carry the strip? ESP32, ESP32-C3 and ESP32-C6 only; the ESP8266 has no memory for it. */
-#if defined(LED_STRIP) && defined(NO_KNX)
-#error "The LED strip answers KNX: LED_STRIP cannot be combined with NO_KNX"
-#endif
-
+/** Does this firmware carry the strip? ESP32, ESP32-C3 and ESP32-C6 only; the ESP8266 has no memory for it.
+ *  The strip and KNX build independently: with NO_KNX the strip keeps its stored
+ *  KNX address (shown and saved as before) but never touches the KNX stack. */
 #ifdef LED_STRIP
 constexpr bool ledStripSupported() { return true; }
 #else
@@ -35,18 +33,26 @@ const char *ledStripPageHtml();
 size_t ledStripPageSize();
 /** Current state, for GET /led/state. */
 void ledStripStateJson(JsonVariant &root);
+/** The built-in palettes' stops, flat [pos, r, g, b, ...] per palette, for the panel's
+ *  previews (GET /ledstate?pal=1, asked once). */
+void ledStripPaletteJson(JsonVariant &root);
 /** Leave a command for the main loop to apply. False when busy or too large. */
 bool ledStripQueueCommand(JsonVariantConst json);
 /** Create the strip feature. 0 = ok; 1 name, 2 bad pin, 5 pin taken, 7 already exists. */
 int ledStripCreate(const char *name, int pin, int count);
 /** Remove the feature; the main loop releases the strip itself. */
 void ledStripRemove();
+/** The strip pin the build names with -D LED_STRIP_PIN (SP803E: GPIO16), or -1.
+ *  Accepted for the strip only; the panel offers it only for the strip. */
+int ledStripBoardPin();
 /** Is this pin the strip's? Keeps any other feature from claiming it. */
 bool ledStripUsesPin(unsigned int pin);
+#ifndef NO_KNX
 /** KNX write from the bus. True when the address is the strip's; the main loop applies it. */
 bool ledStripKnxWrite(uint8_t area, uint8_t line, uint8_t member, int value);
 /** KNX read request. True, and fills state with 0/100, when the address is exactly the strip's. */
 bool ledStripKnxRead(uint8_t area, uint8_t line, uint8_t member, int &state);
+#endif
 /** Add "ledStrip" to the /config JSON so the panel lists the feature. */
 void ledStripConfigJson(JsonVariant root);
 /** Build the strip's cloud topics from the credentials the cloud returned. */
@@ -58,6 +64,7 @@ const char *ledStripCloudWriteTopic();
 void ledStripFeatureJson(JsonArray features);
 #else
 inline bool ledStripUsesPin(unsigned int) { return false; }
+inline int ledStripBoardPin() { return -1; }
 inline void ledStripConfigJson(JsonVariant) {}
 inline void ledStripCloudTopics(const char *, const char *) {}
 inline const char *ledStripCloudWriteTopic() { return ""; }

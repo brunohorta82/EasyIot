@@ -140,4 +140,5 @@ class CloudOutageResilience(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=0, exit=False, argv=[sys.argv[0]])
+    # exit=False used to make this script exit 0 even when a test failed.
+    unittest.main(verbosity=0, argv=[sys.argv[0]])

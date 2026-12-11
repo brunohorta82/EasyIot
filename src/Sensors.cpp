@@ -1,6 +1,5 @@
 #include "Sensors.h"
 #include "DeviceLog.h"
-#include <algorithm> // std::min, used to bound the HAN clock read
 #include "HomeAssistantMqttDiscovery.h"
 #include "WebServer.h"
 #include "ConfigOnofre.h"
@@ -13,6 +12,8 @@
 #include "CloudIO.h"
 #include <DallasTemperature.h>
 #include "HanOnofre.hpp"
+#include "HanLink.h"
+#include "HanPace.h"
 #include <SensirionI2cSht4x.h>
 #include <LTR303.h>
 #include "DHT.h"
@@ -22,7 +23,7 @@
 #ifdef ESP32
 #include <OpenTherm.h>
 // NO_LD2410 / NO_TMF882X leave a driver and its library out of a build that
-// has no room for it (ESP32C6_DEYE); the feature is then unsupported there.
+// has no room for it (ESP32C6_DEYE_8M); the feature is then unsupported there.
 #ifndef NO_LD2410
 #include <ld2410.h>
 #endif
@@ -140,6 +141,99 @@ FeatureTopic Sensor::cloudIOreadTopic()
 {
   return FeatureTopic(config.cloudIOUsername, config.chipId, familyToText().c_str(), uniqueId, "metrics");
 }
+
+#ifndef NO_HAN
+namespace
+{
+  /** Why the meter's clock was not read, for the payload's "status". Kept in
+   *  flash: on the ESP8266 a plain literal is static RAM, and that image has
+   *  none to spare. */
+  const __FlashStringHelper *hanClockError(uint8_t result)
+  {
+    if (result == hanpace::ACCESS_DENIED)
+      return F("Acesso negado contacte a E-Redes");
+    if (result == 0xE2)
+      return F("Problemas na comunicação");
+    if (result == 0xE1)
+      return F("Função Inválida");
+    if (result == 0xE0)
+      return F("Endereço Inválido");
+    return F("Erro desconhecido");
+  }
+
+  /** The meter behind a manufacturer and model code (register 0x0003), for
+   *  the payload's "meter". The codes are the ones nikito7's Tasmota driver
+   *  lists; one it does not list is published as it came, in hexadecimal. */
+  String hanMeterName(uint32_t code)
+  {
+    switch (code)
+    {
+    case hanpace::JANZ_GPRS_SINGLE_PHASE:
+    case hanpace::JANZ_GPRS_THREE_PHASE:
+      return F("Janz GPRS");
+    case 0x00670002:
+    case 0x00671002:
+      return F("Landis+Gyr S3");
+    case 0x00670003:
+    case 0x00671003:
+      return F("Landis+Gyr S5");
+    case 0x00A80002:
+      return F("Sagem CX1000-6");
+    case 0x00A80003:
+      return F("Sagem S212");
+    case 0x00A81002:
+      return F("Sagem CX2000-9");
+    case 0x00A81003:
+      return F("Sagem T215");
+    case 0x01030001:
+      return F("Ziv");
+    case 0x01031000:
+      return F("Ziv 5CTD E2F");
+    case 0x011A0002:
+    case 0x011A0003:
+      return F("Kaifa MA109P");
+    case 0x011A0004:
+      return F("Kaifa MA109H");
+    case 0x011A0604:
+      return F("Kaifa MA109MP");
+    }
+    char text[11];
+    snprintf_P(text, sizeof(text), PSTR("0x%08X"), static_cast<unsigned int>(code));
+    return text;
+  }
+} // namespace
+#endif
+
+#if defined(ESP32) && !defined(NO_HAN)
+namespace
+{
+#ifdef ONOFRE_HAN_DIR
+  // The RS-485 transceiver (EasyHAN B5: a MAX3485) drives the bus only while a
+  // request goes out; ModbusMaster flushes the UART before calling the second.
+  void hanDriverEnable() { digitalWrite(ONOFRE_HAN_DIR, HIGH); }
+  void hanDriverDisable() { digitalWrite(ONOFRE_HAN_DIR, LOW); }
+#endif
+#ifdef ONOFRE_HAN_LED
+  hanpace::Led hanLed;
+#endif
+#ifdef HAN_METER_AUTODETECT
+  hanlink::StopBits hanStopBits = hanlink::StopBits::ONE;
+  hanlink::Phases hanPhases = hanlink::Phases::UNKNOWN;
+
+  void hanBeginSerial()
+  {
+    Serial1.begin(9600, hanStopBits == hanlink::StopBits::TWO ? SERIAL_8N2 : SERIAL_8N1,
+                  SensorRuntimePins::HAN_RX, SensorRuntimePins::HAN_TX);
+  }
+#endif
+} // namespace
+#ifdef HAN_METER_AUTODETECT
+uint8_t hanMeterPhases()
+{
+  return static_cast<uint8_t>(hanPhases);
+}
+#endif
+#endif
 
 void Sensor::notifyState()
 {
@@ -386,6 +480,13 @@ void Sensor::loop()
 {
   if (!ready)
     return;
+
+#if defined(ESP32) && !defined(NO_HAN) && defined(ONOFRE_HAN_LED)
+  // Ends the blink an answer from the meter started. Up here, ahead of the
+  // returns below, so the LED is not left lit when Wi-Fi drops mid-blink.
+  if (driver == HAN && initialized)
+    digitalWrite(ONOFRE_HAN_LED, hanLed.tick(millis()) ? HIGH : LOW);
+#endif
 
   // Stored configurations predate strict pin-array validation. Never index a
   // malformed vector: mark the sensor failed and leave all GPIO/UART state
@@ -1031,199 +1132,141 @@ void Sensor::loop()
 #ifndef NO_HAN
   case HAN:
   {
-
-    if (lastRead + delayRead < millis())
-    {
-      static ModbusMaster *modbus;
+    static ModbusMaster *modbus;
+    // One Modbus request per call, a second apart (include/HanPace.h): the
+    // pass is spread over the loop instead of holding it for its whole length.
+    static hanpace::Pacer hanPacer;
 #ifdef ESP32
-      if (!isInitialized())
-      {
-        modbus = new ModbusMaster();
-        Serial1.begin(9600, SERIAL_8N1,
-                      SensorRuntimePins::HAN_RX,
-                      SensorRuntimePins::HAN_TX);
-        modbus->begin(1, Serial1);
-      }
+    if (!isInitialized())
+    {
+      modbus = new ModbusMaster();
+#ifdef HAN_METER_AUTODETECT
+      hanBeginSerial();
+#else
+      Serial1.begin(9600, SERIAL_8N1,
+                    SensorRuntimePins::HAN_RX,
+                    SensorRuntimePins::HAN_TX);
+#endif
+      modbus->begin(1, Serial1);
+#ifdef ONOFRE_HAN_DIR
+      pinMode(ONOFRE_HAN_DIR, OUTPUT);
+      digitalWrite(ONOFRE_HAN_DIR, LOW);
+      modbus->preTransmission(hanDriverEnable);
+      modbus->postTransmission(hanDriverDisable);
+#endif
+#ifdef ONOFRE_HAN_LED
+      // On from power-up, as the board's own firmware does; the first correct
+      // answer from the meter turns it off, so a lit LED means "no meter".
+      pinMode(ONOFRE_HAN_LED, OUTPUT);
+      digitalWrite(ONOFRE_HAN_LED, HIGH);
+#endif
+    }
 #endif
 
 #ifdef ESP8266
-      static SoftwareSerial softwareSerial = SoftwareSerial(inputs[1], inputs[0]);
-      static SensirionI2cSht4x sensor;
+    static SoftwareSerial softwareSerial = SoftwareSerial(inputs[1], inputs[0]);
+    static SensirionI2cSht4x sensor;
 
-      float temperature = 0.0;
-      float humidity = 0.0;
-
-      if (!isInitialized())
-      {
-        modbus = new ModbusMaster();
-        Wire.begin(DefaultPins::SDA, DefaultPins::SCL);
-        sensor.begin(Wire, Discovery::I2C_SHT4X_ADDRESS);
-        sensor.softReset();
-        softwareSerial.begin(9600, SWSERIAL_8N1);
-        modbus->begin(1, softwareSerial);
-      }
+    if (!isInitialized())
+    {
+      modbus = new ModbusMaster();
+      Wire.begin(DefaultPins::SDA, DefaultPins::SCL);
+      sensor.begin(Wire, Discovery::I2C_SHT4X_ADDRESS);
+      sensor.softReset();
+      softwareSerial.begin(9600, SWSERIAL_8N1);
+      modbus->begin(1, softwareSerial);
+    }
 #endif
-      lastRead = millis();
+
+#ifdef HAN_METER_AUTODETECT
+    // This build works the line and the meter type out from the answers.
+    const bool hanAutodetect = true;
+    hanlink::StopBits &stopBits = hanStopBits;
+    hanlink::Phases &phases = hanPhases;
+#else
+    // Fixed 8N1, single-phase reading: nothing is probed and nothing changes.
+    const bool hanAutodetect = false;
+    hanlink::StopBits stopBits = hanlink::StopBits::ONE;
+    hanlink::Phases phases = hanlink::Phases::UNKNOWN;
+#endif
+    // lastRead is when the pass in hand (or the last one) started; a new one
+    // starts delayRead later, or right after this one if it took longer.
+    const hanpace::Outcome han = hanpace::poll(hanPacer, *modbus, millis, lastRead, delayRead,
+                                               hanAutodetect, stopBits, phases);
+    if (han.started)
+    {
+      lastRead = han.at;
+    }
+    if (han.sent)
+    {
+#ifdef DEBUG_ONOFRE
+      if (han.result != modbus->ku8MBSuccess)
+        Log.info("%s HAN  Error: %d. " CR, tags::sensors, han.result);
+#endif
+#ifdef HAN_METER_AUTODETECT
+      // A silent meter may want the other stop bits (some Ziv meters use 8N2):
+      // the next request asks with them.
+      if (han.reopenSerial)
+      {
+        Serial1.end();
+        hanBeginSerial();
+      }
+      // Home Assistant is told about the per-phase entities as soon as the
+      // meter has said it is three-phase (EB3).
+      if (han.threePhaseFound)
+        addToHomeAssistant(*this);
+#endif
+#if defined(ESP32) && defined(ONOFRE_HAN_LED)
+      // A blink for every correct answer, per request; lit and left lit by
+      // any error, until the next correct answer. Sensor::loop() ends the blink.
+      digitalWrite(ONOFRE_HAN_LED, hanLed.answer(han.step, han.result, millis()) ? HIGH : LOW);
+#endif
+    }
+    if (han.finished)
+    {
       JsonDocument
           doc;
       JsonObject obj = doc.to<JsonObject>();
       state.clear();
-      modbus->clearResponseBuffer();
-      uint8_t rsl = modbus->readInputRegisters(CLOCK, 1);
-      if (rsl == modbus->ku8MBSuccess)
-      {
-        // This bundled ModbusMaster stores the last valid response index rather
-        // than a word count. Add one, then clamp to the six-word clock buffer.
-        // Using `i < available()` here drops the final word.
-        std::array<uint16_t, 6> buffer{};
-        const size_t words = std::min<size_t>(
-            static_cast<size_t>(modbus->available()) + 1U, buffer.size());
-        for (size_t i = 0; i < words; ++i)
-        {
-          buffer[i] = modbus->getResponseBuffer(i);
-        }
-        han_clock_t clock{.buffer = buffer};
-        char strftime_buf[64];
-        sprintf(strftime_buf, "%d-%02d-%02dT%02d:%02d:%02d", clock.year, clock.month, clock.day_of_month, clock.hour, clock.minute, clock.second);
-        obj["dateTime"] = strftime_buf;
-        delay(100);
-      }
-      else
-      {
-        if (rsl == 0x81)
-        {
-          obj["status"] = "Acesso negado contacte a E-Redes";
-        }
-        else if (rsl == 0xE2)
-        {
-          obj["status"] = "Problemas na comunicação";
-        }
-        else if (rsl == 0xE1)
-        {
-          obj["status"] = "Função Inválida";
-        }
-        else if (rsl == 0xE0)
-        {
-          obj["status"] = "Endereço Inválido";
-        }
-        else
-        {
-          obj["status"] = "Erro desconhecido";
-        }
-        // Stop the read cycle here. Without this, the next guarded read waits for
-        // another full Modbus timeout before it records the error.
-        setError();
-#ifdef DEBUG_ONOFRE
-        Log.info("%s HAN  Error: %d. " CR, tags::sensors, rsl);
-#endif
-      }
       // A single register may fail without costing the rest of the payload:
-      // skip that field and carry on. Two failures in a row mean the meter has
-      // gone quiet, so the pass stops rather than blocking 2 s on each of the
-      // remaining registers — which is what reset the device before 9.163.
-      // The clock read above already counts: if it failed, the meter is halfway
-      // to being declared silent and one more miss ends the pass.
-      int hanMisses = error ? 1 : 0;
-      auto hanRead = [&](uint16_t address, uint8_t words) {
-        if (hanMisses >= 2)
-          return false;
-        if (modbus->readInputRegisters(address, words) == modbus->ku8MBSuccess)
-        {
-          hanMisses = 0;
-          return true;
-        }
-        hanMisses++;
-        return false;
-      };
-      if (hanRead(INSTANTANEOUS_VOLTAGE_L1, 2))
-      {
-        obj["voltage"] = modbus->getResponseBuffer(0) / 10.0;
-        obj["current"] = modbus->getResponseBuffer(1) / 10.0;
-        delay(50);
-      }
-      // A miss here costs only this field; hanRead() tracks it.
-      if (hanRead(ACTIVE_ENERGY_IMPORT_PLUS_A, 2))
-      {
-        obj["powerImport"] = (modbus->getResponseBuffer(1) | modbus->getResponseBuffer(0) << 16) / 1000.0;
-        obj["powerExport"] = (modbus->getResponseBuffer(3) | modbus->getResponseBuffer(2) << 16) / 1000.0;
-        delay(50);
-      }
-      // A miss here costs only this field; hanRead() tracks it.
-      if (hanRead(RATE_1_CONTRACT_1_ACTIVE_ENERGY_PLUS_A, 3))
-      {
-        obj["rate1"] = (modbus->getResponseBuffer(1) | modbus->getResponseBuffer(0) << 16) / 1000.0;
-        obj["rate2"] = (modbus->getResponseBuffer(3) | modbus->getResponseBuffer(2) << 16) / 1000.0;
-        obj["rate3"] = (modbus->getResponseBuffer(5) | modbus->getResponseBuffer(4) << 16) / 1000.0;
-        delay(50);
-      }
-      // A miss here costs only this field; hanRead() tracks it.
-      if (hanRead(INSTANTANEOUS_ACTIVE_POWER_PLUS_SUM_OF_ALL_PHASES, 3))
-      {
-        obj["power"] = modbus->getResponseBuffer(1) | modbus->getResponseBuffer(0) << 16;
-        obj["export"] = modbus->getResponseBuffer(3) | modbus->getResponseBuffer(2) << 16;
-        obj["powerFactor"] = modbus->getResponseBuffer(4) / 1000.0;
-        delay(50);
-      }
-      // A miss here costs only this field; hanRead() tracks it.
-      if (hanRead(INSTANTANEOUS_FREQUENCY, 1))
-      {
-        obj["frequency"] = modbus->getResponseBuffer(0) / 10.0;
-        delay(50);
-      }
-      // A miss here costs only this field; hanRead() tracks it.
-      if (hanRead(CURRENTLY_ACTIVE_TARIFF, 1))
-      {
-        obj["tarif"] = modbus->getResponseBuffer(0) >> 8;
-        delay(50);
-      }
-      // A miss here costs only this field; hanRead() tracks it.
-      if (hanRead(ACTIVE_DEMAND_CONTROL_THRESHOLD_T1, 3))
-      {
-        obj["demandControlT1"] = (modbus->getResponseBuffer(1) | modbus->getResponseBuffer(0) << 16) / 1000.0;
-        obj["demandControlT2"] = (modbus->getResponseBuffer(3) | modbus->getResponseBuffer(2) << 16) / 1000.0;
-        obj["demandControlT3"] = (modbus->getResponseBuffer(5) | modbus->getResponseBuffer(4) << 16) / 1000.0;
-        delay(50);
-      }
-      // A miss here costs only this field; hanRead() tracks it.
-
-      if (hanMisses < 2 && modbus->readLastProfile(0x06, 0x01) == modbus->ku8MBSuccess)
-      {
-        std::array<uint16_t, 6> buffer{};
-        for (size_t i = 0; i <= 3; ++i)
-        {
-          buffer[i] = modbus->getResponseBuffer(i);
-        }
-        han_clock_t clock{.buffer = buffer};
-        char strftime_buf[64];
-        sprintf(strftime_buf, "%d-%02d-%02dT%02d:%02d:%02d", clock.year, clock.month, clock.day_of_month, clock.hour, clock.minute, clock.second);
-        obj["dateProfile"] = strftime_buf;
-        obj["amr"] = modbus->getResponseBuffer(6);
-        obj["activeEnergyImport"] = modbus->getResponseBuffer(8) |
-                                    modbus->getResponseBuffer(7) << 16;
-        obj["reactiveEnergyRC"] = modbus->getResponseBuffer(10) |
-                                  modbus->getResponseBuffer(9) << 16;
-        obj["reactiveEnergyRI"] = modbus->getResponseBuffer(12) |
-                                   modbus->getResponseBuffer(11) << 16;
-        obj["activeEnergyExport"] = modbus->getResponseBuffer(14) |
-                                     modbus->getResponseBuffer(13) << 16;
-      }
-
-      // Escalate once, after the pass: two misses in a row is a meter that has
-      // stopped answering, and that is what should pause polling. A single bad
-      // register must not, or every field after it disappears from Home
-      // Assistant — which is how demandControl was lost between 9.163 and 9.168.
-      if (hanMisses >= 2)
+      // its fields are left out. Two failures in a row mean the meter has gone
+      // quiet, and the pass stopped there. A single bad register must not
+      // pause polling, or every field after it disappears from Home Assistant
+      // -- which is how demandControl was lost between 9.163 and 9.168.
+      if (!hanPacer.pass->has(hanpace::Step::CLOCK))
+        obj["status"] = hanClockError(hanPacer.pass->clockResult);
+#ifdef HAN_METER_AUTODETECT
+      hanpace::render(*hanPacer.pass, obj, hanpace::WithPhases());
+#else
+      hanpace::render(*hanPacer.pass, obj, hanpace::SinglePhaseOnly());
+#endif
+      // Escalate once, after the pass, never in the middle of it: an error
+      // pauses this loop, and a pass paused half-way would publish stale data.
+      if (hanPacer.pass->failed())
       {
         setError();
       }
+      hanpace::finish(hanPacer);
       obj["errorCount"] = errorCounter;
       if (!error)
       {
         obj["status"] = "HAN OK";
       }
       obj["signal"] = WiFi.RSSI();
-      obj["comm"] = "SWSERIAL_8N1";
+#ifdef HAN_METER_AUTODETECT
+      obj["comm"] = hanStopBits == hanlink::StopBits::TWO ? "SERIAL_8N2" : "SERIAL_8N1";
+      if (hanPhases != hanlink::Phases::UNKNOWN)
+        obj["phases"] = static_cast<uint8_t>(hanPhases);
+#else
+      // From flash: on the ESP8266 that pays for the meter's identity above.
+      obj["comm"] = F("SWSERIAL_8N1");
+#endif
+      // Who made the meter, once it has said so. Never there before that.
+      if (hanPacer.meter.known())
+        obj[F("meter")] = hanMeterName(hanPacer.meter.code);
 #ifdef ESP8266
+      float temperature = 0.0;
+      float humidity = 0.0;
       if (!sensor.measureLowestPrecision(temperature, humidity))
       {
         obj["temperature"] = round(temperature);

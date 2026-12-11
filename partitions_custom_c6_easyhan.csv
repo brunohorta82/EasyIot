@@ -1,0 +1,11 @@
+# EasyHAN B5 (ESP32-C6-WROOM-1U-N8, 8 MB flash), build ESP32C6_EASYHAN_RELEASE.
+# Same layout as the other 8 MB tables: two 3.2 MB slots, so Wi-Fi set-up over
+# Bluetooth fits with room to update, and the stored configuration keeps the
+# 1.5 MB "spiffs" partition LittleFS looks for.
+# Name,   Type, SubType, Offset,  Size, Flags
+nvs,      data, nvs,     0x9000,  0x5000,
+otadata,  data, ota,     0xe000,  0x2000,
+app0,     app,  ota_0,   0x10000, 0x330000,
+app1,     app,  ota_1,   0x340000,0x330000,
+spiffs,   data, spiffs,  0x670000,0x180000,
+coredump, data, coredump,0x7F0000,0x10000,

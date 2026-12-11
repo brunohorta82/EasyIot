@@ -1,7 +1,8 @@
 // Host test of the Deye WiBLE (Bluetooth LE) protocol and its use of the
 // shared register map:
-//   g++ -std=c++11 -Wall -Wextra -O1 -fsanitize=address,undefined -Iinclude \
+//   g++ -std=c++11 -Wall -Wextra -O1 -fsanitize=address,undefined -Iinclude
 //       tools/test_deye_ble.cpp src/DeyeBleProtocol.cpp src/SolarmanV5.cpp -o t && ./t
+// (one command; no trailing backslash here, GCC's -Werror=comment rejects it)
 // tools/test_deye_ble.py builds and runs it as part of the unittest suite.
 //
 // The commands below are the nine block frames of the ESPHome bridge that

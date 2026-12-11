@@ -262,18 +262,25 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         self.assertIn(5, configurable_c6_pins)
 
     def test_stored_actuators_fail_closed_before_invalid_pins_are_driven(self) -> None:
-        load = block_after(self.config, r"ConfigOnofre\s*&\s*ConfigOnofre::load\s*\(")
-        actuator = load[load.index('strcmp(d["group"] | "", "ACTUATOR")') :]
+        # An actuator on a pin this board cannot drive is kept in the file and
+        # left out of the live graph before setup() could drive it.
+        runs = block_after(self.config, r"bool\s+storedFeatureRuns\s*\(")
+        actuator = runs[runs.index('strcmp(group, "ACTUATOR")') :]
         self.assertOrdered(
             actuator,
-            "validOutputPin(output)",
-            "validInputPin(input)",
-            "if (!storedPinsValid)",
+            "validOutputPin(output.as<unsigned int>())",
+            "return false;",
+            "validInputPin(input.as<unsigned int>())",
+            "return false;",
+            "return true;",
+        )
+        load = block_after(self.config, r"ConfigOnofre\s*&\s*ConfigOnofre::load\s*\(")
+        self.assertOrdered(
+            load,
+            "if (!storedFeatureRuns(*this, d.as<JsonObjectConst>()))",
             "continue;",
             "actuator.setup();",
         )
-        invalid = block_after(actuator, r"if\s*\(\s*!storedPinsValid\s*\)")
-        self.assertNotIn("actuator.setup();", invalid)
 
     def test_new_template_features_validate_input_capable_pins(self) -> None:
         prepare = block_after(self.templates, r"int\s+prepareNewFeature\s*\(")
@@ -960,7 +967,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         for func in (
             r"bool\s+ConfigOnofre::persist\s*\(",
             r"void\s+ConfigOnofre::json\s*\(",
-            r"void\s+ConfigOnofre::backup\s*\(",
+            r"bool\s+ConfigOnofre::backup\s*\(",
         ):
             body = block_after(self.config, func)
             self.assertIn(
@@ -1000,9 +1007,21 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             if m.strip()
         ]
         last = members[-1]
+        # BOILER and THERMOSTAT only exist in builds with BOILER_SUPPORT, so every
+        # bound comes in a pair: THERMOSTAT under that flag, and the last member
+        # before BOILER in the #else branch that every other build compiles.
+        boiler_only = members[members.index("BOILER"):]
+        self.assertEqual(boiler_only, ["BOILER", "THERMOSTAT"],
+                         "a template was added after the boiler-only ones; "
+                         "decide which builds offer it and update this test")
+        last_general = members[members.index("BOILER") - 1]
 
         bound = re.compile(
             r">\s*(?:static_cast\s*<\s*unsigned int\s*>\s*\(\s*)?Template::(\w+)"
+        )
+        gated = re.compile(
+            r"#if defined\(ESP32\) && defined\(BOILER_SUPPORT\)\s*\n"
+            r"(?P<boiler>[^#]*)#else\s*\n(?P<general>[^#]*)#endif"
         )
         checked = 0
         for name, source in (
@@ -1010,14 +1029,28 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             ("ConfigOnofre.cpp", self.config),
             ("Templates.cpp", self.templates),
         ):
-            for found in bound.findall(source):
-                checked += 1
+            pairs = 0
+            for block in gated.finditer(source):
+                in_boiler = bound.findall(block.group("boiler"))
+                in_general = bound.findall(block.group("general"))
+                if not in_boiler and not in_general:
+                    continue
+                pairs += 1
+                self.assertEqual(in_boiler, [last],
+                                 f"{name}: boiler builds must bound templates at Template::{last}")
+                self.assertEqual(in_general, [last_general],
+                                 f"{name}: other builds must bound templates at Template::{last_general}")
+            # A bound outside such a pair applies to every build alike.
+            ungated = gated.sub("", source)
+            for found in bound.findall(ungated):
                 self.assertEqual(
                     found,
-                    last,
-                    f"{name} bounds templates at Template::{found}, "
-                    f"but the enum now ends at Template::{last}",
+                    last_general,
+                    f"{name} bounds templates at Template::{found} for every build, "
+                    f"but the templates every build has now end at Template::{last_general}",
                 )
+                checked += 1
+            checked += pairs
         self.assertGreaterEqual(checked, 3)
 
     def test_the_water_meter_template_is_offered_in_both_places(self) -> None:
@@ -1229,7 +1262,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             "left.role == right.role",
             "left.slot == right.slot",
             "left.pin == right.pin",
-            "left.id.equals(right.id)",
+            "left.id->equals(*right.id)",
         ):
             self.assertIn(identity_field, same_claim)
 
@@ -1268,7 +1301,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             update,
             "setupMQTT(true);",
             "root.clear();",
-            "if (!persist())",
+            "if (!persist(&forget))",
             'responseRoot["restartRequired"] = true;',
             "return ConfigUpdateResult::PERSISTENCE_FAILED;",
             "json(responseRoot, true);",
@@ -1653,7 +1686,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         update = block_after(
             self.config, r"ConfigUpdateResult\s+ConfigOnofre::update\s*\("
         )
-        failed = block_after(update, r"if\s*\(\s*!persist\(\)\s*\)")
+        failed = block_after(update, r"if\s*\(\s*!persist\(&forget\)\s*\)")
         self.assertIn('responseRoot["restartRequired"] = true;', failed)
         self.assertIn("return ConfigUpdateResult::PERSISTENCE_FAILED;", failed)
         self.assertNotIn("endConfigUpdate();", failed)
@@ -1703,7 +1736,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         export = block_after(self.panel, r"function\s+exportConfig\s*\(")
         restore = block_after(self.panel, r"function\s+restoreConfig\s*\(")
         firmware_export = block_after(
-            self.config, r"void\s+ConfigOnofre::backup\s*\("
+            self.config, r"bool\s+ConfigOnofre::backup\s*\("
         )
         firmware_restore = block_after(
             self.config, r"ConfigUpdateResult\s+ConfigOnofre::stageRestore\s*\("
@@ -1903,7 +1936,9 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
 
     def test_ota_network_error_never_claims_success(self) -> None:
         firmware = block_after(self.panel, r"function\s+uploadFirmware\s*\(")
-        self.assertIn("xhr.onload = () => done(xhr.status === 200);", firmware)
+        # onload may do more after reporting (9.249 reads the device's reason for a
+        # 500), but the first thing it does is report success only for a 200.
+        self.assertRegex(firmware, r"xhr\.onload = \(\) => (?:\{\s*)?done\(xhr\.status === 200\);")
         self.assertIn("xhr.onerror = () => done(false);", firmware)
         self.assertNotRegex(firmware, r"xhr\.onerror[^\n]*fill\.style\.width")
 
@@ -2324,7 +2359,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         self.assertIn('restoredIrrigation["maxConcurrentZones"] = restoredMaxZones;', block)
         # And a backup has to contain it in the first place, which it does because
         # the snapshot is jsonBody's own output.
-        backup = block_after(self.config, r"void ConfigOnofre::backup\(JsonVariant &root\)")
+        backup = block_after(self.config, r"bool ConfigOnofre::backup\(JsonVariant &root\)")
         self.assertIn("irrigation.jsonBody(irrigationRoot)", backup)
 
     def test_valve_interlock_enforces_the_configured_limit_oldest_first(self) -> None:

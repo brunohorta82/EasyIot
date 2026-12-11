@@ -2,6 +2,271 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Removed
+
+- `ESP32C6_DEYE` (OTA variant `ESP32-C6-DEYE`, 4 MB ESP32-C6 Deye bridge) and its partition table `partitions_custom_c6_deye.csv`. Its OTA slot had only 46.8 KiB (2.4 %) of headroom. The Deye bridge keeps `ESP32C6_DEYE_8M` (8 MB, set up from the app over Bluetooth) and the USB-only `ESP32C6_DEYE_BLE_BENCH`. A 4 MB board already running `ESP32-C6-DEYE` gets no further updates and needs a USB flash of the 8 MB image, which means moving to an 8 MB C6.
+
+## [9.253] - 2026-12-11
+
+### Changed
+
+- HAN reader (E-Redes meter), follow-up to 9.252 with nikito7's answers. The 1 s between requests is now sourced: E-Redes, «Requisitos dos módulos HAN» (2021), "A frequência de pedidos ao EMI não deve ser superior a 1 por segundo" (cited next to `hanpace::MIN_REQUEST_GAP_MS`). Every HAN build now asks the meter who it is, register 0x0003 (manufacturer and model code), once per boot on the first pass that reads the clock, as one more paced request, never one per pass; a meter that refuses it is not asked again and one that stays silent is asked on three passes at most. A Janz GPRS (codes 0x00650103 and 0x00651103, as in nikito7's Tasmota driver) is then left alone for `hanpace::JANZ_GPRS_ERROR_GAP_MS` (35 000 ms) after any failed request, because its HAN port goes away several times a day; every other meter, and one that could not be identified, keeps the 5000 ms. The payload gains one optional field, `meter` (the model name, or the code in hexadecimal when it is not a listed one), absent until the meter has answered; no existing key changes. The request timeout stays at 2 s (1.5 s is too short for some meters).
+- EasyHAN LED: any error now leaves it lit until the next correct answer, a timeout, a bad CRC or any Modbus exception (0x81 and 0x02 included); it used to blink for an exception other than 0x81. The one exception that is not an error is the once-per-boot phase probe on a single-phase meter, which refuses the L2 voltage register by design: that answer blinks.
+- ESP8266-HAN static RAM does not grow: the meter's identity is 4 B, paid for by moving the `comm` text to flash.
+
+### Para testers
+
+- Contadores Janz GPRS: depois de um erro de leitura, a placa HAN passa a esperar 35 segundos antes de voltar a perguntar, para o contador não bloquear a porta HAN.
+- A placa HAN passa a mostrar qual é o contador que encontrou (campo «meter» nos dados); convém confirmar que o modelo indicado é mesmo o vosso.
+- Na EasyHAN, o LED fica aceso depois de qualquer erro e pisca a cada resposta boa do contador.
+- Obrigado ao nikito7 pelas explicações sobre os contadores.
+
+## [9.252] - 2026-12-11
+
+### Fixed
+
+- HAN reader (E-Redes meter), every HAN build (ESP8266-HAN, ESP32-C3-HAN and
+  the EasyHAN): at least 1 s of silence between consecutive Modbus requests to
+  the meter, as E-Redes asks (feedback from nikito7, author of the EasyHAN
+  board). A pass used to send its 9 to 12 requests back to back, 50-100 ms
+  apart. It is now a non-blocking sequence (`include/HanPace.h`): one request
+  per loop call, never sooner than `hanpace::MIN_REQUEST_GAP_MS` (1000 ms)
+  after the previous one completed, 5000 ms after one that failed, the pacing
+  of nikito7's Tasmota driver. The loop runs free in between (it used to be
+  held for the whole pass), the values are published once when the pass ends,
+  and the payload is the same: same keys, order and arithmetic, checked against
+  the previous reader on the host (`tools/test_han_pace.cpp`). The request
+  timeout, the "two misses in a row end the pass" rule, the 8N1/8N2 fallback
+  and the EB1/EB3 detection are unchanged, each still one request per step. An
+  error is now raised when the pass ends rather than in the middle of it.
+
+### Changed
+
+- A HAN pass now takes about 9 s on a single-phase meter (9 requests) and about
+  11 s on a three-phase one (11 requests); it took about 1 s. With the default
+  `delayRead` of 5 s a new reading is therefore published about every 10 s
+  (single-phase) or 12.5 s (three-phase) instead of every 5 s. A `delayRead`
+  longer than a pass is honoured as before.
+- EasyHAN LED: a 50 ms blink for every answer received from the meter (per
+  request, it was once per pass), lit and left lit when the meter does not
+  answer or answers 0x81 (access denied), off again with the next good answer.
+- ESP8266-HAN static RAM: 49,736 B (was 49,840). What outlives a pass is 8 B;
+  the pass in hand is about 140 B of heap, and the clock error texts moved to flash.
+
+### Para testers
+
+- Placas HAN (contador da E-Redes): a placa passa a esperar 1 segundo entre cada pedido ao contador, como a E-Redes exige; obrigado ao nikito7 pelo aviso.
+- Por isso as leituras do contador chegam agora de 10 em 10 segundos, mais ou menos (12,5 num contador trifásico), em vez de 5 em 5.
+- Na EasyHAN, o LED pisca a cada resposta do contador e fica aceso quando o contador não responde ou recusa o acesso.
+- Quem tem uma placa HAN deve confirmar que as leituras continuam a chegar e que os valores batem certo com os do contador.
+
+## [9.251] - 2026-12-11
+
+### Added
+
+- EasyHAN B5 board by nikito7 (easyhan.pt): new env `ESP32C6_EASYHAN_RELEASE`
+  with its own OTA variant `ESP32-C6-EASYHAN` (ESP32-C6-WROOM-1U-N8, 8 MB, two
+  3.2 MB slots in `partitions_custom_c6_easyhan.csv`), base + HAN only, Wi-Fi
+  set up over Bluetooth. The meter UART (RX 4, TX 5), the MAX3485 driver enable
+  (GPIO3) and the LED (GPIO2) come from the build; GPIO2/3 are not offered to
+  other functions. With `HAN_METER_AUTODETECT` (this build only) the reader
+  tries 8N2 when the meter stays silent on 8N1, and reads a three-phase (EB3)
+  meter's voltage, current, power and power factor per phase, published to Home
+  Assistant once the meter has said it is three-phase and shown in the panel
+  under "Por fase". The other HAN builds read exactly as before.
+
+### Changed
+
+- The LED strip and KNX now build independently: `LED_STRIP` with `NO_KNX`
+  compiles (it was an `#error`, because `src/LedStrip.cpp` included and called
+  the KNX stack without a guard), and KNX without `LED_STRIP` keeps compiling,
+  on ESP32, ESP32-C3 and ESP32-C6. Without KNX the strip keeps its stored KNX
+  address (loaded, saved and shown, as an actuator's is) but never touches the
+  bus. No change in any released build: every env that has the strip also has
+  KNX, and the strip's KNX behaviour there is unchanged.
+
+### Fixed
+
+- A stored feature this build cannot run (a sensor driver left out of the
+  image, an actuator on a pin the board does not have, a group written by a
+  newer firmware) no longer makes `POST /config` fail for every edit. It is left
+  out of the live graph (no pins claimed, nothing started, not announced to Home
+  Assistant or the cloud), copied back byte for byte on every save, listed in
+  `GET /config` with `unsupported: true`, shown greyed out in the panel, and
+  removable through `featuresToRemove`. The same file on a build that has the
+  module runs it again with no change. No extra ESP8266 static RAM.
+- The device backup (`GET /backup`) now includes those kept features, exactly
+  as stored, and `POST /restore` writes them back unchanged instead of refusing
+  the whole backup: on a build that has their module they run, on one that does
+  not they stay kept (greyed out), by the same test the loader applies. The
+  chip-family check of the restore and the panel's variant check (only when the
+  variant is known) are unchanged. A backup whose kept features cannot be read
+  back from the stored file is refused (507) rather than handed out incomplete.
+- ESP8266 with ten-odd features: the panel's full save (`POST /config`) and a
+  restore (`POST /restore`) work again. Both bodies were held in RAM and parsed
+  before the password was checked, so the unauthenticated first attempt of
+  digest authentication kept a whole copy alive while the real request parsed
+  its own, which ran out of memory (bare 400; a restore could also restart with
+  `abort oom`). The two requests now check the password first, write the body to
+  flash as it arrives and parse it from there; the pin plans are freed before
+  the save writes, claims point at the plan's id instead of copying it, the
+  restore transaction is written one feature at a time, and ESP8266 JSON
+  documents grow in 256-byte pools (`ARDUINOJSON_POOL_CAPACITY=32`). On the bench
+  board (10 virtual switches) the lowest free heap during a save went from
+  3.0 KB (largest block 1.6 KB) to 4.2 KB (3.5 KB) for a request that carries
+  its credentials, as a browser's does, and from failing to 2.6 KB (1.8 KB) for
+  a client that sends the body twice. Same files on flash, no extra static RAM.
+- `GET /config` and `GET /backup` empty their JSON document as soon as its
+  text is written, before the reply is sent. With a kept (unsupported) feature
+  on top of ten virtual switches, an ESP8266 had under 3 KB left to send the
+  configuration and the web library sent it corrupted (a missing piece, or no
+  status line at all), so the panel could not load it; now about 7.9 KB are
+  free while it is sent.
+- A save that fails to write (507) restarts the device straight away, so the
+  previous configuration (untouched on flash) is reloaded. In 9.250 the restart
+  hung on a `restartRequired` flag in the reply, which the reply did not always
+  have the memory to carry, and the device answered "busy" (409) to everything
+  until someone rebooted it.
+
+### Para testers
+
+- Nova placa EasyHAN B5 (do nikito7, easyhan.pt) para ler o contador da E-Redes: instala-se pela página /flash/ e, nos contadores trifásicos, mostra os valores de cada fase.
+- Num ESP8266 com muitas funções (por exemplo dez interruptores virtuais), guardar a configuração completa no painel volta a funcionar; antes dava erro.
+- Recuperar uma cópia de segurança nesse ESP8266 também volta a funcionar; antes dava erro ou a placa reiniciava sem recuperar nada.
+- Uma função que esta versão do firmware não suporta fica guardada e aparece a cinzento («Não disponível nesta versão do firmware»); já não impede de guardar as outras alterações.
+- A cópia de segurança passa a incluir essas funções guardadas e a recuperação devolve-as tal como estavam; numa versão que as suporte voltam a funcionar, numa que não as suporte ficam a cinzento.
+- Com uma dessas funções guardadas, o painel de um ESP8266 volta a carregar a configuração sem erros.
+- Se uma gravação falhar, a placa reinicia sozinha com a configuração anterior; já não fica «ocupada» até alguém a desligar.
+
+## [9.250] - 2026-12-11
+
+### Added
+
+- BTF-Lighting SP803E (WLED-ESP32) support, phase 1: new env
+  `ESP32_SP803E_RELEASE` with its own OTA variant `ESP32-SP803E` (added to
+  `.github/workflows/firmware-ota.yml`, so the cloud serves it only to this
+  board). Same 4 MB layout as `ESP32_4M` (two 1.75 MB slots).
+  - The strip's data pin comes from the build (`-D LED_STRIP_PIN=16`) and is
+    accepted for the LED strip only: it is not added to the general output pin
+    list, so relays, covers and sensors still cannot claim GPIO16. The new-
+    function form lists it first, and preselects it, only while "Fita LED" is
+    the chosen function (`GET /config` reports it as `ledStripPin`).
+  - The board's key on GPIO0 (`-D LED_STRIP_BUTTON_PIN=0`, Button2, read only,
+    after boot): tap = strip on/off; held 1 s and released = next preset (or the
+    next colour when no preset is saved); held 10 s to 30 s and released =
+    factory reset through the same request as the panel's button. The reset is
+    taken on release only and a press longer than 30 s does nothing, so a line
+    held low for good (a serial terminal asserting DTR alone through the
+    auto-download circuit) can never wipe the board. The key is only watched
+    once it has read released after boot.
+  - `LED_STRIP_README.md`: how to flash over USB-C, back up the original WLED
+    flash first (`esptool.py read_flash 0 0x400000`) and erase on the first
+    flash.
+  - Not included yet: PWM outputs (GPIO25/26/27), the microphone (GPIO36).
+- LED strip: the same one-wire strip types as WLED, on NeoPixelBus (the library
+  WLED uses) instead of Adafruit NeoPixel. Pinned: `makuna/NeoPixelBus@2.8.4` on
+  the Arduino 2.x envs (ESP32, ESP32-C3: RMT channel 0); the C6 uses the
+  library's CORE3 branch at `76afe83`, whose RMT method runs on IDF 5's new
+  driver (2.8.4 has only bit-bang on the C6, and its RMT method uses the legacy
+  driver that IDF 5 refuses next to the new one).
+  - Types (`stripType`, stored as `ty`; indices are append-only): 0 WS2812B /
+    WS2813 / WS2815 (800 kHz), 1 WS2811 400 kHz, 2 SK6812 RGB, 3 GS8208,
+    4 TM1914, 5 SK6812 RGBW, 6 WS2814 RGBW/RGBWW, 7 TM1814 RGBW, 8 UCS8904 RGBW
+    (16 bits per channel).
+  - Colour order GRB, RGB, BRG, RBG, GBR, BGR (`colorOrder`, same indices as
+    since 9.225; a name such as `"BRG"` is also accepted). It is now applied in
+    software, so changing it no longer rebuilds the output.
+  - RGBW strips: a white channel derived from the colour with WLED's modes
+    (`whiteMode`: none, brighter, accurate, dual, max; stored as `wm`) and a
+    manual white value (`white` 0-255, stored as `wh`; also read from
+    `color.w`). As in WLED, the manual value only acts in "none" and "dual".
+  - `led/state` (and the cloud status) gains `white` and `color.w`, and
+    `color_mode` becomes `rgbw`, for RGBW strips only; RGB strips publish
+    exactly what they did. Home Assistant discovery announces RGBW strips with
+    the `rgbw` colour mode, and is sent again when a strip changes between RGB
+    and RGBW.
+  - A `/led.json` saved by an older firmware has no `ty`, `wm` or `wh` and loads
+    as WS2812B with its saved order and no white: exactly what it drove before.
+    Unknown values (from a newer firmware) fall back to the same defaults.
+  - Panel: "Tipo de fita" and, for RGBW, "Canal branco" in the strip's settings,
+    and a "Branco" slider next to the brightness (shown only where it acts).
+    The strip test now also lights the white channel on RGBW strips. The labels
+    of these lists, the colour orders and the palettes now come from
+    `/ledstate` (`types`, `whiteModes`, `orders`, `palettes`) instead of the
+    panel's script, which every board embeds: the ESP8266 image, which has no
+    strip, is 48 bytes smaller rather than larger.
+  - `tools/test_led_types.py` (+ `test_led_types.cpp`): parsing, old-config
+    defaults, wire order, white calculation, and the panel/firmware lists.
+- LED strip, parts 3 and 4 of "the same strip types as WLED": clocked strips
+  and analog (PWM) strips. New type indices, appended (0-8 unchanged):
+  9 APA102 / SK9822, 10 WS2801, 11 LPD8806, 12 LPD6803, 13 P9813,
+  14 PWM 1 channel, 15 PWM CCT (warm + cool white), 16 PWM RGB, 17 PWM RGBW,
+  18 PWM RGBWW (R, G, B, warm, cool).
+  - Clocked strips go out on the SPI peripheral (NeoPixelBus `*SpiHzMethod`),
+    on any data and clock pins, at WLED's five clock steps (1, 2, 5, 10,
+    20 MHz; 1 MHz by default). The colour order is still applied in software;
+    switching to a clocked type from the panel sets the chip's usual order.
+  - PWM strips drive one LEDC output per channel (Arduino 2.x and 3.x APIs),
+    with WLED's five frequency steps around `WLED_PWM_FREQ` (19 531 Hz on the
+    ESP32, 9 765 Hz on C3/C6) and up to 12 bits. Gamma is applied at full
+    resolution. As in WLED, the whole strip is one pixel: effects run on that
+    pixel. The LED count stays saved for a later digital strip.
+  - Colour temperature for CCT and RGBWW: kept and published in Kelvin
+    (2700-6500 K). Commands take `cct` as WLED does (0-255 or Kelvin) and
+    `color_temp` as Home Assistant does (Kelvin, or mireds below 1000); RGBWW
+    also takes Home Assistant's `color.c`/`color.w`.
+  - Pins: `pins` (data first, then the clock or PWM channels 2-5) and
+    `busSpeed` (0-4) go with `stripType` and are applied together only when
+    valid: every pin an allowed output, none held by another feature, none
+    repeated (the clock differs from the data pin). Otherwise nothing changes
+    and `/ledstate` reports `hwError` (2 invalid, 5 taken, 8 missing, 9
+    repeated).
+  - `/led.json` gains `p2` (extra pins), `fq` (speed step) and `ct` (Kelvin),
+    all read as `doc[key] | default`; a file without them loads exactly as
+    before. A clocked or PWM type saved without its pins falls back to
+    WS2812B.
+  - MQTT / Home Assistant: `color_mode` and the discovery's colour mode follow
+    the type: `brightness` (1 channel), `color_temp` (CCT, with
+    `color_temp_kelvin`), `rgb`, `rgbw`, `rgbww`; discovery is sent again when
+    the mode changes. New state fields (`color_temp`, `color.c`) are optional
+    and only on the types that have them; one-wire RGB/RGBW strips publish
+    what they did.
+  - SP803E: `-D LED_STRIP_PWM_PINS=25,26,27`, offered as the default PWM pins.
+  - Panel: the strip's type selector shows the clock pin, or one pin per PWM
+    channel, plus the speed, applied with one button; a colour-temperature
+    slider for CCT/RGBWW. The built-in palette gradients are now served by the
+    firmware once (`/ledstate?pal=1`, from the same stops the strip uses)
+    instead of living in the panel's script, so the ESP8266 image, which has
+    no strip, does not grow.
+  - Tests: type parsing, pin validation, old-config defaults for the new
+    fields, PWM channel mapping, speeds and CCT conversions.
+- Irrigation C6 (`ESP32C6_IRRIGATION`, and its debug env): no longer built with
+  `LED_STRIP` (nor NeoPixelBus). No irrigation board has a strip, and with the
+  new strip types the image would have kept only ~9 KB of OTA headroom; without
+  the strip it has ~128 KB.
+
+### Changed
+
+- Build tools: `terser` 5.51.4 (GHSA-6jpm-p5cq-9q44), used only to minify the
+  web panel at build time.
+
+### Para testers
+
+- Nova placa suportada: BTF-Lighting SP803E (o controlador de fitas que vem com WLED), com atualização própria pela cloud.
+- Na SP803E, o botão da placa: toque curto liga e desliga a fita; carregar 1 s e largar passa à cor ou ao preset seguinte; carregar entre 10 e 30 s e largar repõe as definições de fábrica.
+- A fita LED passa a usar a biblioteca do WLED e aceita fitas RGB de um fio (WS2812B, WS2813, WS2815, WS2811 a 400 kHz, SK6812, GS8208 e TM1914), com escolha da ordem das cores.
+- Fitas RGBW: SK6812 RGBW, WS2814, TM1814 e UCS8904, com um controlo de branco no painel da placa e a escolha de como o branco é calculado a partir da cor.
+- Fitas com relógio: APA102, SK9822, WS2801, LPD8806, LPD6803 e P9813; escolhes o pino de dados, o pino do relógio e a velocidade.
+- Fitas analógicas por PWM, de 1 a 5 canais (uma cor, branco quente e frio, RGB, RGBW e RGB com branco quente e frio); um pino por canal e, na SP803E, os GPIO25, 26 e 27 já vêm escolhidos.
+- Numa fita PWM a fita toda é um só ponto de luz, por isso os efeitos mudam a cor da fita inteira.
+- As fitas de branco quente e frio têm controlo de temperatura de cor, em Kelvin, também no Home Assistant.
+- O painel só muda o tipo e os pinos quando carregas em «Aplicar» e avisa se um pino for inválido, estiver ocupado ou repetido.
+- Uma fita que já estava configurada continua igual depois de atualizar, sem precisar de mexer em nada.
+- A Rega deixa de levar o código da fita LED, que nenhuma Rega usa, e ganha espaço para as próximas atualizações.
+- Ainda falta: as apps OnOfre e a cloud não mostram o branco nem a temperatura de cor das fitas; por agora usem o painel da placa ou o Home Assistant.
+
 ## [9.249] - 2026-12-06
 
 ### Fixed

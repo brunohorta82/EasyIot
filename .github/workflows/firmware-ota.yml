@@ -33,14 +33,19 @@ jobs:
           # One build per OTA variant: the variant decides the image a device is
           # handed later, so boards with other pins must not share one.
           - { env: ESP32_4M_RELEASE,         mcu: ESP32-4M,        chip: esp32,   flash_size: 4MB }
+          # BTF SP803E: the strip data pin (GPIO16) and the key (GPIO0) are fixed by the
+          # build, so it gets its own variant and is never handed the generic 4 MB image.
+          - { env: ESP32_SP803E_RELEASE,     mcu: ESP32-SP803E,    chip: esp32,   flash_size: 4MB }
           - { env: ESP32C3_HAN,              mcu: ESP32-C3-HAN,    chip: esp32c3, flash_size: 4MB }
           - { env: ESP32C6_WATER,            mcu: ESP32-C6-GENERIC, chip: esp32c6, flash_size: 4MB }
           - { env: ESP32C6_NANO_WATER,       mcu: ESP32-C6-NANO,   chip: esp32c6, flash_size: 4MB }
-          # The Deye bridge (Bluetooth to the inverter's stick): its own partition
-          # table, so it may only ever be handed its own image.
-          - { env: ESP32C6_DEYE,             mcu: ESP32-C6-DEYE,   chip: esp32c6, flash_size: 4MB }
-          # The same bridge on an 8 MB C6, set up from the app over Bluetooth.
+          # The Deye bridge (Bluetooth to the inverter's stick) on an 8 MB C6, set up from
+          # the app over Bluetooth. Its own partition table, so it may only ever be handed
+          # its own image.
           - { env: ESP32C6_DEYE_8M,          mcu: ESP32-C6-DEYE-8M, chip: esp32c6, flash_size: 8MB }
+          # EasyHAN B5 (nikito7): HAN meter reader, C6 with 8 MB; the meter UART,
+          # the RS-485 enable and the LED are fixed by the board.
+          - { env: ESP32C6_EASYHAN_RELEASE,  mcu: ESP32-C6-EASYHAN, chip: esp32c6, flash_size: 8MB }
     steps:
       - uses: actions/checkout@v4
 

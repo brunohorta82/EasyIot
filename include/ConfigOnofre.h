@@ -88,10 +88,19 @@ public:
   // CONTROL VARIABLES
   int featureIds = 0;
   void json(JsonVariant &root, bool allFields);
-  void backup(JsonVariant &root);
+  /** The non-secret backup, kept features included as stored. False when the
+   *  stored file could not be read for them: the copy would be incomplete. */
+  bool backup(JsonVariant &root);
   ConfigUpdateResult update(JsonObject &root, JsonVariant &responseRoot);
   ConfigUpdateResult stageRestore(JsonObject &root);
-  bool persist();
+  /** Writes the configuration. A stored feature this build cannot run (see
+   *  StoredFeatures.h) is not in memory: it is copied from the file being
+   *  replaced exactly as it was stored, unless its id is in `forget`, which is
+   *  how a person removes one. */
+  bool persist(const std::vector<String> *forget = nullptr);
+  /** A template replaces every feature, including the ones this build cannot
+   *  run: the next save no longer carries them over. */
+  void dropKeptFeatures() { keptFeatures = false; }
   ConfigOnofre &init();
   ConfigOnofre &load();
   bool tryBeginFeatureAccess(const char *owner = "web");
@@ -301,6 +310,11 @@ private:
   // Why the pending restart was asked for; the first request wins. Written from
   // any task, read once by the main loop just before it restarts.
   char restartReasonText[48]{};
+  // The stored file holds features this build cannot run (load() left them
+  // out). Saves copy them over and GET /config lists them; when false, neither
+  // reads the file. Next to the text above it fits in padding: the ESP8266 has
+  // no static RAM to spare.
+  bool keptFeatures = false;
   bool tryBeginConfigUpdate();
   void endConfigUpdate();
 #ifdef ESP32

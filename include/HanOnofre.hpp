@@ -1,4 +1,6 @@
 #pragma once
+#include <array>
+#include <cstdint>
 typedef union
 {
     struct

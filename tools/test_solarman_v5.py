@@ -82,7 +82,7 @@ class DeyeDriverContracts(unittest.TestCase):
         # path that drops them leaves a feature that never reads again.
         for signature in (
             "bool ConfigOnofre::persist(",
-            "void ConfigOnofre::backup(",
+            "bool ConfigOnofre::backup(",
             "void ConfigOnofre::json(",
             "ConfigUpdateResult ConfigOnofre::stageRestore(",
         ):
