@@ -48,8 +48,9 @@ namespace mqttprobe
   }
 
   /** The DISCONNECT sent after an accepted probe, so the broker logs a clean
-   *  goodbye instead of a dropped client. */
-  static const uint8_t kDisconnect[2] = {0xE0, 0x00};
+   *  goodbye instead of a dropped client. Two bytes, built where they are
+   *  sent: a constant array here would sit in the ESP8266's static RAM. */
+  constexpr uint8_t kDisconnectType = 0xE0;
 
   enum class Reply : uint8_t
   {

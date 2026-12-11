@@ -1511,17 +1511,20 @@ void loadAPI()
   // (?sweep=1 also tries port 1883 on the whole /24, ESP32 family only) and
   // answers with its state; GET reads the state while the panel polls.
   // Nothing is saved here: the panel fills the field and the user saves.
-  server.on("/mqtt/discover", HTTP_POST, [](AsyncWebServerRequest *request)
+  // The path from flash: the ESP8266's static RAM is at its budget, and the
+  // handler keeps its own copy of the URI.
+  const String mqttDiscoverPath = F("/mqtt/discover");
+  server.on(mqttDiscoverPath.c_str(), HTTP_POST, [](AsyncWebServerRequest *request)
             {
     if (!authorizeRequest(request))
       return;
-    mqttDiscoveryRequest(request->hasParam("sweep"));
+    mqttDiscoveryRequest(request->hasParam(F("sweep")));
     AsyncJsonResponse *response = new AsyncJsonResponse();
     JsonVariant &root = response->getRoot();
     mqttDiscoveryStateJson(root);
     response->setLength();
     request->send(response); });
-  server.on("/mqtt/discover", HTTP_GET, [](AsyncWebServerRequest *request)
+  server.on(mqttDiscoverPath.c_str(), HTTP_GET, [](AsyncWebServerRequest *request)
             {
     if (!authorizeRequest(request))
       return;

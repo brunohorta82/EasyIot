@@ -1,5 +1,4 @@
 #include "MqttBrokerDiscovery.h"
-#include "CoreWiFi.h"
 #include "MqttBrokerProbe.h"
 #include <errno.h>
 #include <new>
@@ -18,6 +17,11 @@
 #include <ESP8266mDNS.h>
 #endif
 
+// From CoreWiFi.h, declared here so this file does not pull in that header's
+// HTTP and provisioning includes (one of them leaves a 4-byte constant in the
+// ESP8266's static RAM).
+bool wifiConnected();
+
 namespace
 {
   using mqttprobe::Broker;
@@ -29,7 +33,10 @@ namespace
   // An MQTT broker on the same network answers a CONNECT in milliseconds.
   constexpr uint32_t kConnectTimeoutMs = 800;
   constexpr uint32_t kReplyTimeoutMs = 800;
-  const char kProbeClientId[] = "onofre-find";
+  // Kept in flash and copied to the stack where used: the ESP8266's static RAM
+  // is at its budget. mDNS and the MQTT client need them in RAM.
+  const char kProbeClientId[] PROGMEM = "onofre-find";
+  const char kHomeAssistant[] PROGMEM = "Home Assistant";
 
 #ifdef ESP32
   constexpr uint32_t kMdnsTimeoutMs = 1500;
@@ -55,15 +62,21 @@ namespace
     Offline
   };
 
-  // Allocated on the first search: boards that never search keep the RAM.
-  mqttprobe::BrokerList<kMaxBrokers> *brokers = nullptr;
-  volatile Phase phase = Phase::Idle;
-  bool sweepRequested = false;
-  size_t probeIndex = 0;
-  uint32_t selfIp = 0;
-  mqttprobe::Range sweep = {1, 0, 0};
-  uint32_t sweepNext = 0;
-  uint32_t sweepVisited = 0;
+  // Everything a search keeps lives on the heap, allocated on the first
+  // search: boards that never search keep the RAM, and the ESP8266's static
+  // RAM (at its budget, and checked in CI) only pays for this pointer.
+  struct Search
+  {
+    mqttprobe::BrokerList<kMaxBrokers> brokers;
+    volatile Phase phase = Phase::Idle;
+    bool sweepRequested = false;
+    size_t probeIndex = 0;
+    uint32_t selfIp = 0;
+    mqttprobe::Range sweep = {1, 0, 0};
+    uint32_t sweepNext = 0;
+    uint32_t sweepVisited = 0;
+  };
+  Search *search = nullptr;
 
 #ifdef ESP32
   SemaphoreHandle_t lock = nullptr;
@@ -93,10 +106,10 @@ namespace
 
   void addCandidate(uint32_t ip, uint16_t port, uint8_t source, const char *name)
   {
-    if (ip == selfIp)
+    if (ip == search->selfIp)
       return;
     Guard g;
-    brokers->add(ip, port, source, name);
+    search->brokers.add(ip, port, source, name);
   }
 
   /** Asks host:port for an MQTT CONNECT. Returns AUTH_ANONYMOUS or
@@ -112,8 +125,10 @@ namespace
     if (!client.connect(toIpAddress(ip), port))
       return mqttprobe::AUTH_UNCHECKED;
 #endif
+    char clientId[sizeof(kProbeClientId)];
+    strcpy_P(clientId, kProbeClientId);
     uint8_t packet[32];
-    const size_t length = mqttprobe::buildConnect(packet, sizeof(packet), kProbeClientId, 10);
+    const size_t length = mqttprobe::buildConnect(packet, sizeof(packet), clientId, 10);
     client.write(packet, length);
     uint8_t reply[4];
     size_t got = 0;
@@ -134,17 +149,18 @@ namespace
       delay(10);
     }
     if (answer.reply == mqttprobe::Reply::Accepted)
-      client.write(mqttprobe::kDisconnect, sizeof(mqttprobe::kDisconnect));
-    client.stop();
-    switch (answer.reply)
     {
-    case mqttprobe::Reply::Accepted:
-      return mqttprobe::AUTH_ANONYMOUS;
-    case mqttprobe::Reply::Refused:
-      return mqttprobe::AUTH_PASSWORD;
-    default:
-      return mqttprobe::AUTH_UNCHECKED;
+      const uint8_t disconnect[2] = {mqttprobe::kDisconnectType, 0x00};
+      client.write(disconnect, sizeof(disconnect));
     }
+    client.stop();
+    // Ifs, not a switch: GCC turns this switch into a lookup table in .rodata,
+    // which is static RAM on the ESP8266.
+    if (answer.reply == mqttprobe::Reply::Accepted)
+      return mqttprobe::AUTH_ANONYMOUS;
+    if (answer.reply == mqttprobe::Reply::Refused)
+      return mqttprobe::AUTH_PASSWORD;
+    return mqttprobe::AUTH_UNCHECKED;
   }
 
 #ifdef ESP32
@@ -186,18 +202,18 @@ namespace
     int fds[kSweepSockets];
     uint32_t ips[kSweepSockets];
     int open = 0;
-    while (open < kSweepSockets && sweepNext <= sweep.last)
+    while (open < kSweepSockets && search->sweepNext <= search->sweep.last)
     {
-      const uint32_t ip = sweepNext++;
-      if (ip == sweep.self)
+      const uint32_t ip = search->sweepNext++;
+      if (ip == search->sweep.self)
         continue;
-      sweepVisited++;
+      search->sweepVisited++;
       const int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
       if (fd < 0)
       {
         // Out of sockets: visit this address again in the next batch.
-        sweepNext--;
-        sweepVisited--;
+        search->sweepNext--;
+        search->sweepVisited--;
         break;
       }
       fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
@@ -225,7 +241,7 @@ namespace
     {
       // Nothing could be opened although addresses remain: give the stack a
       // moment to release sockets instead of spinning.
-      if (sweepNext <= sweep.last)
+      if (search->sweepNext <= search->sweep.last)
         delay(50);
       return;
     }
@@ -279,7 +295,9 @@ namespace
   void queryService(const char *service, uint16_t port, uint8_t source, const char *name)
   {
     // The legacy API of LEAmDNS: blocks up to the timeout, yielding.
-    const uint32_t answers = MDNS.queryService(service, "tcp", kMdnsTimeoutMs);
+    char proto[4];
+    strcpy_P(proto, PSTR("tcp"));
+    const uint32_t answers = MDNS.queryService(service, proto, kMdnsTimeoutMs);
     for (uint32_t i = 0; i < answers; i++)
     {
       const String host = name != nullptr ? String() : MDNS.hostname(i);
@@ -293,35 +311,46 @@ namespace
   /** Runs one bounded piece of the search and moves to the next phase. */
   void step()
   {
-    switch (phase)
+    switch (search->phase)
     {
     case Phase::QueryMqtt:
+    {
+      // IDF's mDNS wants the underscore; the ESP8266's legacy API adds it.
+      char service[8];
 #ifdef ESP32
-      queryService("_mqtt", 0, mqttprobe::SOURCE_MDNS, nullptr);
+      strcpy_P(service, PSTR("_mqtt"));
 #else
-      queryService("mqtt", 0, mqttprobe::SOURCE_MDNS, nullptr);
+      strcpy_P(service, PSTR("mqtt"));
 #endif
-      phase = Phase::QueryHomeAssistant;
+      queryService(service, 0, mqttprobe::SOURCE_MDNS, nullptr);
+      search->phase = Phase::QueryHomeAssistant;
       break;
+    }
     case Phase::QueryHomeAssistant:
+    {
+      char service[16];
 #ifdef ESP32
-      queryService("_home-assistant", kMqttPort, mqttprobe::SOURCE_HOME_ASSISTANT, "Home Assistant");
+      strcpy_P(service, PSTR("_home-assistant"));
 #else
-      queryService("home-assistant", kMqttPort, mqttprobe::SOURCE_HOME_ASSISTANT, "Home Assistant");
+      strcpy_P(service, PSTR("home-assistant"));
 #endif
+      char label[sizeof(kHomeAssistant)];
+      strcpy_P(label, kHomeAssistant);
+      queryService(service, kMqttPort, mqttprobe::SOURCE_HOME_ASSISTANT, label);
 #ifdef ESP32
-      phase = sweepRequested ? Phase::Sweep : Phase::Probe;
+      search->phase = search->sweepRequested ? Phase::Sweep : Phase::Probe;
 #else
-      phase = Phase::Probe;
+      search->phase = Phase::Probe;
 #endif
       break;
+    }
     case Phase::Sweep:
 #ifdef ESP32
       sweepBatch();
-      if (sweepNext > sweep.last)
-        phase = Phase::Probe;
+      if (search->sweepNext > search->sweep.last)
+        search->phase = Phase::Probe;
 #else
-      phase = Phase::Probe;
+      search->phase = Phase::Probe;
 #endif
       break;
     case Phase::Probe:
@@ -330,25 +359,25 @@ namespace
       uint16_t port = 0;
       {
         Guard g;
-        if (probeIndex >= brokers->size())
+        if (search->probeIndex >= search->brokers.size())
         {
-          phase = Phase::Done;
+          search->phase = Phase::Done;
           break;
         }
-        ip = brokers->at(probeIndex).ip;
-        port = brokers->at(probeIndex).port;
+        ip = search->brokers.at(search->probeIndex).ip;
+        port = search->brokers.at(search->probeIndex).port;
       }
       const uint8_t auth = probe(ip, port);
       Guard g;
       if (auth == mqttprobe::AUTH_UNCHECKED)
       {
         // Not a broker, or not answering: it is not offered.
-        brokers->remove(probeIndex);
+        search->brokers.remove(search->probeIndex);
       }
       else
       {
-        brokers->at(probeIndex).auth = auth;
-        probeIndex++;
+        search->brokers.at(search->probeIndex).auth = auth;
+        search->probeIndex++;
       }
       break;
     }
@@ -360,7 +389,7 @@ namespace
 #ifdef ESP32
   void workerTask(void *)
   {
-    while (phase != Phase::Done)
+    while (search->phase != Phase::Done)
       step();
     worker = nullptr;
     vTaskDelete(nullptr);
@@ -369,27 +398,25 @@ namespace
 
   bool searching()
   {
-    return phase == Phase::QueryMqtt || phase == Phase::QueryHomeAssistant ||
-           phase == Phase::Sweep || phase == Phase::Probe;
+    return search != nullptr && (search->phase == Phase::QueryMqtt || search->phase == Phase::QueryHomeAssistant ||
+           search->phase == Phase::Sweep || search->phase == Phase::Probe);
   }
 
   // Texts the panel reads are kept in flash (F()): the ESP8266's static RAM
   // is at its budget.
   const __FlashStringHelper *phaseName()
   {
-    switch (phase)
-    {
-    case Phase::QueryMqtt:
+    // Ifs, not a switch: see probe().
+    const Phase p = search->phase;
+    if (p == Phase::QueryMqtt)
       return F("mdns");
-    case Phase::QueryHomeAssistant:
+    if (p == Phase::QueryHomeAssistant)
       return F("homeassistant");
-    case Phase::Sweep:
+    if (p == Phase::Sweep)
       return F("sweep");
-    case Phase::Probe:
+    if (p == Phase::Probe)
       return F("probe");
-    default:
-      return F("");
-    }
+    return F("");
   }
 } // namespace
 
@@ -397,16 +424,16 @@ void mqttDiscoveryRequest(bool sweepAsked)
 {
   if (searching())
     return;
+  if (search == nullptr)
+  {
+    search = new (std::nothrow) Search();
+    if (search == nullptr)
+      return;
+  }
   if (!wifiConnected())
   {
-    phase = Phase::Offline;
+    search->phase = Phase::Offline;
     return;
-  }
-  if (brokers == nullptr)
-  {
-    brokers = new (std::nothrow) mqttprobe::BrokerList<kMaxBrokers>();
-    if (brokers == nullptr)
-      return;
   }
 #ifdef ESP32
   if (lock == nullptr)
@@ -418,27 +445,27 @@ void mqttDiscoveryRequest(bool sweepAsked)
 #endif
   {
     Guard g;
-    brokers->clear();
+    search->brokers.clear();
   }
-  probeIndex = 0;
-  selfIp = toHostOrder(WiFi.localIP());
+  search->probeIndex = 0;
+  search->selfIp = toHostOrder(WiFi.localIP());
 #ifdef ESP32
-  sweepRequested = sweepAsked;
-  sweep = mqttprobe::sweepRange(selfIp, toHostOrder(WiFi.subnetMask()));
+  search->sweepRequested = sweepAsked;
+  search->sweep = mqttprobe::sweepRange(search->selfIp, toHostOrder(WiFi.subnetMask()));
 #else
   // No sweep on the ESP8266: a socket per address does not fit its heap.
   (void)sweepAsked;
-  sweepRequested = false;
-  sweep = {1, 0, selfIp};
+  search->sweepRequested = false;
+  search->sweep = {1, 0, search->selfIp};
 #endif
-  sweepNext = sweep.first;
-  sweepVisited = 0;
-  phase = Phase::QueryMqtt;
+  search->sweepNext = search->sweep.first;
+  search->sweepVisited = 0;
+  search->phase = Phase::QueryMqtt;
 #ifdef ESP32
   if (xTaskCreate(workerTask, "MQTT-Find", 6144, nullptr, 1, &worker) != pdPASS)
   {
     worker = nullptr;
-    phase = Phase::Done;
+    search->phase = Phase::Done;
   }
 #endif
 }
@@ -454,32 +481,38 @@ void mqttDiscoveryLoop()
 void mqttDiscoveryStateJson(JsonVariant root)
 {
   const bool running = searching();
-  if (phase == Phase::Offline)
+  if (search == nullptr)
+    root[F("state")] = F("idle");
+  else if (search->phase == Phase::Offline)
     root[F("state")] = F("offline");
   else if (running)
     root[F("state")] = F("searching");
   else
-    root[F("state")] = phase == Phase::Done ? F("done") : F("idle");
-  root[F("step")] = phaseName();
+    root[F("state")] = search->phase == Phase::Done ? F("done") : F("idle");
+  root[F("step")] = search != nullptr ? phaseName() : F("");
 #ifdef ESP32
   root[F("canSweep")] = true;
 #else
   root[F("canSweep")] = false;
 #endif
-  root[F("sweep")] = sweepRequested;
-  const uint32_t hosts = sweep.hosts();
-  root[F("progress")] = (sweepRequested && hosts > 0) ? (int)(sweepVisited * 100 / hosts) : 0;
   JsonArray list = root[F("brokers")].to<JsonArray>();
-  if (brokers == nullptr)
+  if (search == nullptr)
+  {
+    root[F("sweep")] = false;
+    root[F("progress")] = 0;
     return;
+  }
+  root[F("sweep")] = search->sweepRequested;
+  const uint32_t hosts = search->sweep.hosts();
+  root[F("progress")] = (search->sweepRequested && hosts > 0) ? (int)(search->sweepVisited * 100 / hosts) : 0;
 #ifdef ESP32
   if (lock == nullptr)
     return;
 #endif
   Guard g;
-  for (size_t i = 0; i < brokers->size(); i++)
+  for (size_t i = 0; i < search->brokers.size(); i++)
   {
-    const Broker &b = brokers->at(i);
+    const Broker &b = search->brokers.at(i);
     // Only what answered as MQTT; candidates still waiting for their probe
     // are not offered yet.
     if (b.auth == mqttprobe::AUTH_UNCHECKED)
