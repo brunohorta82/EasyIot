@@ -1262,7 +1262,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             "left.role == right.role",
             "left.slot == right.slot",
             "left.pin == right.pin",
-            "left.id.equals(right.id)",
+            "left.id->equals(*right.id)",
         ):
             self.assertIn(identity_field, same_claim)
 

@@ -236,7 +236,8 @@ class StoredFeaturesFirmwareContracts(unittest.TestCase):
                       "supportedActuatorDriver(", "plans.push_back(plan);"):
             self.assertLess(gate, restore.index(later), later)
         branch = _block(restore[gate:], "if (!storedFeatureRuns(")
-        self.assertIn("storedFeatures.add(feature)", branch)
+        # Written to the transaction as it was backed up (streamed, 9.251).
+        self.assertIn("writer.value(feature)", branch)
         self.assertIn("keptIds.push_back(id);", branch)
         self.assertIn("continue;", branch)
         self.assertNotIn("plans.push_back", branch)
