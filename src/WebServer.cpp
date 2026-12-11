@@ -168,24 +168,24 @@ void restoreOtaFailureStatus()
 
 void otaStatusJson(JsonVariant &root)
 {
-  JsonObject ota = root["ota"].to<JsonObject>();
+  JsonObject ota = root[F("ota")].to<JsonObject>();
   switch (otaStatus.state)
   {
   case OtaState::RUNNING:
-    ota["state"] = "running";
+    ota[F("state")] = F("running");
     break;
   case OtaState::FAILED:
-    ota["state"] = "failed";
+    ota[F("state")] = F("failed");
     break;
   case OtaState::DONE:
-    ota["state"] = "done";
+    ota[F("state")] = F("done");
     break;
   default:
-    ota["state"] = "idle";
+    ota[F("state")] = F("idle");
   }
-  ota["percent"] = otaStatus.percent;
+  ota[F("percent")] = otaStatus.percent;
   if (otaStatus.error[0] != '\0')
-    ota["error"] = otaStatus.error;
+    ota[F("error")] = otaStatus.error;
 }
 
 namespace
@@ -686,11 +686,22 @@ public:
   }
 };
 
-AsyncJsonResponse *errorResponse(const char *cause, int status = 400)
+// Route paths: the handler copies the path into its own String, so on the
+// ESP8266 the literal can stay in flash and only that copy reaches RAM. A
+// temporary lives until the end of the registering statement, long enough.
+// SpooledJsonHandler keeps the pointer, so its two routes stay literals.
+#ifdef ESP8266
+#define ROUTE(path) String(F(path)).c_str()
+#else
+#define ROUTE(path) path
+#endif
+
+// The cause is a flash string: every caller passes a literal.
+AsyncJsonResponse *errorResponse(const __FlashStringHelper *cause, int status = 400)
 {
   AsyncJsonResponse *responseError = new AsyncJsonResponse();
   JsonVariant &root = responseError->getRoot();
-  root["cause"] = cause;
+  root[F("cause")] = cause;
   responseError->setCode(status);
   responseError->setLength();
   return responseError;
@@ -782,17 +793,17 @@ static uint32_t largestFreeBlock()
 }
 
 // 507 with the heap figures, so the panel can say why instead of going blank.
-void sendOutOfMemory(AsyncWebServerRequest *request, const char *cause)
+void sendOutOfMemory(AsyncWebServerRequest *request, const __FlashStringHelper *cause)
 {
 #ifdef DEBUG_ONOFRE
-  Log.error("%s %s: %s (free %u, largest %u)" CR, tags::system, request->url().c_str(), cause,
+  Log.error("%s %s: %s (free %u, largest %u)" CR, tags::system, request->url().c_str(), String(cause).c_str(),
             static_cast<unsigned>(ESP.getFreeHeap()), static_cast<unsigned>(largestFreeBlock()));
 #endif
   AsyncJsonResponse *response = errorResponse(cause, 507);
   JsonVariant &root = response->getRoot();
-  root["result"] = "noMemory";
-  root["freeHeap"] = ESP.getFreeHeap();
-  root["largestBlock"] = largestFreeBlock();
+  root[F("result")] = F("noMemory");
+  root[F("freeHeap")] = ESP.getFreeHeap();
+  root[F("largestBlock")] = largestFreeBlock();
   response->setLength();
   request->send(response);
 }
@@ -804,7 +815,7 @@ void sendFeatureBusy(AsyncWebServerRequest *request)
             request->url().c_str(), config.featureAccessOwnerName(),
             config.featureAccessHeldMs());
 #endif
-  request->send(errorResponse("Feature configuration is busy; retry shortly", 409));
+  request->send(errorResponse(F("Feature configuration is busy; retry shortly"), 409));
 }
 
 bool authorizeRequest(AsyncWebServerRequest *request, bool sendFailure = true,
@@ -926,7 +937,7 @@ public:
     spool.release(request);
     if (error == DeserializationError::NoMemory)
     {
-      sendOutOfMemory(request, "Not enough memory to read the configuration");
+      sendOutOfMemory(request, F("Not enough memory to read the configuration"));
       return;
     }
     if (error)
@@ -974,7 +985,7 @@ private:
 void loadWebPanel()
 {
   // HTML
-  server.on("/", HTTP_GET, [](AsyncWebServerRequest *request)
+  server.on(ROUTE("/"), HTTP_GET, [](AsyncWebServerRequest *request)
             {
               if (!authorizeRequest(request))
                 return;
@@ -987,7 +998,7 @@ void loadWebPanel()
               request->send(response); });
 
   // JS
-  server.on("/js/index.js", HTTP_GET, [](AsyncWebServerRequest *request)
+  server.on(ROUTE("/js/index.js"), HTTP_GET, [](AsyncWebServerRequest *request)
             {
     if (!authorizeRequest(request))
       return;
@@ -997,7 +1008,7 @@ void loadWebPanel()
     request->send(response); });
 
   // CSS
-  server.on("/css/styles.css", HTTP_GET, [](AsyncWebServerRequest *request)
+  server.on(ROUTE("/css/styles.css"), HTTP_GET, [](AsyncWebServerRequest *request)
             {
     if (!authorizeRequest(request))
       return;
@@ -1010,7 +1021,7 @@ void loadWebPanel()
 void loadAPI()
 {
   /*EXPORT FULL NON-SECRET BACKUP*/
-  server.on("/backup", HTTP_GET, [](AsyncWebServerRequest *request)
+  server.on(ROUTE("/backup"), HTTP_GET, [](AsyncWebServerRequest *request)
             {
     if (!authorizeRequest(request))
       return;
@@ -1028,7 +1039,7 @@ void loadAPI()
     if (!complete || document.overflowed())
     {
       config.endFeatureAccess();
-      request->send(errorResponse("Not enough memory to create backup", 507));
+      request->send(errorResponse(F("Not enough memory to create backup"), 507));
       return;
     }
     String payload;
@@ -1036,7 +1047,7 @@ void loadAPI()
     config.endFeatureAccess();
     if (built != ConfigPayload::OK)
     {
-      request->send(errorResponse("Not enough memory to create backup", 507));
+      request->send(errorResponse(F("Not enough memory to create backup"), 507));
       return;
     }
     AsyncWebServerResponse *response = streamedJson(request, payload);
@@ -1054,7 +1065,7 @@ void loadAPI()
         releaseRequestBody(request);
         if (!json.is<JsonObject>())
         {
-          request->send(errorResponse("Restore request must be a JSON object"));
+          request->send(errorResponse(F("Restore request must be a JSON object")));
           return;
         }
         if (!config.waitBeginFeatureAccess("web", kRequestLeaseWaitMs))
@@ -1070,7 +1081,7 @@ void loadAPI()
         JsonVariant &responseRoot = response->getRoot();
         if (result != ConfigUpdateResult::OK)
         {
-          responseRoot["result"] = static_cast<int>(result);
+          responseRoot[F("result")] = static_cast<int>(result);
           response->setCode(result == ConfigUpdateResult::PERSISTENCE_FAILED
                                 ? 507
                                 : 400);
@@ -1078,7 +1089,7 @@ void loadAPI()
         }
         else
         {
-          responseRoot["restartRequired"] = true;
+          responseRoot[F("restartRequired")] = true;
           response->addHeader("Connection", "close");
           request->onDisconnect([]()
                                 { config.requestRestart("pedido no painel local"); });
@@ -1091,7 +1102,7 @@ void loadAPI()
 
   /*GET CONFIG*/
   server
-      .on("/config", HTTP_GET, [](AsyncWebServerRequest *request)
+      .on(ROUTE("/config"), HTTP_GET, [](AsyncWebServerRequest *request)
           {
     if (!authorizeRequest(request))
       return;
@@ -1109,9 +1120,9 @@ void loadAPI()
     {
       config.endFeatureAccess();
       if (built == ConfigPayload::NO_MEMORY)
-        sendOutOfMemory(request, "Not enough memory to read the configuration");
+        sendOutOfMemory(request, F("Not enough memory to read the configuration"));
       else
-        request->send(errorResponse("Configuration could not be serialized", 500));
+        request->send(errorResponse(F("Configuration could not be serialized"), 500));
       return;
     }
     config.endFeatureAccess();
@@ -1136,7 +1147,7 @@ void loadAPI()
     }
     if (result != ConfigUpdateResult::OK)
     {
-      root["result"] = static_cast<int>(result);
+      root[F("result")] = static_cast<int>(result);
       if (result == ConfigUpdateResult::BUSY)
         response->setCode(409);
       else if (result == ConfigUpdateResult::PERSISTENCE_FAILED)
@@ -1151,7 +1162,7 @@ void loadAPI()
     // came back with the result but without "restartRequired", so no restart
     // was queued and every request after it was refused as busy.
     const bool saveFailed = result == ConfigUpdateResult::PERSISTENCE_FAILED;
-    const bool restartRequired = saveFailed || (root["restartRequired"] | false);
+    const bool restartRequired = saveFailed || (root[F("restartRequired")] | false);
     response->setLength();
     if (restartRequired)
     {
@@ -1175,13 +1186,13 @@ void loadAPI()
 
   /*CREATE NEW FEATURE*/
   server
-      .addHandler(new AsyncCallbackJsonWebHandler("/features", [](AsyncWebServerRequest *request, JsonVariant json)
+      .addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/features"), [](AsyncWebServerRequest *request, JsonVariant json)
                                                   {
     if (!authorizeRequest(request))
       return;
     if (!json.is<JsonObject>())
     {
-      request->send(errorResponse("Feature request must be a JSON object"));
+      request->send(errorResponse(F("Feature request must be a JSON object")));
       return;
     }
     if (!config.waitBeginFeatureAccess("web", kRequestLeaseWaitMs))
@@ -1215,12 +1226,12 @@ void loadAPI()
       result = ledStripCreate(featureJson["name"] | "", featureJson["input1"] | -1, featureJson["leds"] | 60);
     else
 #endif
-      result = prepareNewFeature(featureJson["name"] | "", featureJson["input1"] | DefaultPins::noGPIO, featureJson["input2"] | DefaultPins::noGPIO, featureJson["driver"] | 999);
+      result = prepareNewFeature(featureJson[F("name")] | "", featureJson[F("input1")] | DefaultPins::noGPIO, featureJson[F("input2")] | DefaultPins::noGPIO, featureJson[F("driver")] | 999);
     if (result == 0)
     {
       if (!config.persist())
       {
-        root["result"] = static_cast<int>(ConfigUpdateResult::PERSISTENCE_FAILED);
+        root[F("result")] = static_cast<int>(ConfigUpdateResult::PERSISTENCE_FAILED);
         response->setCode(507);
         response->addHeader("Connection", "close");
         request->onDisconnect([]()
@@ -1236,7 +1247,7 @@ void loadAPI()
     else
     {
       response->setCode(400);
-      root["result"] = result;
+      root[F("result")] = result;
       config.endFeatureAccess();
     }
     response->setLength();
@@ -1244,13 +1255,13 @@ void loadAPI()
 
   /*CONTROL ACTUATOR*/
   server
-      .addHandler(new AsyncCallbackJsonWebHandler("/actuators/control", [](AsyncWebServerRequest *request, JsonVariant json)
+      .addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/actuators/control"), [](AsyncWebServerRequest *request, JsonVariant json)
                                                   {
     if (!authorizeRequest(request))
       return;
     if (!json.is<JsonObject>())
     {
-      request->send(errorResponse("Actuator request must be a JSON object"));
+      request->send(errorResponse(F("Actuator request must be a JSON object")));
       return;
     }
     if (!config.waitBeginFeatureAccess("web", kRequestLeaseWaitMs))
@@ -1265,10 +1276,10 @@ void loadAPI()
         config.controlFeature(StateOrigin::WEBPANEL, action, root);
     if (result == ConfigUpdateResult::PERSISTENCE_FAILED)
     {
-      root["applied"] = true;
+      root[F("applied")] = true;
       response->setCode(507);
       config.reportControlPersistenceFailure(
-          StateOrigin::WEBPANEL, action["id"] | "?");
+          StateOrigin::WEBPANEL, action[F("id")] | "?");
     }
     else if (result != ConfigUpdateResult::OK)
     {
@@ -1280,18 +1291,18 @@ void loadAPI()
 
   /*RESET A METER'S ACCUMULATED ENERGY*/
   server
-      .addHandler(new AsyncCallbackJsonWebHandler("/sensors/reset-energy", [](AsyncWebServerRequest *request, JsonVariant json)
+      .addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/sensors/reset-energy"), [](AsyncWebServerRequest *request, JsonVariant json)
                                                   {
     if (!authorizeRequest(request))
       return;
     AsyncJsonResponse *response = new AsyncJsonResponse();
     JsonVariant &root = response->getRoot();
-    const String id = json["id"] | "";
+    const String id = json[F("id")] | "";
     bool found = false;
 
     if (id.length() == 0)
     {
-      root["result"] = "Meter id is required";
+      root[F("result")] = F("Meter id is required");
       response->setCode(400);
     }
     else
@@ -1314,7 +1325,7 @@ void loadAPI()
         }
       }
       config.endFeatureAccess();
-      root["result"] = found ? "Energy reset queued" : "Unknown or unsupported meter";
+      root[F("result")] = found ? F("Energy reset queued") : F("Unknown or unsupported meter");
       response->setCode(found ? 202 : 404);
     }
     response->setLength();
@@ -1331,7 +1342,7 @@ void loadAPI()
     }
     AsyncJsonResponse *response = new AsyncJsonResponse();
     JsonVariant &root = response->getRoot();
-    const bool started = irrigation.runProgram((uint8_t)(json["programId"] | 0));
+    const bool started = irrigation.runProgram((uint8_t)(json[F("programId")] | 0));
     irrigation.jsonBody(root);
     config.endFeatureAccess();
     if (!started)
@@ -1365,9 +1376,9 @@ void loadAPI()
      old paths are therefore registered here, ahead of it, pointing at the right
      code. Order is the mechanism: the server takes the first handler that accepts
      the request. */
-  server.on("/irrigation/stop", HTTP_POST, irrigationStopHandler);
-  server.on("/irrigation/stop", HTTP_GET, irrigationStopHandler);
-  server.addHandler(new AsyncCallbackJsonWebHandler("/irrigation/run", irrigationRunHandler));
+  server.on(ROUTE("/irrigation/stop"), HTTP_POST, irrigationStopHandler);
+  server.on(ROUTE("/irrigation/stop"), HTTP_GET, irrigationStopHandler);
+  server.addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/irrigation/run"), irrigationRunHandler));
 
   /*IRRIGATION SCHEDULE*/
   server
@@ -1377,13 +1388,13 @@ void loadAPI()
       // action requests as schedule replacements. A run request carries no
       // "programs" key, so the schedule used to parse as empty and be saved that
       // way: pressing "Regar agora" deleted every program, and stopping failed.
-      .addHandler(new AsyncCallbackJsonWebHandler("/irrigation", [](AsyncWebServerRequest *request, JsonVariant json)
+      .addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/irrigation"), [](AsyncWebServerRequest *request, JsonVariant json)
                                                   {
     if (!authorizeRequest(request))
       return;
     if (!json.is<JsonObject>())
     {
-      request->send(errorResponse("Irrigation request must be a JSON object"));
+      request->send(errorResponse(F("Irrigation request must be a JSON object")));
       return;
     }
     if (!config.waitBeginFeatureAccess("web", kRequestLeaseWaitMs))
@@ -1396,7 +1407,7 @@ void loadAPI()
     JsonObject body = json.as<JsonObject>();
     if (!irrigation.update(body))
     {
-      root["result"] = "Invalid irrigation schedule";
+      root[F("result")] = F("Invalid irrigation schedule");
       response->setCode(400);
       config.endFeatureAccess();
     }
@@ -1405,7 +1416,7 @@ void loadAPI()
       // The old atomic file is still valid, but RAM already contains the new
       // schedule. Keep the lease and reboot after this error response so boot
       // reloads the last durable schedule before any valve can use the draft.
-      root["result"] = "Failed to store irrigation schedule";
+      root[F("result")] = F("Failed to store irrigation schedule");
       response->setCode(507);
       response->addHeader("Connection", "close");
       request->onDisconnect([]()
@@ -1426,7 +1437,7 @@ void loadAPI()
     request->send(response); }));
 
   /*FORCE A PROGRAM NOW*/
-  server.addHandler(new AsyncCallbackJsonWebHandler("/irrigation-run", irrigationRunHandler));
+  server.addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/irrigation-run"), irrigationRunHandler));
 
   auto rebootHandler = [](AsyncWebServerRequest *request)
   {
@@ -1434,7 +1445,7 @@ void loadAPI()
       return;
     AsyncJsonResponse *response = new AsyncJsonResponse();
     JsonVariant &root = response->getRoot();
-    root["result"] = "Reboot requested";
+    root[F("result")] = F("Reboot requested");
     response->setLength();
     request->send(response);
     config.requestRestart("pedido no painel local");
@@ -1452,7 +1463,7 @@ void loadAPI()
 
     if (templateParam == nullptr)
     {
-      request->send(errorResponse("Template id is missing"));
+      request->send(errorResponse(F("Template id is missing")));
       return;
     }
 
@@ -1461,7 +1472,7 @@ void loadAPI()
     const int templateId = templateValue.toInt();
     if (templateValue != String(templateId) || !templateAvailable(templateId))
     {
-      request->send(errorResponse("Template id is invalid"));
+      request->send(errorResponse(F("Template id is invalid")));
       return;
     }
 
@@ -1475,7 +1486,7 @@ void loadAPI()
 
     AsyncJsonResponse *response = new AsyncJsonResponse();
     JsonVariant &root = response->getRoot();
-    root["result"] = "Template change queued";
+    root[F("result")] = F("Template change queued");
     response->setCode(202);
     response->setLength();
     request->send(response);
@@ -1487,7 +1498,7 @@ void loadAPI()
       return;
     AsyncJsonResponse *response = new AsyncJsonResponse();
     JsonVariant &root = response->getRoot();
-    root["result"] = "Load defaults requested";
+    root[F("result")] = F("Load defaults requested");
     response->setLength();
     request->send(response);
     config.requestLoadDefaults();
@@ -1498,7 +1509,7 @@ void loadAPI()
   /* Plain text, not JSON: this exists to be selected, copied and pasted into a
      message by whoever is holding the device. Wrapping it in JSON would make the
      one thing it is for harder. */
-  server.on("/logs", HTTP_GET, [](AsyncWebServerRequest *request)
+  server.on(ROUTE("/logs"), HTTP_GET, [](AsyncWebServerRequest *request)
             {
     // authorizeRequest(), not request->authenticate() with config.*: credentials
     // are snapshotted at boot so an async handler never reads mutable state, and
@@ -1538,7 +1549,7 @@ void loadAPI()
   // LED strip control: the page at /led, and the API at /ledstate (GET) plus /led/set and
   // /led/remove (POST). /ledstate cannot be /led/state: a handler on "/led" also catches
   // everything beginning with "/led/".
-  server.on("/led", HTTP_GET, [](AsyncWebServerRequest *request)
+  server.on(ROUTE("/led"), HTTP_GET, [](AsyncWebServerRequest *request)
             {
     if (!authorizeRequest(request))
       return;
@@ -1546,7 +1557,7 @@ void loadAPI()
         (const uint8_t *)ledStripPageHtml(), ledStripPageSize());
     response->addHeader("Cache-Control", "no-store");
     request->send(response); });
-  server.on("/ledstate", HTTP_GET, [](AsyncWebServerRequest *request)
+  server.on(ROUTE("/ledstate"), HTTP_GET, [](AsyncWebServerRequest *request)
             {
     if (!authorizeRequest(request))
       return;
@@ -1557,7 +1568,7 @@ void loadAPI()
       ledStripPaletteJson(root);
     response->setLength();
     request->send(response); });
-  server.on("/led/remove", HTTP_POST, [](AsyncWebServerRequest *request)
+  server.on(ROUTE("/led/remove"), HTTP_POST, [](AsyncWebServerRequest *request)
             {
     if (!authorizeRequest(request))
       return;
@@ -1567,13 +1578,13 @@ void loadAPI()
     root["removed"] = true;
     response->setLength();
     request->send(response); });
-  server.addHandler(new AsyncCallbackJsonWebHandler("/led/set", [](AsyncWebServerRequest *request, JsonVariant json)
+  server.addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/led/set"), [](AsyncWebServerRequest *request, JsonVariant json)
                                                     {
     if (!authorizeRequest(request))
       return;
     if (!ledStripQueueCommand(json))
     {
-      request->send(errorResponse("LED strip busy or command too large", 409));
+      request->send(errorResponse(F("LED strip busy or command too large"), 409));
       return;
     }
     AsyncJsonResponse *response = new AsyncJsonResponse();
@@ -1585,7 +1596,7 @@ void loadAPI()
 
 
 #if defined(ESP32) && defined(BOILER_SUPPORT)
-  server.on("/boilerstate", HTTP_GET, [](AsyncWebServerRequest *request)
+  server.on(ROUTE("/boilerstate"), HTTP_GET, [](AsyncWebServerRequest *request)
             {
     if (!authorizeRequest(request))
       return;
@@ -1595,7 +1606,7 @@ void loadAPI()
     response->setLength();
     request->send(response); });
 
-  server.on("/boiler/scan", HTTP_POST, [](AsyncWebServerRequest *request)
+  server.on(ROUTE("/boiler/scan"), HTTP_POST, [](AsyncWebServerRequest *request)
             {
     if (!authorizeRequest(request))
       return;
@@ -1606,7 +1617,7 @@ void loadAPI()
     response->setLength();
     request->send(response); });
 
-  server.on("/boiler/remove", HTTP_POST, [](AsyncWebServerRequest *request)
+  server.on(ROUTE("/boiler/remove"), HTTP_POST, [](AsyncWebServerRequest *request)
             {
     if (!authorizeRequest(request))
       return;
@@ -1617,13 +1628,13 @@ void loadAPI()
     response->setLength();
     request->send(response); });
 
-  server.addHandler(new AsyncCallbackJsonWebHandler("/boiler/set", [](AsyncWebServerRequest *request, JsonVariant json)
+  server.addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/boiler/set"), [](AsyncWebServerRequest *request, JsonVariant json)
                                                     {
     if (!authorizeRequest(request))
       return;
     if (!boilerQueueCommand(json))
     {
-      request->send(errorResponse("Boiler busy or command too large", 409));
+      request->send(errorResponse(F("Boiler busy or command too large"), 409));
       return;
     }
     AsyncJsonResponse *response = new AsyncJsonResponse();
@@ -1632,7 +1643,7 @@ void loadAPI()
     response->setLength();
     request->send(response); }));
 
-  server.addHandler(new AsyncCallbackJsonWebHandler("/boiler/pins", [](AsyncWebServerRequest *request, JsonVariant json)
+  server.addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/boiler/pins"), [](AsyncWebServerRequest *request, JsonVariant json)
                                                     {
     if (!authorizeRequest(request))
       return;
@@ -1657,7 +1668,7 @@ void loadAPI()
     response->setLength();
     request->send(response); }));
 
-  server.on("/thermostatstate", HTTP_GET, [](AsyncWebServerRequest *request)
+  server.on(ROUTE("/thermostatstate"), HTTP_GET, [](AsyncWebServerRequest *request)
             {
     if (!authorizeRequest(request))
       return;
@@ -1667,7 +1678,7 @@ void loadAPI()
     response->setLength();
     request->send(response); });
 
-  server.on("/thermostat/send", HTTP_POST, [](AsyncWebServerRequest *request)
+  server.on(ROUTE("/thermostat/send"), HTTP_POST, [](AsyncWebServerRequest *request)
             {
     if (!authorizeRequest(request))
       return;
@@ -1678,13 +1689,13 @@ void loadAPI()
     response->setLength();
     request->send(response); });
 
-  server.addHandler(new AsyncCallbackJsonWebHandler("/thermostat/set", [](AsyncWebServerRequest *request, JsonVariant json)
+  server.addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/thermostat/set"), [](AsyncWebServerRequest *request, JsonVariant json)
                                                     {
     if (!authorizeRequest(request))
       return;
     if (!thermostatQueueCommand(json))
     {
-      request->send(errorResponse("Thermostat busy or command too large", 409));
+      request->send(errorResponse(F("Thermostat busy or command too large"), 409));
       return;
     }
     AsyncJsonResponse *response = new AsyncJsonResponse();
@@ -1694,18 +1705,18 @@ void loadAPI()
     request->send(response); }));
 #endif
 
-  server.on("/reboot", HTTP_POST, rebootHandler);
-  server.on("/reboot", HTTP_GET, rebootHandler);
+  server.on(ROUTE("/reboot"), HTTP_POST, rebootHandler);
+  server.on(ROUTE("/reboot"), HTTP_GET, rebootHandler);
   // GET as well as POST: stopping the watering is the one thing someone may need
   // to do from a phone browser bar, with a wet lawn and no app.
-  server.on("/irrigation-stop", HTTP_POST, irrigationStopHandler);
-  server.on("/irrigation-stop", HTTP_GET, irrigationStopHandler);
+  server.on(ROUTE("/irrigation-stop"), HTTP_POST, irrigationStopHandler);
+  server.on(ROUTE("/irrigation-stop"), HTTP_GET, irrigationStopHandler);
 
-  server.on("/templates/change", HTTP_POST, templateChangeHandler);
-  server.on("/templates/change", HTTP_GET, templateChangeHandler);
+  server.on(ROUTE("/templates/change"), HTTP_POST, templateChangeHandler);
+  server.on(ROUTE("/templates/change"), HTTP_GET, templateChangeHandler);
 
-  server.on("/load-defaults", HTTP_POST, loadDefaultsHandler);
-  server.on("/load-defaults", HTTP_GET, loadDefaultsHandler);
+  server.on(ROUTE("/load-defaults"), HTTP_POST, loadDefaultsHandler);
+  server.on(ROUTE("/load-defaults"), HTTP_GET, loadDefaultsHandler);
 
   // The only sibling without a GET: /reboot, /load-defaults and
   // /templates/change all accept both, so pasting this one into a browser
@@ -1721,8 +1732,8 @@ void loadAPI()
                           { config.requestAutoUpdate(); });
     request->send(response);
   };
-  server.on("/auto-update", HTTP_POST, autoUpdateHandler);
-  server.on("/auto-update", HTTP_GET, autoUpdateHandler);
+  server.on(ROUTE("/auto-update"), HTTP_POST, autoUpdateHandler);
+  server.on(ROUTE("/auto-update"), HTTP_GET, autoUpdateHandler);
 
   server
       .on(

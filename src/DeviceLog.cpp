@@ -83,7 +83,11 @@ namespace
   }
 }
 
-void deviceLog(const char *format, ...)
+namespace
+{
+// One line from a format in RAM or, on the ESP8266, in flash (vsnprintf_P
+// reads it from there; elsewhere the two are the same call).
+void appendLine(bool flashFormat, const char *format, va_list args)
 {
   LogGuard guard;
   char stamp[12];
@@ -95,10 +99,10 @@ void deviceLog(const char *format, ...)
   const int written = snprintf(line, kDeviceLogLineSize, "%s ", stamp);
   if (written > 0 && (size_t)written < kDeviceLogLineSize)
   {
-    va_list args;
-    va_start(args, format);
-    vsnprintf(line + written, kDeviceLogLineSize - written, format, args);
-    va_end(args);
+    if (flashFormat)
+      vsnprintf_P(line + written, kDeviceLogLineSize - written, format, args);
+    else
+      vsnprintf(line + written, kDeviceLogLineSize - written, format, args);
   }
 
   if (storeLine)
@@ -112,6 +116,23 @@ void deviceLog(const char *format, ...)
   // Also on the wire when someone is actually looking at it.
   Serial.println(line);
 #endif
+}
+} // namespace
+
+void deviceLog(const char *format, ...)
+{
+  va_list args;
+  va_start(args, format);
+  appendLine(false, format, args);
+  va_end(args);
+}
+
+void deviceLogP(PGM_P format, ...)
+{
+  va_list args;
+  va_start(args, format);
+  appendLine(true, format, args);
+  va_end(args);
 }
 
 String deviceLogText()

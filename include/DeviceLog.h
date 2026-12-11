@@ -31,6 +31,9 @@ constexpr size_t kDeviceLogLineSize{88};
 
 /** Appends one line, printf-style. Truncates rather than allocating. */
 void deviceLog(const char *format, ...);
+/** The same, with the format in flash: deviceLogP(PSTR("..."), ...). On the
+ *  ESP8266 the text then costs no RAM until a line is written. */
+void deviceLogP(PGM_P format, ...);
 
 /** The whole buffer, oldest first, one entry per line, ready to be copied. */
 String deviceLogText();

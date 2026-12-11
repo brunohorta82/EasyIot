@@ -255,12 +255,12 @@ void requestCloudMqttRecoveryRestart()
   if (restarts > kCloudMqttMaxRecoveryRestarts)
   {
     writeCloudRecoveryRestarts(0);
-    deviceLog("cloud mqtt: %d reinicios sem sucesso, a funcionar so localmente",
+    deviceLogP(PSTR("cloud mqtt: %d reinicios sem sucesso, a funcionar so localmente"),
               (int)kCloudMqttMaxRecoveryRestarts);
     return;
   }
   writeCloudRecoveryRestarts(restarts);
-  deviceLog("cloud mqtt: reinicio controlado %d/%d", (int)restarts,
+  deviceLogP(PSTR("cloud mqtt: reinicio controlado %d/%d"), (int)restarts,
             (int)kCloudMqttMaxRecoveryRestarts);
   config.requestRestart("cloud mqtt: ligacao encravada");
 }
@@ -600,9 +600,9 @@ void serviceCloudMqttSubscriptions()
   // publish() returns 0 when the message did not leave — connection down, out of memory —
   // and 1 at QoS 0 when it did.
   if (mqttClient.publish(config.cloudIOhealthTopic, 0, true, "1") != 0)
-    deviceLog("cloud presenca enviada");
+    deviceLogP(PSTR("cloud presenca enviada"));
   else
-    deviceLog("cloud presenca NAO enviada (publish falhou)");
+    deviceLogP(PSTR("cloud presenca NAO enviada (publish falhou)"));
   subscribeOnMqttCloudIO(config.cloudIOwriteTopic);
   if (config.cloudIOIrrigationWriteTopic[0] != '\0')
     subscribeOnMqttCloudIO(config.cloudIOIrrigationWriteTopic);
@@ -651,7 +651,7 @@ void serviceCloudIOMqtt()
     Log.warning("%s Connected to MQTT." CR, tags::cloudIO);
     Log.info("----------------------------------------------" CR);
 #endif
-    deviceLog("cloud mqtt ligado");
+    deviceLogP(PSTR("cloud mqtt ligado"));
     // Only once the link has held for a while is whatever the earlier restarts
     // were chasing really gone; then the streak is cleared, or the next
     // unrelated hiccup would start from three. See kCloudMqttStableForMs.
@@ -666,7 +666,7 @@ void serviceCloudIOMqtt()
 #ifdef DEBUG_ONOFRE
     Log.warning("%s Disconnected from MQTT." CR, tags::cloudIO);
 #endif
-    deviceLog("cloud mqtt desligado (motivo %d)", (int)cloudMqttLastDisconnectReason);
+    deviceLogP(PSTR("cloud mqtt desligado (motivo %d)"), (int)cloudMqttLastDisconnectReason);
   }
 
   if (cloudMqttTransitionTimedOut())
@@ -870,7 +870,7 @@ void serviceCloudIOWatchdog()
     {
       presenceTicks = 0;
       if (mqttClient.publish(config.cloudIOhealthTopic, 0, true, "1") == 0)
-        deviceLog("cloud presenca NAO renovada (publish falhou)");
+        deviceLogP(PSTR("cloud presenca NAO renovada (publish falhou)"));
     }
 #ifdef DEBUG_ONOFRE
     Log.info("%s CloudIO OK." CR, tags::cloudIO);
@@ -1001,13 +1001,13 @@ void connectToCloudIO()
     {
       firmwareForCloud = firmwareForCloud.substring(0, versionSuffixIndex);
     }
-    root["firmware"] = firmwareForCloud;
+    root[F("firmware")] = firmwareForCloud;
     // Why this boot happened, so a restart can be explained from the cloud
     // without a cable: the chip's reset reason always, and the device's own
     // account (reason and last log lines) when the restart was one it asked for.
-    root["resetReason"] = deviceResetReason();
+    root[F("resetReason")] = deviceResetReason();
     if (restartreport::previous()[0] != '\0')
-      root["lastRestart"] = restartreport::previous();
+      root[F("lastRestart")] = restartreport::previous();
     serializeJson(requestDoc, payload);
   }
   String responsePayload = "";
@@ -1016,9 +1016,9 @@ void connectToCloudIO()
   String fallbackUrl = requestUrl;
   bool usedHttpFallback = false;
 
-  if (fallbackUrl.startsWith("https://"))
+  if (fallbackUrl.startsWith(F("https://")))
   {
-    fallbackUrl.replace("https://", "http://");
+    fallbackUrl.replace(F("https://"), F("http://"));
   }
 
   auto postCloudConfig = [&](const String &url, const bool useHttps, const uint8_t attempt, const uint8_t totalAttempts) -> int
@@ -1045,7 +1045,7 @@ void connectToCloudIO()
         beginOk = request.begin(client, url);
         if (beginOk)
         {
-          request.addHeader("Content-Type", "application/json");
+          request.addHeader(F("Content-Type"), F("application/json"));
           responseCode = request.POST(payload.c_str());
           if (responseCode == HTTP_CODE_OK)
           {
@@ -1070,7 +1070,7 @@ void connectToCloudIO()
       beginOk = request.begin(client, url);
       if (beginOk)
       {
-        request.addHeader("Content-Type", "application/json");
+        request.addHeader(F("Content-Type"), F("application/json"));
         responseCode = request.POST(payload.c_str());
         if (responseCode == HTTP_CODE_OK)
         {
@@ -1085,7 +1085,7 @@ void connectToCloudIO()
       beginOk = request.begin(client, url);
       if (beginOk)
       {
-        request.addHeader("Content-Type", "application/json");
+        request.addHeader(F("Content-Type"), F("application/json"));
         responseCode = request.POST(payload.c_str());
         if (responseCode == HTTP_CODE_OK)
         {
@@ -1127,7 +1127,7 @@ void connectToCloudIO()
     return responseCode;
   };
 
-  const bool supportsHttps = requestUrl.startsWith("https://");
+  const bool supportsHttps = requestUrl.startsWith(F("https://"));
   if (supportsHttps)
   {
     for (uint8_t attempt = 1; attempt <= kCloudIoHttpsRetryCount; attempt++)
@@ -1160,11 +1160,11 @@ void connectToCloudIO()
   Log.info("----------------------------------------------" CR);
 #endif
   if (httpCode == HTTP_CODE_NO_CONTENT)
-    deviceLog("cloud: nao adotado (204), nova tentativa em 30 min");
+    deviceLogP(PSTR("cloud: nao adotado (204), nova tentativa em 30 min"));
   else if (httpCode == HTTP_CODE_OK)
-    deviceLog("cloud: servidor respondeu 200%s", usedHttpFallback ? " (por HTTP)" : "");
+    deviceLogP(PSTR("cloud: servidor respondeu 200%s"), usedHttpFallback ? " (por HTTP)" : "");
   else
-    deviceLog("cloud: pedido falhou (%d)%s", httpCode, usedHttpFallback ? " mesmo por HTTP" : "");
+    deviceLogP(PSTR("cloud: pedido falhou (%d)%s"), httpCode, usedHttpFallback ? " mesmo por HTTP" : "");
   if (httpCode == HTTP_CODE_NO_CONTENT)
   {
     if (!config.waitBeginFeatureAccess("cloudio", kCloudSyncLeaseWaitMs))
@@ -1193,7 +1193,7 @@ void connectToCloudIO()
     config.cloudIOReady = false;
     config.endFeatureAccess();
     cloudSyncBackoffTicks = nextCloudSyncBackoffTicks();
-    deviceLog("cloud: nova tentativa em %d min", (int)cloudSyncBackoffTicks);
+    deviceLogP(PSTR("cloud: nova tentativa em %d min"), (int)cloudSyncBackoffTicks);
     return;
   }
   else if (httpCode == HTTP_CODE_OK)
@@ -1217,15 +1217,15 @@ void connectToCloudIO()
       config.requestCloudIOSync();
       return;
     }
-    strlcpy(config.cloudIOUsername, doc["username"] | "", sizeof(config.cloudIOUsername));
-    strlcpy(config.cloudIOPassword, doc["password"] | "", sizeof(config.cloudIOPassword));
+    strlcpy(config.cloudIOUsername, doc[F("username")] | "", sizeof(config.cloudIOUsername));
+    strlcpy(config.cloudIOPassword, doc[F("password")] | "", sizeof(config.cloudIOPassword));
     config.cloudIOReady = true;
-    snprintf(config.cloudIOhealthTopic, sizeof(config.cloudIOhealthTopic), "%s/%s/available", config.cloudIOUsername, config.chipId);
-    snprintf(config.cloudIOwriteTopic, sizeof(config.cloudIOwriteTopic), "%s/%s/config/set", config.cloudIOUsername, config.chipId);
-    snprintf(config.cloudIOIrrigationStatusTopic, sizeof(config.cloudIOIrrigationStatusTopic),
-             "%s/%s/irrigation/status", config.cloudIOUsername, config.chipId);
-    snprintf(config.cloudIOIrrigationWriteTopic, sizeof(config.cloudIOIrrigationWriteTopic),
-             "%s/%s/irrigation/set", config.cloudIOUsername, config.chipId);
+    snprintf_P(config.cloudIOhealthTopic, sizeof(config.cloudIOhealthTopic), PSTR("%s/%s/available"), config.cloudIOUsername, config.chipId);
+    snprintf_P(config.cloudIOwriteTopic, sizeof(config.cloudIOwriteTopic), PSTR("%s/%s/config/set"), config.cloudIOUsername, config.chipId);
+    snprintf_P(config.cloudIOIrrigationStatusTopic, sizeof(config.cloudIOIrrigationStatusTopic),
+             PSTR("%s/%s/irrigation/status"), config.cloudIOUsername, config.chipId);
+    snprintf_P(config.cloudIOIrrigationWriteTopic, sizeof(config.cloudIOIrrigationWriteTopic),
+             PSTR("%s/%s/irrigation/set"), config.cloudIOUsername, config.chipId);
     // Feature topics follow cloudIOUsername on their own (FeatureTopic.h).
     // The strip is not in config.actuatores, so it needs its topics built here too.
     ledStripCloudTopics(config.cloudIOUsername, config.chipId);
