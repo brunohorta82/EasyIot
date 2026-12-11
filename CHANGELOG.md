@@ -8,11 +8,17 @@ All notable changes to this project are documented in this file.
 
 - Local panel, MQTT card: «Procurar servidores» finds the MQTT brokers on the device's network. `POST /mqtt/discover` starts a search (`?sweep=1` adds a sweep) and `GET /mqtt/discover` reads its state (`state` idle/searching/done/offline, `step`, `progress`, `canSweep`, `sweep`, `brokers[]` with `host`, `port`, `name`, `via` and `auth` anonymous/password); both authorized like every other panel route. The search asks mDNS for `_mqtt._tcp`, then for `_home-assistant._tcp` and tries port 1883 on every Home Assistant found (where Mosquitto usually runs), and on request (ESP32 family only) tries port 1883 on every address of the device's own /24 (a wider subnet is cut to the device's /24), eight connections at a time, about ten seconds. Every candidate must answer an MQTT 3.1.1 CONNECT (client id `onofre-find`, no credentials) with a CONNACK to be listed; CONNACK 0 is shown as «sem palavra-passe», a refusal as «pede utilizador». Picking a broker fills the server and port; nothing is saved by the search. ESP32 family: its own task (`MQTT-Find`, 6 KB stack, ended with the search); ESP8266: one bounded step per `loop()` pass (an mDNS query up to 1 s, a probe under 1.6 s), no sweep, and the result list (240 B) is allocated only on the first search. Pure logic in `include/MqttBrokerProbe.h`, host test `tools/test_mqtt_broker_probe.cpp` (+ `.py` with the source contracts).
 
+### Fixed
+
+- KNX: a 4th actuator with a KNX address was silently deaf. The KNX library (our fork `brunohorta82/esp-knx-ip`, now pinned at `461e01e`) kept 10 group-address bindings and every KNX feature took three (a/l/m, a/l/0, a/0/0), repeats included. The library now returns the existing binding for a repeated address, so features on the same line or area share them; the table is sized with `-D MAX_CALLBACK_ASSIGNMENTS=48` for 16 KNX features with distinct areas and lines (`include/KnxBindings.h`, `kMaxFeatures`), 4 bytes a slot instead of 6; a telegram to a shared address calls the callback once instead of once per feature. A feature that still does not fit writes a line to the device log and gets `knxFull: true` in `GET /config` (panel only, absent otherwise), and the panel says so under its KNX address. Also fixed in the library: reusing a freed slot returned the wrong id, and `callback_unassign()` checked the wrong table. Stored configurations are unchanged. Static RAM `ESP8266_RELEASE` 47,960 → 48,168 B (+208); `ESP8266-HAN_RELEASE` has no KNX and is unchanged. Host test `tools/test_knx_bindings.py` builds the pinned library with 4+ features, repeats and a full table.
+
 ### Para testers
 
 - No painel da placa, no cartão «MQTT local», há um botão «Procurar servidores»: encontra o servidor MQTT da casa sem teres de escrever o endereço.
 - Encontra os servidores que se anunciam na rede e o MQTT que corre na mesma máquina do Home Assistant. Se não encontrar nada, nas placas ESP32 aparece «Procurar em toda a rede», que experimenta todos os endereços e demora uns dez segundos.
 - Tocar num servidor da lista só preenche o endereço e a porta: falta meter o utilizador e a palavra-passe (quando pede) e carregar em Guardar.
+- KNX: uma placa com 4 ou mais relés com endereço KNX deixava os últimos surdos ao bus; agora aceita até 16 funções KNX.
+- Se ainda assim faltar lugar, o painel mostra o aviso por baixo do endereço KNX dessa função e o registo da placa diz qual foi.
 
 ## [9.257] - 2026-12-11
 

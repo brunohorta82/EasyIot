@@ -80,13 +80,13 @@ namespace
     constexpr bool knxOn() { return false; }
     void knxAssign() {}
 #else
+    // Set when the KNX library had no slot left for the strip's addresses.
+    bool knxUnbound = false;
     bool knxOn() { return knxAddr[0] > 0; }
     void knxAssign()
     {
         if (!knxOn()) return;
-        knx.callback_assign(config.knxIdRegister, knx.GA_to_address(knxAddr[0], knxAddr[1], knxAddr[2]));
-        knx.callback_assign(config.knxIdRegister, knx.GA_to_address(knxAddr[0], knxAddr[1], 0));
-        knx.callback_assign(config.knxIdRegister, knx.GA_to_address(knxAddr[0], 0, 0));
+        knxUnbound = !knxBindFeature(fname, knxAddr[0], knxAddr[1], knxAddr[2]);
     }
 #endif
 
@@ -2048,6 +2048,11 @@ void ledStripConfigJson(JsonVariant root)
     o["area"] = knxAddr[0];
     o["line"] = knxAddr[1];
     o["member"] = knxAddr[2];
+#ifdef WITH_KNX
+    // Only when it happened: the panel explains why the strip ignores the bus.
+    if (knxUnbound)
+        o["knxFull"] = true;
+#endif
 }
 
 static const char *cloudStripId()
