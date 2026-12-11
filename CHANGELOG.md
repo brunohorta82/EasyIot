@@ -61,6 +61,53 @@ All notable changes to this project are documented in this file.
     strip, is 48 bytes smaller rather than larger.
   - `tools/test_led_types.py` (+ `test_led_types.cpp`): parsing, old-config
     defaults, wire order, white calculation, and the panel/firmware lists.
+- LED strip, parts 3 and 4 of "the same strip types as WLED": clocked strips
+  and analog (PWM) strips. New type indices, appended (0-8 unchanged):
+  9 APA102 / SK9822, 10 WS2801, 11 LPD8806, 12 LPD6803, 13 P9813,
+  14 PWM 1 channel, 15 PWM CCT (warm + cool white), 16 PWM RGB, 17 PWM RGBW,
+  18 PWM RGBWW (R, G, B, warm, cool).
+  - Clocked strips go out on the SPI peripheral (NeoPixelBus `*SpiHzMethod`),
+    on any data and clock pins, at WLED's five clock steps (1, 2, 5, 10,
+    20 MHz; 1 MHz by default). The colour order is still applied in software;
+    switching to a clocked type from the panel sets the chip's usual order.
+  - PWM strips drive one LEDC output per channel (Arduino 2.x and 3.x APIs),
+    with WLED's five frequency steps around `WLED_PWM_FREQ` (19 531 Hz on the
+    ESP32, 9 765 Hz on C3/C6) and up to 12 bits. Gamma is applied at full
+    resolution. As in WLED, the whole strip is one pixel: effects run on that
+    pixel. The LED count stays saved for a later digital strip.
+  - Colour temperature for CCT and RGBWW: kept and published in Kelvin
+    (2700-6500 K). Commands take `cct` as WLED does (0-255 or Kelvin) and
+    `color_temp` as Home Assistant does (Kelvin, or mireds below 1000); RGBWW
+    also takes Home Assistant's `color.c`/`color.w`.
+  - Pins: `pins` (data first, then the clock or PWM channels 2-5) and
+    `busSpeed` (0-4) go with `stripType` and are applied together only when
+    valid: every pin an allowed output, none held by another feature, none
+    repeated (the clock differs from the data pin). Otherwise nothing changes
+    and `/ledstate` reports `hwError` (2 invalid, 5 taken, 8 missing, 9
+    repeated).
+  - `/led.json` gains `p2` (extra pins), `fq` (speed step) and `ct` (Kelvin),
+    all read as `doc[key] | default`; a file without them loads exactly as
+    before. A clocked or PWM type saved without its pins falls back to
+    WS2812B.
+  - MQTT / Home Assistant: `color_mode` and the discovery's colour mode follow
+    the type: `brightness` (1 channel), `color_temp` (CCT, with
+    `color_temp_kelvin`), `rgb`, `rgbw`, `rgbww`; discovery is sent again when
+    the mode changes. New state fields (`color_temp`, `color.c`) are optional
+    and only on the types that have them; one-wire RGB/RGBW strips publish
+    what they did.
+  - SP803E: `-D LED_STRIP_PWM_PINS=25,26,27`, offered as the default PWM pins.
+  - Panel: the strip's type selector shows the clock pin, or one pin per PWM
+    channel, plus the speed, applied with one button; a colour-temperature
+    slider for CCT/RGBWW. The built-in palette gradients are now served by the
+    firmware once (`/ledstate?pal=1`, from the same stops the strip uses)
+    instead of living in the panel's script, so the ESP8266 image, which has
+    no strip, does not grow.
+  - Tests: type parsing, pin validation, old-config defaults for the new
+    fields, PWM channel mapping, speeds and CCT conversions.
+- Irrigation C6 (`ESP32C6_IRRIGATION`, and its debug env): no longer built with
+  `LED_STRIP` (nor NeoPixelBus). No irrigation board has a strip, and with the
+  new strip types the image would have kept only ~9 KB of OTA headroom; without
+  the strip it has ~128 KB.
 
 ### Para testers
 
@@ -69,6 +116,13 @@ All notable changes to this project are documented in this file.
 - Nas definições da fita há agora o tipo de fita, a ordem das cores e, nas RGBW, a forma como o branco é calculado a partir da cor.
 - Uma fita que já estava configurada continua igual depois de atualizar, sem precisar de mexer em nada.
 - O botão «Testar fita» mostra vermelho, verde e azul pela ordem certa e, nas fitas RGBW, também branco.
+- A fita LED aceita também fitas com relógio: APA102, SK9822, WS2801, LPD8806, LPD6803 e P9813.
+- Nas fitas com relógio escolhes o pino de dados, o pino do relógio e a velocidade do relógio.
+- Há também fitas analógicas por PWM, de 1 a 5 canais: uma cor, branco quente e frio, RGB, RGBW e RGB com branco quente e frio.
+- Nas fitas PWM escolhes um pino por canal e a frequência, e na placa SP803E os GPIO25, 26 e 27 já vêm escolhidos.
+- Numa fita PWM a fita toda é um só ponto de luz, por isso os efeitos mudam a cor da fita inteira.
+- As fitas de branco quente e frio têm um controlo de temperatura de cor, em Kelvin, também no Home Assistant.
+- O painel só muda o tipo e os pinos quando carregas em «Aplicar» e avisa se um pino for inválido, estiver ocupado ou repetido.
 
 ## [9.249] - 2026-12-06
 

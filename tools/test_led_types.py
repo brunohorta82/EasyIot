@@ -70,10 +70,13 @@ class LedTypesWiringTest(unittest.TestCase):
         load = _body(self.cpp, "    void load()")
         self.assertIn("ledtype::readHardware(doc)", load)
         self.assertNotIn('doc["ty"]', load)  # read only through readHardware
-        for key, default in (("ty", "0"), ("co", "0"), ("wm", "0"), ("wh", "0")):
+        for key, default in (("ty", "0"), ("co", "0"), ("wm", "0"), ("wh", "0"), ("fq", "-1")):
             self.assertIn('doc["%s"] | %s' % (key, default), self.header)
+        # Clocked/PWM fields (parts 3 and 4): all optional, read with a default.
+        self.assertIn('doc["p2"][i] | -1', self.header)
+        self.assertIn('doc["ct"] | (int)kCctDefaultK', self.header)
         save = _body(self.cpp, "    void save()")
-        for key in ("co", "ty", "wm", "wh"):
+        for key in ("co", "ty", "wm", "wh", "p2", "fq", "ct"):
             self.assertIn('doc["%s"]' % key, save)
         # The colour order keeps the meaning it has had since 9.225.
         self.assertIn("GRB = 0, RGB, BRG, RBG, GBR, BGR", self.header)
@@ -85,13 +88,74 @@ class LedTypesWiringTest(unittest.TestCase):
 
     def test_mqtt_contract(self) -> None:
         publish = _body(self.cpp, "    void publishState()")
-        self.assertIn('doc["color_mode"] = rgbw() ? "rgbw" : "rgb";', publish)
+        # The colour mode follows the type: rgb and rgbw as before; brightness, color_temp
+        # and rgbww for the PWM strips (ledtype::colorMode, tested on the host).
+        self.assertIn('doc["color_mode"] = ledtype::colorMode(st.type);', publish)
         # White only for RGBW strips, as an optional extra field.
-        self.assertRegex(publish, r'if \(rgbw\(\)\)\s*\{\s*c\["w"\] = st\.white;\s*doc\["white"\] = st\.white;')
+        self.assertRegex(publish, r'else if \(rgbw\(\)\)\s*\{\s*c\["w"\] = st\.white;\s*doc\["white"\] = st\.white;')
+        # RGBWW: Home Assistant's c/w pair; CCT types: color_temp (Kelvin), optional.
+        self.assertIn('c["c"] =', publish)
+        self.assertIn('if (ledtype::hasCct(st.type)) doc["color_temp"] = st.cct;', publish)
         for key in ('doc["state"]', 'doc["brightness"]', 'c["r"]', 'c["g"]', 'c["b"]', 'doc["effect"]'):
             self.assertIn(key, publish)
-        self.assertIn('modes.add(rgbw() ? "rgbw" : "rgb");', self.cpp)
+        self.assertIn('modes.add(ledtype::colorMode(st.type));', self.cpp)
+        self.assertIn('o["color_temp_kelvin"] = true;', self.cpp)
         self.assertIn('doc["color"]["w"]', self.cpp)
+        self.assertIn('doc["color"]["c"]', self.cpp)
+        # A one-wire RGB strip publishes exactly what it did: no white, no color_temp.
+        self.assertIn('default: return isRgbw(t) ? "rgbw" : "rgb";', self.header)
+
+    def test_discovery_resent_on_mode_change(self) -> None:
+        hw = _body(self.cpp, "    bool applyHardware(")
+        self.assertIn("const char *oldMode = ledtype::colorMode(st.type);", hw)
+        self.assertIn("if (strcmp(oldMode, ledtype::colorMode(st.type)) != 0) needsDiscovery = true;", hw)
+        # Pins are validated before anything changes.
+        self.assertLess(hw.index("validatePins"), hw.index("st.type = (uint8_t)ty;"))
+        self.assertIn("if (err != ledtype::PIN_OK) return false;", hw)
+        # A colour order sent along with a refused type is not applied either.
+        apply = _body(self.cpp, "    void applyCommand(const char *payload)")
+        self.assertLess(apply.index("applyHardware("), apply.index('if (!doc["colorOrder"].isNull() && hwOk)'))
+
+    def test_new_command_fields_are_optional(self) -> None:
+        apply = _body(self.cpp, "    void applyCommand(const char *payload)")
+        for key in ('doc["pins"]', 'doc["busSpeed"]', 'doc["cct"]', 'doc["color_temp"]'):
+            self.assertIn(key, apply)
+        state = self.cpp[self.cpp.index("void ledStripStateJson("):]
+        for key in ('root["pins"]', 'root["busSpeed"]', 'root["cct"]', 'root["hwError"]', 'root["typeInfo"]', 'root["colorMode"]'):
+            self.assertIn(key, state)
+
+    def test_pwm_is_one_pixel(self) -> None:
+        self.assertIn("uint16_t outCount() { return pwm() ? 1 : st.count; }", self.cpp)
+        self.assertIn("engines[i].resize(pwm() ? 1 : g.stop - g.start + 1);", self.cpp)
+        # The LED count stays saved, so going back to a digital strip keeps it.
+        save = _body(self.cpp, "    void save()")
+        self.assertIn('doc["n"] = st.count;', save)
+
+    def test_sp803e_pwm_pins(self) -> None:
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        parser.read(ROOT / "platformio.ini")
+        self.assertIn("-D LED_STRIP_PWM_PINS=25,26,27", parser["env:ESP32_SP803E_RELEASE"]["build_flags"])
+        self.assertIn('JsonArray pd = root["pwmPins"]', self.cpp)
+
+    def test_panel_type_selector(self) -> None:
+        fn = self.js[self.js.index("function ledHwPins(s, ty)"):]
+        fn = fn[:fn.index("\n}\n")]
+        # Clock pin for clocked types, one select per PWM channel, a speed for both.
+        self.assertIn('"RELÓGIO"', fn)
+        self.assertIn('"BRANCO QUENTE", "BRANCO FRIO"', fn)
+        self.assertIn("s.pwmPins", fn)
+        self.assertIn('"led-pin" + i', fn)
+        self.assertIn('"FREQUÊNCIA PWM"', fn)
+        self.assertIn('data-led-hw', fn)
+        self.assertIn('id="led-ct"', self.js)
+        self.assertIn('min="2700" max="6500"', self.js)
+        self.assertIn("kCctWarmK = 2700", self.header)
+        self.assertIn("kCctCoolK = 6500", self.header)
+        # The built-in palette gradients come from the firmware, not the panel's script.
+        self.assertIn("const LED_PALETTE_GRADIENTS = [];", self.js)
+        self.assertNotIn('"#ff0000 0%, #ffff00 16%', self.js)
+        self.assertIn('"/ledstate" + (LED_PALETTE_GRADIENTS.length ? "" : "?pal=1")', self.js)
+        self.assertIn('request->hasParam("pal")', _read("src", "WebServer.cpp"))
 
     def test_panel_lists_come_from_the_firmware(self) -> None:
         # The labels live in the strip's /ledstate, not in the panel's script, which every
@@ -116,12 +180,12 @@ class LedTypesWiringTest(unittest.TestCase):
         ini = _read("platformio.ini")
         self.assertNotIn("Adafruit NeoPixel", ini)
         self.assertEqual(ini.count("makuna/NeoPixelBus@2.8.4"), 2)
-        self.assertIn(
-            "NeoPixelBus=https://github.com/Makuna/NeoPixelBus.git#76afe832f74b0738a3fa1bba0caf389ade9e7693", ini)
         parser = configparser.ConfigParser(interpolation=None, strict=False)
         parser.read(ROOT / "platformio.ini")
         for section in parser.sections():
-            if not section.startswith("env:ESP8266"):
+            # The ESP8266 has no memory for the strip; the irrigation C6 has no strip
+            # and needs its OTA headroom.
+            if not (section.startswith("env:ESP8266") or section.startswith("env:ESP32C6_IRRIGATION")):
                 continue
             deps = parser[section].get("lib_deps", "")
             flags = parser[section].get("build_flags", "")
@@ -136,8 +200,15 @@ class LedTypesWiringTest(unittest.TestCase):
         self.assertIn("typedef NeoEsp32RmtNWs2812xMethod M800;", bus)
         self.assertIn("NeoBusChannel_0", bus)
         self.assertNotIn("BitBang", bus)
-        for t in ("WS2811_400K", "SK6812_RGB", "TM1914", "SK6812_RGBW", "WS2814_RGBW", "TM1814_RGBW", "UCS8904_RGBW"):
+        for t in ("WS2811_400K", "SK6812_RGB", "TM1914", "SK6812_RGBW", "WS2814_RGBW", "TM1814_RGBW", "UCS8904_RGBW",
+                  "WS2801", "LPD8806", "LPD6803", "P9813", "APA102"):
             self.assertIn("case ledtype::%s:" % t, bus)
+        # Clocked strips on the SPI peripheral at a selectable clock; PWM on LEDC, both cores.
+        for m in ("DotStarSpiHzMethod", "Ws2801SpiHzMethod", "Lpd8806SpiHzMethod", "Lpd6803SpiHzMethod", "P9813SpiHzMethod"):
+            self.assertIn(m, bus)
+        self.assertIn("NeoSpiSettings(hz)", bus)
+        for f in ("ledcAttach(pin[i], hz, bits)", "ledcSetup(i, hz, bits)", "ledcAttachPin(pin[i], i)"):
+            self.assertIn(f, bus)
 
 
 if __name__ == "__main__":

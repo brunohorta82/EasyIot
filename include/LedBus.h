@@ -13,11 +13,19 @@
 //   Arduino 3.x (IDF 5.x: ESP32-C6): RMT through the new driver (rmt_tx.h), NeoEsp32RmtX*,
 //     from the library's CORE3 branch. The legacy driver would abort at boot next to
 //     the core's own RMT use, and the 2.8.x release has no RMT method on the C6 at all.
+//     No C6 env carries the strip today (the Rega dropped it); a C6 env that adds
+//     -D LED_STRIP needs NeoPixelBus=https://github.com/Makuna/NeoPixelBus.git#76afe83
+//     (CORE3 branch, builds on Arduino 3.3 / IDF 5.5).
+//
+// Clocked strips (APA102/SK9822, WS2801, LPD8806, LPD6803, P9813) go out on the SPI
+// peripheral, routed to any two pins through the GPIO matrix, at the selected clock
+// (NeoPixelBus's *SpiHzMethod). Analog strips drive one LEDC PWM output per channel.
 #ifdef LED_STRIP
 
 #include <Arduino.h>
 #include <new>
 #include <NeoPixelBus.h>
+#include <soc/soc_caps.h>
 #include "LedStripTypes.h"
 
 class LedBus
@@ -30,6 +38,8 @@ public:
     virtual void show() = 0;
     virtual void clear() = 0;
     virtual uint16_t count() const = 0;
+    /** PWM strips only: one duty per channel, 0..65535, already gamma corrected. */
+    virtual void setChannels(const uint16_t *) {}
 };
 
 namespace ledbus
@@ -117,9 +127,134 @@ namespace ledbus
         void begin() override { bus.Begin(); bus.SetPixelSettings(NeoTm1814Settings(225, 225, 225, 225)); }
     };
 
-    /** The bus for a strip type; nullptr only when out of memory. */
-    inline LedBus *create(uint8_t type, uint16_t n, uint8_t pin)
+    /** Clocked strip on SPI. P picks the RgbColor that puts the three wire-order bytes
+     *  where the feature sends them first, second and third: the order is done in
+     *  software (ledtype::toWire), as on the one-wire strips.
+     *    P = 0: feature sends R, G, B (WS2801, LPD6803, DotStar RGB)
+     *    P = 1: feature sends G, R, B (LPD8806)
+     *    P = 2: feature sends B, G, R (P9813; its checksum byte follows the same order) */
+    template <typename F, typename M, uint8_t P>
+    class Clocked : public LedBus
     {
+    public:
+        Clocked(uint16_t n, uint8_t data, uint8_t clock, uint32_t hz) : bus(n, clock, data), dataPin(data), clockPin(clock), hz(hz) {}
+        void begin() override
+        {
+            bus.Begin(clockPin, -1, dataPin, -1);
+            bus.SetMethodSettings(NeoSpiSettings(hz));
+        }
+        void set(uint16_t i, const uint8_t c[3], uint8_t) override
+        {
+            if (P == 1) bus.SetPixelColor(i, RgbColor(c[1], c[0], c[2]));
+            else if (P == 2) bus.SetPixelColor(i, RgbColor(c[2], c[1], c[0]));
+            else bus.SetPixelColor(i, RgbColor(c[0], c[1], c[2]));
+        }
+        void show() override { bus.Show(); }
+        void clear() override { bus.ClearTo(RgbColor(0)); }
+        uint16_t count() const override { return bus.PixelCount(); }
+    private:
+        NeoPixelBus<F, M> bus;
+        uint8_t dataPin, clockPin;
+        uint32_t hz;
+    };
+
+    /** Analog strip: one LEDC output per channel, the whole strip being one pixel. LEDC
+     *  channels 0..n-1 on Arduino 2.x; Arduino 3.x picks them itself. */
+    class Pwm : public LedBus
+    {
+    public:
+        Pwm(const int *pins, uint8_t n, uint32_t hz, uint8_t bits) : n(n), bits(bits), hz(hz)
+        {
+            for (uint8_t i = 0; i < n && i < ledtype::MAX_PINS; i++) pin[i] = (uint8_t)pins[i];
+        }
+        ~Pwm() override
+        {
+            for (uint8_t i = 0; i < n; i++)
+            {
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+                ledcDetach(pin[i]);
+#else
+                ledcDetachPin(pin[i]);
+#endif
+                pinMode(pin[i], OUTPUT);
+                digitalWrite(pin[i], LOW);
+            }
+        }
+        void begin() override
+        {
+            for (uint8_t i = 0; i < n; i++)
+            {
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+                ledcAttach(pin[i], hz, bits);
+#else
+                ledcSetup(i, hz, bits);
+                ledcAttachPin(pin[i], i);
+#endif
+            }
+            clear();
+        }
+        void set(uint16_t, const uint8_t[3], uint8_t) override {}
+        void setChannels(const uint16_t *v) override
+        {
+            for (uint8_t i = 0; i < n; i++) duty[i] = v[i];
+        }
+        void show() override
+        {
+            for (uint8_t i = 0; i < n; i++)
+            {
+                const uint32_t d = ((uint32_t)duty[i] * ((1u << bits) - 1) + 32767u) / 65535u;
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+                ledcWrite(pin[i], d);
+#else
+                ledcWrite(i, d);
+#endif
+            }
+        }
+        void clear() override
+        {
+            for (uint8_t i = 0; i < ledtype::MAX_PINS; i++) duty[i] = 0;
+        }
+        uint16_t count() const override { return 1; }
+    private:
+        uint8_t pin[ledtype::MAX_PINS] = {0};
+        uint16_t duty[ledtype::MAX_PINS] = {0};
+        uint8_t n, bits;
+        uint32_t hz;
+    };
+
+#if defined(SOC_LEDC_SUPPORT_XTAL_CLOCK)
+    constexpr uint32_t kPwmBaseHz = 9765;      // WLED_PWM_FREQ with the 40 MHz XTAL clock
+    constexpr uint32_t kPwmClockHz = 40000000;
+#else
+    constexpr uint32_t kPwmBaseHz = 19531;     // WLED_PWM_FREQ with the 80 MHz APB clock
+    constexpr uint32_t kPwmClockHz = 80000000;
+#endif
+
+    /** The bus for a strip type and its pins (pins[0] is the data pin; then the clock, or
+     *  PWM channels 2 to 5). speed is the step index (ledtype::effectiveSpeed). nullptr only
+     *  when out of memory. */
+    inline LedBus *create(uint8_t type, uint16_t n, const int *pins, int speed)
+    {
+        const uint8_t pin = (uint8_t)pins[0];
+        if (ledtype::isClocked(type))
+        {
+            const uint8_t clk = (uint8_t)pins[1];
+            const uint32_t hz = ledtype::clockHz(speed);
+            switch (type)
+            {
+            case ledtype::WS2801: return new (std::nothrow) Clocked<NeoRgbFeature, Ws2801SpiHzMethod, 0>(n, pin, clk, hz);
+            case ledtype::LPD8806: return new (std::nothrow) Clocked<Lpd8806GrbFeature, Lpd8806SpiHzMethod, 1>(n, pin, clk, hz);
+            case ledtype::LPD6803: return new (std::nothrow) Clocked<Lpd6803RgbFeature, Lpd6803SpiHzMethod, 0>(n, pin, clk, hz);
+            case ledtype::P9813: return new (std::nothrow) Clocked<P9813BgrFeature, P9813SpiHzMethod, 2>(n, pin, clk, hz);
+            case ledtype::APA102:
+            default: return new (std::nothrow) Clocked<DotStarRgbFeature, DotStarSpiHzMethod, 0>(n, pin, clk, hz);
+            }
+        }
+        if (ledtype::isPwm(type))
+        {
+            const uint32_t hz = ledtype::pwmHz(speed, kPwmBaseHz);
+            return new (std::nothrow) Pwm(pins, ledtype::kTypes[type].channels, hz, ledtype::pwmBits(hz, kPwmClockHz));
+        }
         switch (type)
         {
         case ledtype::WS2811_400K: return new (std::nothrow) Rgb<NeoRgbFeature, M400>(n, pin);
