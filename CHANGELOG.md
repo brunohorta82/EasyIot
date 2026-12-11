@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- The irrigation scheduler now exists only on the OnOfre Rega (`ESP32C6_IRRIGATION`, OTA variant `ESP32-C6`, and its debug env). It is opt-in in `include/Features.h` (`-D WITH_IRRIGATION`; `NO_IRRIGATION` is refused) and leaves every other image: the generic ESP8266, the ESP32 (8 MB, 4M, SP803E), the C3 and the other C6 images (ESP8266-HAN already had none). Garden valves and the rain sensor stay where their drivers are, as plain relays and sensors. A stored schedule is kept untouched on those images: never rewritten, carried in `GET /config` and the backup as stored, shown read-only in the panel as unavailable in this version, and run again on an image that has the scheduler; the valve interlock keeps the stored «zones at once» limit. Home Assistant loses the scheduler's entities there (running, stop, zones at once, one button per programme); each valve's closing-time sensor stays.
+- `ESP8266_RELEASE` (and `ESP8266_TEST`/`ESP8266_DEBUG`), OTA variant `ESP8266`, no longer carries the HAN reader or the PZEM's OLED display (nor the SSD1306/Adafruit GFX libraries); it is now `FEATURES_EXPLICIT`, naming every other module it had. HAN boards use the `ESP8266-HAN` image. A HAN meter stored on a generic ESP8266 is kept as unsupported (#194); none is configured in production. Image 824,560 → 788,608 B (−35,952), static RAM 49,632 → 47,960 B (−1,672; 2,040 B headroom).
+- `tools/check_flavor_symbols.py` checks the generic ESP8266 for HAN, OLED and irrigation-scheduler symbols, every ESP32-family image but the Rega for scheduler symbols, and that the Rega has them; the firmware size workflow runs it after every build (C6 included). New host test `tools/test_irrigation_kept.py`.
+
+### Para testers
+
+- O agendador de rega passa a existir só na placa OnOfre Rega; as válvulas continuam a funcionar como relés.
+- Nas outras placas, os programas de rega já guardados ficam na placa e aparecem no painel como indisponíveis nesta versão.
+- A imagem normal do ESP8266 deixa de ter o leitor HAN e o ecrã OLED do PZEM; as placas HAN usam a imagem HAN do ESP8266.
+- Quem tiver um contador HAN numa placa com a imagem normal deve instalar a imagem HAN em «Atualizar por ficheiro» (Sistema › Firmware).
+
 ## [9.256] - 2026-12-11
 
 ### Added

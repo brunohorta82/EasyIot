@@ -86,11 +86,13 @@ class EasyHanBuildContracts(unittest.TestCase):
                      "-fno-exceptions"):
             self.assertIn(flag, flags)
         # Flavor plan: base + HAN only.
-        for flag in ("-D NO_KNX", "-D NO_IRRIGATION", "-D NO_OLED_DISPLAY", "-D NO_TMF882X", "-D NO_LD2410"):
+        for flag in ("-D NO_KNX", "-D NO_OLED_DISPLAY", "-D NO_TMF882X", "-D NO_LD2410"):
             self.assertIn(flag, flags)
         self.assertNotIn("LED_STRIP", flags)
         self.assertNotIn("deye_ble", flags)
         self.assertNotIn("NO_HAN", flags)
+        # The irrigation scheduler is opt-in (Features.h): not named, not carried.
+        self.assertNotIn("IRRIGATION", flags)
         # 8 MB: Wi-Fi over Bluetooth, so the access-point flag is taken out.
         self.assertIn("-D LEGACY_PROVISON", env["build_unflags"])
         self.assertIn("-fexceptions", env["build_unflags"])
