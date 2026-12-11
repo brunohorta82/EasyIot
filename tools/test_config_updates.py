@@ -311,13 +311,13 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             expected_count,
             r"case\s+PZEM_004T_V03\s*:\s*"
             r"case\s+PZEM_004T_V01\s*:\s*"
-            # A driver a build leaves out (NO_*) has no count there: unknown, refused.
-            r"(?:#ifndef\s+NO_HAN\s*)?case\s+HAN\s*:\s*(?:#endif\s*)?"
+            # A driver a build leaves out (Features.h) has no count there: unknown, refused.
+            r"(?:#ifdef\s+WITH_HAN\s*)?case\s+HAN\s*:\s*(?:#endif\s*)?"
             r"case\s+LTR303X\s*:\s*"
             r"case\s+SHT4X\s*:\s*"
-            r"(?:#ifndef\s+NO_TMF882X\s*)?case\s+TMF882X\s*:\s*(?:#endif\s*)?"
+            r"(?:#ifdef\s+WITH_TMF882X\s*)?case\s+TMF882X\s*:\s*(?:#endif\s*)?"
             r"case\s+HCSR04\s*:\s*"
-            r"(?:#ifndef\s+NO_LD2410\s*)?case\s+LD2410\s*:\s*(?:#endif\s*)?"
+            r"(?:#ifdef\s+WITH_LD2410\s*)?case\s+LD2410\s*:\s*(?:#endif\s*)?"
             r"case\s+LD2420\s*:\s*"
             r"case\s+LD2412\s*:\s*"
             r"case\s+LDC1612\s*:\s*"
@@ -509,8 +509,8 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         hcsr04 = sensor_loop[
             sensor_loop.index("case HCSR04:") : sensor_loop.index("case HAN:")
         ]
-        # Only the guard that leaves HAN out of the Deye bridge build may follow.
-        self.assertRegex(hcsr04, r"}\s*break\s*;\s*(?:#ifndef\s+NO_HAN\s*)?$")
+        # Only the guards of the modules around it (Features.h) may follow.
+        self.assertRegex(hcsr04, r"}\s*break\s*;\s*(?:#endif\s*)?(?:#ifdef\s+WITH_HAN\s*)?$")
 
     def test_sensor_runtime_topology_guards_fail_closed_before_pin_access(self) -> None:
         topology = block_after(
@@ -1071,7 +1071,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
 
         portal = CAPTIVE_PORTAL_HEADER.read_text(encoding="utf-8")
         self.assertIn(f"<option value='{water_id}'>", portal)
-        self.assertRegex(self.panel, r"\{\s*v:\s*7\s*,\s*n:\s*\"Contador de água\"")
+        self.assertRegex(self.panel, r"\{\s*v:\s*7\s*,\s*(?:m:\s*\"water_meter\"\s*,\s*)?n:\s*\"Contador de água\"")
 
     def test_web_requests_wait_for_the_lease_instead_of_failing_once(self) -> None:
         # Measured on a C6: the feature loops hold the lease for 1-3ms at a

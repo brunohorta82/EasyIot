@@ -1,4 +1,5 @@
 #pragma once
+#include "Features.h"
 #include "Arduino.h"
 #include "Constants.h"
 #include <Button2.h>
@@ -131,7 +132,7 @@ public:
     };
     constexpr bool isKnxSupport()
     {
-#ifdef NO_KNX
+#ifndef WITH_KNX
         // Firmware built without the KNX stack keeps the stored address but never uses it.
         return false;
 #else

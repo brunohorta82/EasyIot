@@ -18,20 +18,21 @@ const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g,
   (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 /* Drivers the firmware can create, grouped for the picker. `pins` is how many
-   GPIOs prepareNewFeature() expects — the form follows it. */
+   GPIOs prepareNewFeature() expects — the form follows it. `m` is the firmware
+   module the driver needs (include/Features.h): see hasModule(). */
 const DRIVERS = [
   { g: "Luzes e tomadas", items: [
-    { v: 7, t: "LIGHT_PUSH", n: "Luz · botão de pressão", pins: 1 },
-    { v: 8, t: "LIGHT_LATCH", n: "Luz · interruptor", pins: 1 },
-    { v: 1, t: "SWITCH_PUSH", n: "Tomada · botão de pressão", pins: 1 },
-    { v: 2, t: "SWITCH_LATCH", n: "Tomada · interruptor", pins: 1 },
+    { v: 7, m: "actuators", t: "LIGHT_PUSH", n: "Luz · botão de pressão", pins: 1 },
+    { v: 8, m: "actuators", t: "LIGHT_LATCH", n: "Luz · interruptor", pins: 1 },
+    { v: 1, m: "actuators", t: "SWITCH_PUSH", n: "Tomada · botão de pressão", pins: 1 },
+    { v: 2, m: "actuators", t: "SWITCH_LATCH", n: "Tomada · interruptor", pins: 1 },
   ]},
   { g: "Estores e portões", items: [
-    { v: 3, t: "COVER_SINGLE_PUSH", n: "Estore · um botão", pins: 1 },
-    { v: 4, t: "COVER_DUAL_PUSH", n: "Estore · dois botões", pins: 2 },
-    { v: 5, t: "COVER_DUAL_LATCH", n: "Estore · dois interruptores", pins: 2 },
-    { v: 9, t: "GARAGE_PUSH", n: "Portão", pins: 1 },
-    { v: 10, t: "GARDEN_VALVE", n: "Válvula de rega", pins: 1 },
+    { v: 3, m: "actuators", t: "COVER_SINGLE_PUSH", n: "Estore · um botão", pins: 1 },
+    { v: 4, m: "actuators", t: "COVER_DUAL_PUSH", n: "Estore · dois botões", pins: 2 },
+    { v: 5, m: "actuators", t: "COVER_DUAL_LATCH", n: "Estore · dois interruptores", pins: 2 },
+    { v: 9, m: "actuators", t: "GARAGE_PUSH", n: "Portão", pins: 1 },
+    { v: 10, m: "actuators", t: "GARDEN_VALVE", n: "Válvula de rega", pins: 1 },
   ]},
   { g: "Iluminação LED", items: [
     { v: 200, t: "LED_STRIP", n: "Fita LED (WS2812 / WS2813 / WS2815)", pins: 1 },
@@ -40,22 +41,22 @@ const DRIVERS = [
     { v: 201, t: "BOILER", n: "Aquecimento Central (Caldeira)", pins: 2, l: ["PINO 1-WIRE (DS18B20)", "PINO BOMBA (RELÉ)"] },
   ]},
   { g: "Sensores", items: [
-    { v: 111, t: "DHT_11", n: "DHT11 · temperatura e humidade", pins: 1 },
-    { v: 121, t: "DHT_21", n: "DHT21 · temperatura e humidade", pins: 1 },
-    { v: 122, t: "DHT_22", n: "DHT22 · temperatura e humidade", pins: 1 },
-    { v: 90, t: "DS18B20", n: "DS18B20 · temperatura", pins: 1 },
-    { v: 84, t: "DOOR", n: "Sensor de porta", pins: 1 },
-    { v: 85, t: "WINDOW", n: "Sensor de janela", pins: 1 },
-    { v: 82, t: "PIR", n: "Movimento (PIR)", pins: 1 },
-    { v: 83, t: "RAIN", n: "Chuva", pins: 1 },
-    { v: 93, t: "HCSR04", n: "Distância (HC-SR04)", pins: 2 },
-    { v: 95, t: "LDC1612", n: "Contador de água (LDC1612)", pins: 2 },
-    { v: 94, t: "LD2410", n: "Presença (LD2410)", pins: 2, l: ["PINO RX", "PINO TX"] },
-    { v: 96, t: "LD2420", n: "Presença (LD2420)", pins: 2, l: ["PINO RX", "PINO TX"] },
-    { v: 100, t: "LD2412", n: "Presença (LD2412)", pins: 2, l: ["PINO RX", "PINO TX"] },
-    { v: 97, t: "TOFSENSE", n: "Distância laser (TOFSense)", pins: 2, l: ["PINO RX", "PINO TX"] },
-    { v: 71, t: "PZEM_004T_V03", n: "Contador PZEM v3", pins: 2 },
-    { v: 72, t: "PZEM_004T_V01", n: "Contador PZEM v1", pins: 2 },
+    { v: 111, m: "sensors_basic", t: "DHT_11", n: "DHT11 · temperatura e humidade", pins: 1 },
+    { v: 121, m: "sensors_basic", t: "DHT_21", n: "DHT21 · temperatura e humidade", pins: 1 },
+    { v: 122, m: "sensors_basic", t: "DHT_22", n: "DHT22 · temperatura e humidade", pins: 1 },
+    { v: 90, m: "sensors_basic", t: "DS18B20", n: "DS18B20 · temperatura", pins: 1 },
+    { v: 84, m: "sensors_basic", t: "DOOR", n: "Sensor de porta", pins: 1 },
+    { v: 85, m: "sensors_basic", t: "WINDOW", n: "Sensor de janela", pins: 1 },
+    { v: 82, m: "sensors_basic", t: "PIR", n: "Movimento (PIR)", pins: 1 },
+    { v: 83, m: "sensors_basic", t: "RAIN", n: "Chuva", pins: 1 },
+    { v: 93, m: "sensors_basic", t: "HCSR04", n: "Distância (HC-SR04)", pins: 2 },
+    { v: 95, m: "water_meter", t: "LDC1612", n: "Contador de água (LDC1612)", pins: 2 },
+    { v: 94, m: "ld2410", t: "LD2410", n: "Presença (LD2410)", pins: 2, l: ["PINO RX", "PINO TX"] },
+    { v: 96, m: "presence_ld", t: "LD2420", n: "Presença (LD2420)", pins: 2, l: ["PINO RX", "PINO TX"] },
+    { v: 100, m: "presence_ld", t: "LD2412", n: "Presença (LD2412)", pins: 2, l: ["PINO RX", "PINO TX"] },
+    { v: 97, m: "tofsense", t: "TOFSENSE", n: "Distância laser (TOFSense)", pins: 2, l: ["PINO RX", "PINO TX"] },
+    { v: 71, m: "pzem", t: "PZEM_004T_V03", n: "Contador PZEM v3", pins: 2 },
+    { v: 72, m: "pzem", t: "PZEM_004T_V01", n: "Contador PZEM v1", pins: 2 },
     // No pins: it reads the inverter's Solarman logger over the LAN (ESP32 only).
     { v: 98, t: "DEYE_SOLARMAN", n: "Inversor Deye (por IP)", pins: 0 },
     // No pins either: it reads the inverter's WiBLE logger over Bluetooth
@@ -141,10 +142,19 @@ function driverLabel(token) {
   return EXTRA_DRIVER_LABELS[token] || token;
 }
 const TEMPLATES = [
-  { v: 1, n: "Duas luzes" }, { v: 2, n: "Duas tomadas" }, { v: 3, n: "Estore" },
-  { v: 4, n: "Portão" }, { v: 5, n: "Contador HAN" }, { v: 6, n: "Rega" },
-  { v: 7, n: "Contador de água" }, { v: 9, n: "Aquecimento Central" }, { v: 10, n: "Termostato" },
+  { v: 1, m: "actuators", n: "Duas luzes" }, { v: 2, m: "actuators", n: "Duas tomadas" },
+  { v: 3, m: "actuators", n: "Estore" }, { v: 4, m: "actuators", n: "Portão" },
+  { v: 5, m: "han", n: "Contador HAN" }, { v: 6, m: "irrigation", n: "Rega" },
+  { v: 7, m: "water_meter", n: "Contador de água" }, { v: 9, n: "Aquecimento Central" }, { v: 10, n: "Termostato" },
 ];
+/* Whether this firmware image carries a module. A newer /config lists the
+   modules of the image (`modules`); an older firmware does not, and carries
+   them all. A driver or template with no `m` belongs to the base. */
+function hasModule(m) {
+  if (!m) return true;
+  const mods = typeof config !== "undefined" && config && Array.isArray(config.modules) ? config.modules : null;
+  return !mods || mods.indexOf(m) >= 0;
+}
 
 /* Inline so the panel keeps working with no network: an icon set is the first
    thing a remote stylesheet would take away. */
@@ -2840,7 +2850,8 @@ function renderPinout() {
   $("pin-right").innerHTML = draw(all.slice(half), true);
   $("pin-board").textContent = config.backupVariant || config.mcu || "—";
   $("pin-mcu").textContent = (usable.length + inputOnly.length) + " pinos";
-  $("tpl-btns").innerHTML = TEMPLATES.filter((t) => (typeof config !== "undefined" && config && config.boilerSupport === true) || (t.v !== 9 && t.v !== 10)).map((t) =>
+  $("tpl-btns").innerHTML = TEMPLATES.filter((t) => hasModule(t.m) &&
+    ((typeof config !== "undefined" && config && config.boilerSupport === true) || (t.v !== 9 && t.v !== 10))).map((t) =>
     '<button class="btn" data-tpl="' + t.v + '">' + esc(t.n) + "</button>").join("");
 }
 
@@ -3203,9 +3214,17 @@ function fillNewFeatureForm() {
     // The inverter reader is ESP32-only: an ESP8266 reports no deyeSupport.
     .map((g) => ({ g: g.g, items: g.items.filter((d) => (d.v !== DEYE_DRIVER || config.deyeSupport === true) &&
       // The Bluetooth reader only where the firmware carries the Bluetooth stack.
-      (d.v !== DEYE_BLE_DRIVER || config.deyeBleSupport === true)) }));
+      (d.v !== DEYE_BLE_DRIVER || config.deyeBleSupport === true) &&
+      // Only the modules this image carries (the HAN image has none to add).
+      hasModule(d.m)) }))
+    .filter((g) => g.items.length > 0);
   sel.innerHTML = drivers.map((g) => '<optgroup label="' + esc(g.g) + '">' +
     g.items.map((d) => '<option value="' + d.v + '">' + esc(d.n) + "</option>").join("") + "</optgroup>").join("");
+  // Nothing this image can add: no form, rather than one that only fails.
+  const canAdd = drivers.length > 0;
+  $("nf-sec").classList.toggle("hide", !canAdd);
+  $("nf-card").classList.toggle("hide", !canAdd);
+  if (!canAdd) return;
   // Every usable pin is listed; an occupied one names its owner instead of
   // disappearing, so it is clear what is in the way.
   fillNewFeaturePins(false);
@@ -3367,7 +3386,7 @@ function configError(e) {
 const READ_ONLY_CONFIG_FIELDS = ["chipId", "mqttConnected", "cloudConfigured", "cloudConnected",
   "clockSynced", "clockNow", "ota", "freeHeap", "heapFrag", "maxFreeBlock", "uptime", "bootId",
   "resetReason", "sketchSize", "freeSketchSpace", "usablePins", "inputOnlyPins", "outInPins",
-  "ledSupport", "ledStripPin", "boilerSupport", "deyeSupport", "deyeBleSupport", "firmware", "buildDate", "mcu",
+  "ledSupport", "ledStripPin", "boilerSupport", "deyeSupport", "deyeBleSupport", "modules", "firmware", "buildDate", "mcu",
   "mac", "signal", "backupVariant", "irrigation", "unsupportedFeatures"];
 
 async function save() {

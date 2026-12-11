@@ -48,10 +48,40 @@ def check_esp8266_ram_budget(env):
     return result.returncode
 
 
+def check_flavor_symbols(env):
+    """A flavor image (FEATURES_EXPLICIT) must not link a module it leaves out."""
+    pioenv = env.get("PIOENV", "")
+    project_dir = env["PROJECT_DIR"]
+    script_path = os.path.join(project_dir, "tools", "check_flavor_symbols.py")
+    if not os.path.isfile(script_path):
+        print("Flavor symbol check failed: check_flavor_symbols.py not found")
+        return 1
+    # The toolchain's nm sits next to its size tool (xtensa-lx106-elf-size).
+    size_tool = env.subst("$SIZETOOL")
+    nm_tool = size_tool[: -len("size")] + "nm" if size_tool.endswith("size") else "nm"
+    result = subprocess.run(
+        [
+            sys.executable,
+            script_path,
+            "--env",
+            pioenv,
+            "--elf",
+            env.subst("$PROGPATH"),
+            "--nm",
+            nm_tool,
+        ],
+        check=False,
+    )
+    return result.returncode
+
+
 def export_firmware_candidate(target, source, env):
     pioenv = env.get("PIOENV", "")
     if check_esp8266_ram_budget(env) != 0:
         print("Firmware candidate not published: ESP8266 static-RAM budget failed.")
+        return 1
+    if check_flavor_symbols(env) != 0:
+        print("Firmware candidate not published: the image links a module its flavor leaves out.")
         return 1
     project_dir = env["PROJECT_DIR"]
     script_path = os.path.join(project_dir, "tools", "export_firmware.py")

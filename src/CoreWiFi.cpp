@@ -1,3 +1,4 @@
+#include "Features.h"
 #include "CoreWiFi.h"
 #include "DeviceClock.h"
 #include "DeviceLog.h"
@@ -30,7 +31,7 @@ void bleProvDebugStart();
 #ifdef ESP8266
 #include "OtaBootRetry.h"
 #endif
-#ifndef NO_KNX
+#ifdef WITH_KNX
 #include <esp-knx-ip.h>
 #endif
 int retryCount = 0;
@@ -220,7 +221,7 @@ void SysProvEvent(arduino_event_t *sys_event)
 #endif
     setupWebPanel();
     startWebserver();
-#ifndef NO_KNX
+#ifdef WITH_KNX
     knx.start();
 #endif
     config.requestCloudIOSync();
@@ -511,7 +512,7 @@ void infoCallback(justwifi_messages_t code, char *parameter)
     setupDeviceClock();
     setupWebPanel();
     startWebserver();
-#ifndef NO_KNX
+#ifdef WITH_KNX
     knx.start();
 #endif
     config.requestCloudIOSync();

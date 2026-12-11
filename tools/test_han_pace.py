@@ -89,7 +89,7 @@ class HanReaderContracts(unittest.TestCase):
             elif directive.startswith("#endif") and stack:
                 stack.pop()
             elif "hanpace::poll(" in line:
-                self.assertEqual(stack, ["#ifndef NO_HAN"])
+                self.assertEqual(stack, ["#ifdef WITH_HAN"])
                 return
         self.fail("hanpace::poll( not found")
 
@@ -136,7 +136,7 @@ class HanReaderContracts(unittest.TestCase):
         loop = cpp[cpp.index("void Sensor::loop()"):]
         self.assertLess(loop.index("hanLed.tick(millis())"), loop.index("hasRuntimeInputTopology()"))
         # EasyHAN only: no other build has the pin.
-        self.assertIn("#if defined(ESP32) && !defined(NO_HAN) && defined(ONOFRE_HAN_LED)", loop[:loop.index("hanLed.tick")])
+        self.assertIn("#if defined(ESP32) && defined(WITH_HAN) && defined(ONOFRE_HAN_LED)", loop[:loop.index("hanLed.tick")])
 
     def test_led_stays_lit_after_any_error(self) -> None:
         pace = _read("include", "HanPace.h")

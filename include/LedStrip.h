@@ -1,4 +1,5 @@
 #pragma once
+#include "Features.h"
 // Addressable LED strip (WS2812/WS2813/WS2815...) with effects, driven over
 // MQTT and discovered by Home Assistant. Only built with -D LED_STRIP; without
 // the flag everything here is empty and the firmware is unchanged.
@@ -11,7 +12,7 @@ constexpr int kLedStripDriverCode = 200;
 class AsyncWebServerRequest;
 
 /** Does this firmware carry the strip? ESP32, ESP32-C3 and ESP32-C6 only; the ESP8266 has no memory for it.
- *  The strip and KNX build independently: with NO_KNX the strip keeps its stored
+ *  The strip and KNX build independently: without WITH_KNX the strip keeps its stored
  *  KNX address (shown and saved as before) but never touches the KNX stack. */
 #ifdef LED_STRIP
 constexpr bool ledStripSupported() { return true; }
@@ -47,7 +48,7 @@ void ledStripRemove();
 int ledStripBoardPin();
 /** Is this pin the strip's? Keeps any other feature from claiming it. */
 bool ledStripUsesPin(unsigned int pin);
-#ifndef NO_KNX
+#ifdef WITH_KNX
 /** KNX write from the bus. True when the address is the strip's; the main loop applies it. */
 bool ledStripKnxWrite(uint8_t area, uint8_t line, uint8_t member, int value);
 /** KNX read request. True, and fills state with 0/100, when the address is exactly the strip's. */

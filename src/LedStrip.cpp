@@ -1,3 +1,4 @@
+#include "Features.h"
 #ifdef LED_STRIP
 
 #include "LedStrip.h"
@@ -12,7 +13,7 @@
 #ifdef LED_STRIP_BUTTON_PIN
 #include <Button2.h>
 #endif
-#ifndef NO_KNX
+#ifdef WITH_KNX
 #include <esp-knx-ip.h>
 #endif
 #include <esp_system.h>
@@ -63,15 +64,15 @@ namespace
     int fpin = LED_STRIP_PIN;
 
     uint8_t knxAddr[3] = {0, 0, 0};
-#ifndef NO_KNX
+#ifdef WITH_KNX
     volatile int knxPending = -1;
 #endif
     int lastKnxSent = 0;
 
-    // Without the KNX stack (NO_KNX) the address is still loaded, saved and
+    // Without the KNX stack (no WITH_KNX) the address is still loaded, saved and
     // shown, as an actuator's is, but never used: the strip is then never "on
     // KNX" and nothing here reaches the bus.
-#ifdef NO_KNX
+#ifndef WITH_KNX
     constexpr bool knxOn() { return false; }
     void knxAssign() {}
 #else
@@ -1493,7 +1494,7 @@ void ledStripLoop()
     tickNightlight(now);
 
     if (testRequested) { testRequested = false; selfTest(); }
-#ifndef NO_KNX
+#ifdef WITH_KNX
     if (knxOn() && wifiConnected()) knx.loop();
 
     if (knxPending >= 0)
@@ -1997,7 +1998,7 @@ void ledStripFeatureJson(JsonArray features)
     a["member"] = knxAddr[2];
 }
 
-#ifndef NO_KNX
+#ifdef WITH_KNX
 static bool knxMatches(uint8_t a, uint8_t l, uint8_t m)
 {
     return knxOn() && knxAddr[0] == a && (knxAddr[1] == l || (l == 0 && m == 0)) && (knxAddr[2] == m || m == 0);

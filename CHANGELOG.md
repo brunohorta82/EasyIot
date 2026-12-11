@@ -4,9 +4,18 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- `ESP8266-HAN_RELEASE` (and `ESP8266-HAN_DEBUG`), OTA variant `ESP8266-HAN`, now carries the base and the HAN meter reader only: no relays, switches, covers, gate or valves and their buttons, no KNX, PZEM, DHT/DS18B20/HC-SR04/PIR/door/window/rain, SHT4x/LTR303 sensors (the HAN report still reads the board's own SHT4x), irrigation scheduler, OLED, LD24xx, TMF882x, water meter or TOFSense, and none of their libraries. Image 822,272 → 735,792 B; static RAM 49,728 → 44,456 B (headroom 272 → 5,544 B). The modules of an image are now chosen in one place, `include/Features.h`: an env with `-D FEATURES_EXPLICIT` carries only the `-D WITH_<MODULE>` it names, every other env keeps exactly the modules it had (the `NO_<MODULE>` flags still apply there). Every build of the HAN env checks its ELF for symbols of a module it leaves out (`tools/check_flavor_symbols.py`). A stored feature whose module is not in the image (a relay, KNX address or DHT on a board that used the HAN image as a relay board) is kept in the configuration as it was, shown greyed out, and runs again on the `ESP8266` image. `GET /config` gains `modules`, the optional modules of the image (additive); the panel offers only their functions and templates, and hides «Nova função» when there is nothing to add. Other images: code unchanged, +544 B on `ESP8266_RELEASE` for the panel and the `modules` list, static RAM unchanged.
+
 ### Removed
 
 - `ESP32C6_DEYE` (OTA variant `ESP32-C6-DEYE`, 4 MB ESP32-C6 Deye bridge) and its partition table `partitions_custom_c6_deye.csv`. Its OTA slot had only 46.8 KiB (2.4 %) of headroom. The Deye bridge keeps `ESP32C6_DEYE_8M` (8 MB, set up from the app over Bluetooth) and the USB-only `ESP32C6_DEYE_BLE_BENCH`. A 4 MB board already running `ESP32-C6-DEYE` gets no further updates and needs a USB flash of the 8 MB image, which means moving to an 8 MB C6.
+
+### Para testers
+
+- A imagem HAN do ESP8266 passa a só ler o contador.
+- Quem usa uma placa HAN para relés, KNX ou sensores deve instalar a imagem normal do ESP8266 em «Atualizar por ficheiro»; a configuração mantém-se.
 
 ## [9.253] - 2026-12-11
 

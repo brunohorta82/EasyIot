@@ -1,3 +1,4 @@
+#include "Features.h"
 #include "Sensors.h"
 #include "DeviceLog.h"
 #include "HomeAssistantMqttDiscovery.h"
@@ -6,28 +7,44 @@
 #include "Ld2412.h"
 #include "Mqtt.h"
 #include "CoreWiFi.h"
+// Each driver library only where its module is in the image (Features.h).
+// Kept in the order they always had: the order decides where the linker puts
+// shared inline code, and an image that did not change must not move.
+#ifdef WITH_SENSORS_BASIC
 #include <DallasTemperature.h>
+#endif
+#ifdef WITH_PZEM
 #include <PZEM004Tv30.h>
 #include <PZEM004T.h>
+#endif
 #include "CloudIO.h"
-#include <DallasTemperature.h>
 #include "HanOnofre.hpp"
 #include "HanLink.h"
 #include "HanPace.h"
+// The ESP8266 HAN board reads its own SHT4x for the meter's report.
+#if defined(WITH_SENSORS_I2C) || (defined(ESP8266) && defined(WITH_HAN))
 #include <SensirionI2cSht4x.h>
+#endif
+#ifdef WITH_SENSORS_I2C
 #include <LTR303.h>
+#endif
+#ifdef WITH_SENSORS_BASIC
 #include "DHT.h"
 #include <NewPing.h>
+#endif
+#if defined(ESP8266) && defined(WITH_HAN)
+#include <SoftwareSerial.h>
+#endif
 #include <vector>
 #include <new> // std::nothrow
 #ifdef ESP32
 #include <OpenTherm.h>
-// NO_LD2410 / NO_TMF882X leave a driver and its library out of a build that
+// Without WITH_LD2410 / WITH_TMF882X (Features.h) a build leaves a driver and its library out where it
 // has no room for it (ESP32C6_DEYE_8M); the feature is then unsupported there.
-#ifndef NO_LD2410
+#ifdef WITH_LD2410
 #include <ld2410.h>
 #endif
-#ifndef NO_TMF882X
+#ifdef WITH_TMF882X
 #include "SparkFun_TMF882X_Library.h"
 #endif
 #endif
@@ -36,7 +53,7 @@ extern ConfigOnofre config;
 
 namespace
 {
-#if defined(ESP8266)
+#if defined(ESP8266) && defined(WITH_PZEM)
 // The PZEM's serial port, built once per boot and kept. It used to be built for
 // every reading -- every five seconds -- and each time SoftwareSerial allocated
 // ~2.5 KB of buffers (2564 bytes) and freed them at the end of the read. That
@@ -104,8 +121,17 @@ void releaseSensorDriversForUpdate()
 
 namespace
 {
+#elif defined(ESP8266)
+} // namespace
+
+// Nothing to release: no PZEM reader in this image.
+void releaseSensorDriversForUpdate() {}
+
+namespace
+{
 #endif
 
+#ifdef WITH_SENSORS_BASIC
 struct DallasBus
 {
   unsigned int pin;
@@ -132,6 +158,7 @@ static DallasTemperature *getDallasForPin(unsigned int pin)
   dallasBuses.push_back(bus);
   return dallasBuses.back().dallas;
 }
+#endif
 } // namespace
 FeatureTopic Sensor::readTopic()
 {
@@ -142,7 +169,7 @@ FeatureTopic Sensor::cloudIOreadTopic()
   return FeatureTopic(config.cloudIOUsername, config.chipId, familyToText().c_str(), uniqueId, "metrics");
 }
 
-#ifndef NO_HAN
+#ifdef WITH_HAN
 namespace
 {
   /** Why the meter's clock was not read, for the payload's "status". Kept in
@@ -204,7 +231,7 @@ namespace
 } // namespace
 #endif
 
-#if defined(ESP32) && !defined(NO_HAN)
+#if defined(ESP32) && defined(WITH_HAN)
 namespace
 {
 #ifdef ONOFRE_HAN_DIR
@@ -481,7 +508,7 @@ void Sensor::loop()
   if (!ready)
     return;
 
-#if defined(ESP32) && !defined(NO_HAN) && defined(ONOFRE_HAN_LED)
+#if defined(ESP32) && defined(WITH_HAN) && defined(ONOFRE_HAN_LED)
   // Ends the blink an answer from the meter started. Up here, ahead of the
   // returns below, so the LED is not left lit when Wi-Fi drops mid-blink.
   if (driver == HAN && initialized)
@@ -559,7 +586,7 @@ void Sensor::loop()
     deyeBleLoop();
     break;
 #endif
-#if defined(ESP32) && !defined(NO_TMF882X)
+#if defined(ESP32) && defined(WITH_TMF882X)
   case TMF882X:
   {
     if (lastRead + delayRead < millis())
@@ -621,6 +648,7 @@ void Sensor::loop()
   }
   break;
 #endif
+#ifdef WITH_SENSORS_BASIC
   case DHT_11:
   case DHT_21:
   case DHT_22:
@@ -742,6 +770,8 @@ void Sensor::loop()
     }
   }
   break;
+#endif
+#ifdef WITH_WATER_METER
   case LDC1612:
   {
     // Fifty samples a second, and not one per loop iteration.
@@ -1005,6 +1035,8 @@ void Sensor::loop()
     }
   }
   break;
+#endif
+#ifdef WITH_SENSORS_I2C
   case SHT4X:
   {
 
@@ -1086,6 +1118,8 @@ void Sensor::loop()
     }
   }
   break;
+#endif
+#ifdef WITH_SENSORS_BASIC
   case DS18B20:
   {
     if (lastRead + delayRead < millis())
@@ -1128,8 +1162,9 @@ void Sensor::loop()
     }
   }
   break;
+#endif
 
-#ifndef NO_HAN
+#ifdef WITH_HAN
   case HAN:
   {
     static ModbusMaster *modbus;
@@ -1283,7 +1318,7 @@ void Sensor::loop()
   }
   break;
 #endif
-#if defined(ESP32) && !defined(NO_LD2410)
+#if defined(ESP32) && defined(WITH_LD2410)
   case LD2410:
   {
     static ld2410 radar;
@@ -1369,6 +1404,7 @@ void Sensor::loop()
   }
 #endif
 #ifdef ESP32
+#ifdef WITH_PRESENCE_LD
   case LD2420:
   {
     // Hi-Link LD2420 in its default "simple" output mode (115200 8N1).
@@ -1474,7 +1510,6 @@ void Sensor::loop()
   }
   break;
 
-#ifdef ESP32
   case LD2412:
   {
     // Hi-Link LD2412 (115200 8N1). It reports by itself, in frames of the
@@ -1558,6 +1593,7 @@ void Sensor::loop()
   break;
 #endif
 
+#ifdef WITH_TOFSENSE
   case TOFSENSE:
   {
     // Nooploop TOFSense over UART, in the factory active-output mode: the
@@ -1753,8 +1789,10 @@ void Sensor::loop()
     }
   }
   break;
+#endif
 
 #endif
+#ifdef WITH_PZEM
   case PZEM_004T_V03:
     if (lastRead + delayRead < millis())
     {
@@ -1828,7 +1866,7 @@ void Sensor::loop()
       serializeJson(doc, state);
       doc.clear();
       notifyState();
-#ifndef NO_OLED_DISPLAY
+#ifdef WITH_OLED
       if (config.display != NULL)
       {
         config.display->clearDisplay();
@@ -1984,7 +2022,7 @@ void Sensor::loop()
       serializeJson(doc, state);
       doc.clear();
       notifyState();
-#ifndef NO_OLED_DISPLAY
+#ifdef WITH_OLED
       if (config.display != NULL)
       {
         config.display->clearDisplay();
@@ -2020,6 +2058,7 @@ void Sensor::loop()
 #endif
     }
     break;
+#endif
 #ifndef ESP32
   case TMF882X:
   case LD2410:

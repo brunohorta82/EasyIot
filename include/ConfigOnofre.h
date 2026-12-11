@@ -1,4 +1,5 @@
 #pragma once
+#include "Features.h"
 #include "LedStrip.h"
 #if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "Boiler.h"
@@ -15,10 +16,24 @@
 #ifdef DEBUG_ONOFRE
 #include <ArduinoLog.h>
 #endif
-// NO_OLED_DISPLAY drops the PZEM status display for boards with no flash to spare.
-#ifndef NO_OLED_DISPLAY
+// Without WITH_OLED (Features.h), the build drops the PZEM status display for boards with no flash to spare.
+#ifdef WITH_OLED
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
+#endif
+#ifndef WITH_ACTUATORS
+/** The actuator list of an image built without actuators: always empty, known
+ *  to be empty by the compiler. It has the read side of std::vector only: nothing can be added. */
+struct NoActuators
+{
+  Actuator *begin() const { return nullptr; }
+  Actuator *end() const { return nullptr; }
+  size_t size() const { return 0; }
+  bool empty() const { return true; }
+  void clear() {}
+  // Only ever handed end(): nothing is found in an empty list.
+  void erase(Actuator *) {}
+};
 #endif
 /** Why the device last restarted, in plain text. Available in release builds too. */
 String deviceResetReason();
@@ -79,9 +94,17 @@ public:
   char accessPointPassword[64];
   char apiUser[32];
   char apiPassword[64];
+#ifdef WITH_ACTUATORS
   std::vector<Actuator> actuatores;
+#else
+  // An image without actuators (Features.h): the list is empty at compile time,
+  // so every loop over it, and every Actuator method only those loops call,
+  // drops out of the image. Nothing can add to it: a stored actuator is kept
+  // in the file as it was (StoredFeatures.h) and never loaded.
+  NoActuators actuatores;
+#endif
   std::vector<Sensor> sensors;
-#ifndef NO_OLED_DISPLAY
+#ifdef WITH_OLED
   Adafruit_SSD1306 *display = NULL;
 #endif
 

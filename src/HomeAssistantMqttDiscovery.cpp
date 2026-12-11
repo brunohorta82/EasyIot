@@ -1,3 +1,4 @@
+#include "Features.h"
 #include "HomeAssistantMqttDiscovery.h"
 #include "Mqtt.h"
 #include "ConfigOnofre.h"
@@ -230,12 +231,19 @@ void addToHomeAssistant(Sensor &s)
   device["mf"] = "OnOfre Portugal";
   device["sw"] = String(VERSION);
   String uniqueId = String(s.uniqueId);
+  // Only the drivers this image has (Features.h): a feature of any other is
+  // kept in the configuration and never loaded, so never announced.
   switch (s.driver)
   {
+#if defined(WITH_SENSORS_BASIC) || defined(WITH_SENSORS_I2C)
+#ifdef WITH_SENSORS_BASIC
   case DHT_11:
   case DHT_21:
   case DHT_22:
+#endif
+#ifdef WITH_SENSORS_I2C
   case SHT4X:
+#endif
     object["uniq_id"] = "temperature" + uniqueId;
     object["unit_of_meas"] = "°C";
     object["dev_cla"] = "temperature";
@@ -252,6 +260,8 @@ void addToHomeAssistant(Sensor &s)
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
 
     break;
+#endif
+#ifdef WITH_WATER_METER
   case LDC1612:
     // Two entities. The total carries device_class water and state_class
     // total_increasing, which is exactly what Home Assistant's water dashboard
@@ -278,6 +288,8 @@ void addToHomeAssistant(Sensor &s)
     serializeJson(object, objectStr);
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
     break;
+#endif
+#ifdef WITH_SENSORS_I2C
   case LTR303X:
     object["uniq_id"] = uniqueId;
     object["unit_of_meas"] = "lx";
@@ -286,6 +298,8 @@ void addToHomeAssistant(Sensor &s)
     serializeJson(object, objectStr);
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
     break;
+#endif
+#ifdef WITH_SENSORS_BASIC
   case HCSR04:
     object["uniq_id"] = uniqueId;
     object["unit_of_meas"] = "cm";
@@ -294,6 +308,8 @@ void addToHomeAssistant(Sensor &s)
     serializeJson(object, objectStr);
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
     break;
+#endif
+#ifdef WITH_TOFSENSE
   case TOFSENSE:
     // Two entities. The distance is the measurement; the signal strength is
     // what says whether to believe it, and without it a reading taken off a
@@ -318,6 +334,8 @@ void addToHomeAssistant(Sensor &s)
     serializeJson(object, objectStr);
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
     break;
+#endif
+#ifdef WITH_TMF882X
   case TMF882X:
     object["uniq_id"] = uniqueId;
     object["unit_of_meas"] = "mm";
@@ -326,9 +344,15 @@ void addToHomeAssistant(Sensor &s)
     serializeJson(object, objectStr);
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
     break;
+#endif
+#if defined(WITH_LD2410) || defined(WITH_PRESENCE_LD)
+#ifdef WITH_LD2410
   case LD2410:
+#endif
   // The LD2412 publishes the LD2410's own keys, so it is announced the same way.
+#ifdef WITH_PRESENCE_LD
   case LD2412:
+#endif
     object["name"] = "Movimento";
     object["uniq_id"] = uniqueId + "motion";
     object["dev_cla"] = "motion";
@@ -384,6 +408,8 @@ void addToHomeAssistant(Sensor &s)
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
     delay(1);
     break;
+#endif
+#ifdef WITH_PRESENCE_LD
   case LD2420:
     object["name"] = "Movimento";
     object["uniq_id"] = uniqueId + "motion";
@@ -414,6 +440,8 @@ void addToHomeAssistant(Sensor &s)
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
     delay(1);
     break;
+#endif
+#ifdef WITH_SENSORS_BASIC
   case RAIN:
     object["uniq_id"] = uniqueId;
     object["ic"] = "mdi:weather-pouring";
@@ -456,6 +484,8 @@ void addToHomeAssistant(Sensor &s)
     serializeJson(object, objectStr);
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
     break;
+#endif
+#ifdef WITH_PZEM
   case PZEM_004T_V03:
     object["name"] = String(s.name) + " Power";
     object["uniq_id"] = "p" + uniqueId;
@@ -516,7 +546,8 @@ void addToHomeAssistant(Sensor &s)
     serializeJson(object, objectStr);
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
     break;
-#ifndef NO_HAN
+#endif
+#ifdef WITH_HAN
   case HAN:
 #ifndef EASYHAN_B5
     // The EasyHAN board has no SHT4x: these two would never get a value.
@@ -991,7 +1022,7 @@ namespace
 
 void createHaIrrigation()
 {
-#ifdef NO_IRRIGATION
+#ifndef WITH_IRRIGATION
   // This firmware carries no scheduler (see Irrigation.cpp): nothing to describe.
   return;
 #else
