@@ -203,6 +203,12 @@ ConfigOnofre &ConfigOnofre::init()
   // and without anyone picking a template in the panel first.
   templateSelect(Template::TOF_DISTANCE);
 #endif
+#ifdef WATER_METER_MODE
+  // A board sold as a water meter comes up as one: the sensor on its Grove
+  // port, no relays. Its Wi-Fi is set up from the app, so nobody is in the
+  // panel to pick a template first.
+  templateSelect(Template::WATER_METER);
+#endif
 #ifdef IRRIGATION_MODE
   // A dedicated irrigation board should come up as one, the same way HAN_MODE
   // works: five zones and the rain sensor, without anyone picking a template.
@@ -2725,8 +2731,9 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
     // Recovery needs an exact hardware family. The historical `mcu` field is
     // also an OTA folder selector and reports C3 as ESP32, so do not overload it.
     root["backupVariant"] = currentMcuName();
-#ifdef ESP32C6
+#if defined(ESP32C6) && !defined(UNIT_C6L)
     // Only C6 builds can drive the XIAO's RF switch, so only they offer it.
+    // Not the Unit C6L: its GPIO3 is the I/O expander's interrupt line.
     root["antennaSwitch"] = true;
     root["wifiAntenna"] = wifiAntenna;
 #endif
@@ -3190,7 +3197,7 @@ bool ConfigOnofre::isLoadDefaultsRequested()
 
 void ConfigOnofre::applyAntenna() const
 {
-#ifdef ESP32C6
+#if defined(ESP32C6) && !defined(UNIT_C6L)
   if (wifiAntenna == 0)
     return;
   pinMode(XiaoC6Antenna::RF_SWITCH_ENABLE, OUTPUT);

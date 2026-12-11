@@ -4,9 +4,17 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- M5Stack Unit C6L (Stamp C6LoRa: ESP32-C6, 16 MB of flash, SX1262 LoRa radio) as a water meter over Wi-Fi: env `ESP32C6_UNITC6L_WATER`, OTA variant `ESP32-C6-UNITC6L`, its own partition table (`partitions_custom_c6_unitc6l.csv`, two 4 MB slots). The LDC1612 goes on the Grove port (GPIO5 SDA, GPIO4 SCL), which are the only pins the panel offers. Flavor: base + water meter, Wi-Fi set up over Bluetooth, and a fresh board comes up as a water meter (`WATER_METER_MODE`). The LoRa radio is not used yet: at boot it is reset and put into cold sleep with its LNA and antenna switch unpowered, and the display is held in reset (`include/UnitC6L.h`, host test `tools/test_unit_c6l.cpp`). The LoRa link (fallback when Wi-Fi fails) is a later release. No other build changes.
+
 ### Removed
 
 - `ESP32C6_DEYE` (OTA variant `ESP32-C6-DEYE`, 4 MB ESP32-C6 Deye bridge) and its partition table `partitions_custom_c6_deye.csv`. Its OTA slot had only 46.8 KiB (2.4 %) of headroom. The Deye bridge keeps `ESP32C6_DEYE_8M` (8 MB, set up from the app over Bluetooth) and the USB-only `ESP32C6_DEYE_BLE_BENCH`. A 4 MB board already running `ESP32-C6-DEYE` gets no further updates and needs a USB flash of the 8 MB image, which means moving to an 8 MB C6.
+
+### Para testers
+
+- Placa nova: a M5Stack Unit C6L já pode ser contador de água por Wi-Fi, com o sensor na ficha Grove e o Wi-Fi configurado pela app; o rádio LoRa e o ecrã da placa ainda ficam desligados.
 
 ## [9.253] - 2026-12-11
 
