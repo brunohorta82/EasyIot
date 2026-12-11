@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [9.257] - 2026-12-11
 
 ### Changed
 
@@ -17,13 +17,15 @@ All notable changes to this project are documented in this file.
 
 ### Para testers
 
-- O agendador de rega passa a existir só na placa OnOfre Rega; as válvulas continuam a funcionar como relés.
-- Nas outras placas, os programas de rega já guardados ficam na placa e aparecem no painel como indisponíveis nesta versão.
-- A imagem normal do ESP8266 deixa de ter o leitor HAN e o ecrã OLED do PZEM; as placas HAN usam a imagem HAN do ESP8266.
-- Quem tiver um contador HAN numa placa com a imagem normal deve instalar a imagem HAN em «Atualizar por ficheiro» (Sistema › Firmware).
-- Num ESP32, depois de «Atualizar para a…» a placa reinicia sozinha na versão nova, mesmo com Deye, sensores e termostato ESP-NOW; já não deve ser preciso desligá-la da corrente.
+- A partir desta versão, num ESP32, «Atualizar para a…» acaba com a placa a reiniciar sozinha na versão nova, mesmo com Deye, sensores e termostato ESP-NOW; deixa de ser preciso desligá-la da corrente.
+- As placas que ainda estão numa versão anterior podem encravar mais uma vez nesta atualização; desligar e voltar a ligar termina-a, já com a versão nova instalada.
 - Se a atualização falhar, a placa reinicia na versão que tinha e o painel mostra o motivo; se encravar a meio, reinicia sozinha ao fim de um minuto e meio.
 - Desapareceu o aviso de que «Procurar atualização» instala um firmware sem a fita LED, que aparecia em todas as placas e não era verdade.
+- O agendador de rega passa a existir só na placa OnOfre Rega; nas outras placas as válvulas continuam a funcionar como relés.
+- Os programas de rega já guardados ficam na placa e aparecem no painel como indisponíveis nesta versão; voltam a correr numa placa Rega.
+- A imagem normal do ESP8266 deixa de ter o ecrã OLED do PZEM.
+- A imagem normal do ESP8266 deixa de ter o leitor HAN; as placas HAN usam a imagem HAN do ESP8266.
+- Quem tiver um contador HAN numa placa com a imagem normal deve instalar a imagem HAN em «Atualizar por ficheiro» (Sistema › Firmware).
 
 ## [9.256] - 2026-12-11
 
