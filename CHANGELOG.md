@@ -11,6 +11,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- LED strip: a preset slot can be emptied. A JSON command `{"clearPreset": N}` (1–8, on the cloud topic and on `onofre/<chip>/led/set`) marks the slot free, puts its name back to «Preset N» with the factory look of a free slot, forgets it as the active slot (`ps` 0) and as the boot preset, saves `/led_presets.json` and republishes the state, where the slot now reads `""` in `presets[]`. Out-of-range slots are ignored. Until now a slot could only be overwritten; only a factory reset freed it.
+- LED strip: `{"ledCount": N}` is taken as `{"leds": N}` (1–600, segments refitted, `/led.json` saved), the name the apps use for the strip length.
+
 - LED strip: on and off from the iOS app. The strip now takes the apps' numeric dialect as a bare payload, as every other light on firmware 9.0 and later does: `100` on, `0` off, `102` toggle (spaces around it ignored), on the cloud topic and on `onofre/<chip>/led/set`. It took only `ON`/`OFF` and JSON, and `100`/`0` parsed as JSON numbers with no keys, so a tap did nothing. `ON`/`OFF` and `{"state":...}` are unchanged.
 
 ### Changed

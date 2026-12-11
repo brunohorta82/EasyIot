@@ -476,6 +476,34 @@ namespace
         needsPublish = true;
     }
 
+    /** Empty a preset slot: it goes back to "Preset N" with the factory look and reads
+     *  as free ("" in the state's presets[]) until something is saved into it again. */
+    void clearPreset(uint8_t slot)
+    {
+        if (slot < 1 || slot > kPresetCount) return;
+        WledPreset &p = kPresets[slot - 1];
+        p.occupied = false;
+        snprintf(p.name, sizeof(p.name), "Preset %u", (unsigned)slot);
+        p.brightness = 220;
+        p.effect = 0;
+        p.palette = 0;
+        p.color = led::RGB(255, 160, 60);
+        p.color2 = led::RGB(0, 0, 0);
+        p.color3 = led::RGB(255, 255, 255);
+        p.speed = 128;
+        p.intensity = 128;
+        p.reverse = false;
+        p.mirror = false;
+        p.grouping = 1;
+        p.spacing = 0;
+        p.offset = 0;
+        if (activePresetSlot == slot) activePresetSlot = 0;
+        if (st.bootPreset == slot) st.bootPreset = 0;
+        savePresets();
+        needsDiscovery = true;
+        needsPublish = true;
+    }
+
     int findPreset(const char *s)
     {
         if (!s || strcasecmp(s, "Nenhum") == 0 || strcasecmp(s, "0") == 0) return 0;
@@ -1026,6 +1054,9 @@ namespace
         }
         JsonDocument doc;
         if (deserializeJson(doc, payload) != DeserializationError::Ok) return;
+        // "ledCount" is the apps' name for the strip length; "leds" is the panel's.
+        if (!doc["leds"].is<int>() && doc["ledCount"].is<int>())
+            doc["leds"] = (int)doc["ledCount"];
 
         // The wizard's answer, or any edit of the strip's hardware: either way a
         // person has now looked at it, so the panel stops offering the wizard.
@@ -1049,6 +1080,16 @@ namespace
 
         if (doc["savePreset"].is<int>())
             saveCurrentToPreset((int)doc["savePreset"], doc["presetName"] | "");
+
+        if (doc["clearPreset"].is<int>())
+        {
+            const int slot = (int)doc["clearPreset"];
+            if (slot >= 1 && slot <= kPresetCount)
+            {
+                if (st.bootPreset == slot) saveNow = true; // the boot preset lives in the strip config
+                clearPreset((uint8_t)slot);
+            }
+        }
 
         if (doc["preset"].is<int>())
         {
