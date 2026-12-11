@@ -52,9 +52,9 @@ class MqttBrokerProbeHostTest(unittest.TestCase):
 class MqttBrokerSearchContracts(unittest.TestCase):
     def test_routes_are_authorized(self) -> None:
         web = _read("src", "WebServer.cpp")
-        start = web.index('server.on("/mqtt/discover", HTTP_POST')
+        start = web.index('const String mqttDiscoverPath = F("/mqtt/discover");')
         block = web[start:web.index("#ifdef LED_STRIP", start)]
-        self.assertEqual(block.count('server.on("/mqtt/discover"'), 2)
+        self.assertEqual(block.count("server.on(mqttDiscoverPath.c_str()"), 2)
         self.assertEqual(block.count("if (!authorizeRequest(request))"), 2)
 
     def test_search_never_saves(self) -> None:
@@ -69,6 +69,14 @@ class MqttBrokerSearchContracts(unittest.TestCase):
         request = src.split("void mqttDiscoveryRequest(", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("sweepRequested = false;", request)
         self.assertIn("sweepRequested = sweepAsked;", request)
+
+    def test_no_static_tables_on_the_esp8266(self) -> None:
+        # GCC turns dense switches into .rodata tables, which are RAM on the
+        # ESP8266, where static RAM must not grow (tools/size_report.py).
+        src = _read("src", "MqttBrokerDiscovery.cpp")
+        self.assertNotIn("switch (answer.reply)", src)
+        self.assertNotIn("const char kProbeClientId[] =", src)
+        self.assertIn("Search *search = nullptr;", src)
 
     def test_esp8266_runs_from_loop(self) -> None:
         main = _read("src", "main.cpp")
