@@ -1,0 +1,209 @@
+name: Firmware size report
+
+# Builds every release env on each pull request, twice: once from the PR and
+# once from its base. Reports, per env, the application image, its delta, the
+# headroom left in the OTA slot and the static RAM, and fails when an env goes
+# over its budget. The budgets live in tools/size_report.py.
+#
+# CI only. This workflow never uploads firmware anywhere, never tags, and uses
+# no deploy secrets: publishing stays in firmware-ota.yml, on tags only.
+on:
+  pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'screenshots/**'
+  # A master build records its sizes in the cache, keyed by commit, so the next
+  # pull request based on that commit does not have to build its base again.
+  push:
+    branches: [ master ]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'screenshots/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firmware-size-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.envs.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      # The same envs as the release matrix in firmware-ota.yml (read from that
+      # file, so the two never drift), plus both ESP8266 images.
+      - id: envs
+        run: echo "matrix=$(python3 tools/size_report.py matrix)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: matrix
+    name: ${{ matrix.env }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.matrix.outputs.matrix) }}
+    env:
+      ENV_NAME: ${{ matrix.env }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      # One cache per chip family: the C6 builds pull a different platform than
+      # the ESP32/C3 ones, and a single shared key would only keep whichever
+      # job saved first.
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: pio-size-${{ runner.os }}-${{ matrix.chip }}-${{ hashFiles('platformio.ini') }}
+          restore-keys: |
+            pio-size-${{ runner.os }}-${{ matrix.chip }}-
+
+      - name: Install PlatformIO
+        run: pip install platformio==6.1.19 intelhex==2.3.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install web panel build tools
+        run: |
+          npm ci
+          command -v xxd >/dev/null || sudo apt-get install -y -qq xxd
+
+      - name: Ensure local override exists
+        run: touch platformio_override.ini
+
+      - name: Build ${{ matrix.env }} (this PR)
+        run: |
+          set -o pipefail
+          pio run -e "$ENV_NAME" 2>&1 | tee "$RUNNER_TEMP/build-head.log"
+
+      - name: Measure (this PR)
+        run: |
+          python3 tools/size_report.py measure --env "$ENV_NAME" \
+            --log "$RUNNER_TEMP/build-head.log" --out "sizes/head/$ENV_NAME.json"
+
+      - name: Reuse the base's sizes
+        id: base_cache
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: sizes/base/${{ matrix.env }}.json
+          key: size-v1-${{ matrix.env }}-${{ github.event.pull_request.base.sha }}
+
+      # The measuring script is always this PR's copy, so a base that predates
+      # tools/size_report.py is still measured the same way.
+      - name: Build and measure the base
+        id: base_build
+        if: ${{ github.event_name == 'pull_request' && steps.base_cache.outputs.cache-hit != 'true' }}
+        run: |
+          BASE_DIR="$RUNNER_TEMP/base"
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          git worktree add --detach "$BASE_DIR" "$BASE_SHA"
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$BASE_DIR/node_modules"
+          touch "$BASE_DIR/platformio_override.ini"
+          if (cd "$BASE_DIR" && pio run -e "$ENV_NAME") > "$RUNNER_TEMP/build-base.log" 2>&1 \
+             && python3 tools/size_report.py measure --env "$ENV_NAME" --project-dir "$BASE_DIR" \
+                  --log "$RUNNER_TEMP/build-base.log" --out "sizes/base/$ENV_NAME.json"; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            # A new env has no base to compare with; the report shows "n/a".
+            tail -n 30 "$RUNNER_TEMP/build-base.log" || true
+            mkdir -p sizes/base
+            printf '{"env": "%s", "error": "base build failed"}\n' "$ENV_NAME" > "sizes/base/$ENV_NAME.json"
+          fi
+
+      - name: Remember the base's sizes
+        if: ${{ steps.base_build.outputs.ok == 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: sizes/base/${{ matrix.env }}.json
+          key: size-v1-${{ matrix.env }}-${{ github.event.pull_request.base.sha }}
+
+      - name: Record master's sizes for later PRs
+        if: ${{ github.event_name == 'push' }}
+        run: |
+          mkdir -p sizes/base
+          cp "sizes/head/$ENV_NAME.json" "sizes/base/$ENV_NAME.json"
+
+      - name: Save master's sizes
+        if: ${{ github.event_name == 'push' }}
+        uses: actions/cache/save@v4
+        with:
+          path: sizes/base/${{ matrix.env }}.json
+          key: size-v1-${{ matrix.env }}-${{ github.sha }}
+
+      - name: Upload measurements
+        uses: actions/upload-artifact@v4
+        with:
+          name: sizes-${{ matrix.env }}
+          path: sizes/
+          retention-days: 14
+
+  report:
+    needs: build
+    if: ${{ always() && needs.build.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Only to post and update the single report comment on this PR.
+      pull-requests: write
+    env:
+      BASE_LABEL: ${{ github.event.pull_request.base.ref || 'none' }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sizes-*
+          path: collected
+          merge-multiple: true
+
+      - name: Compare with the budgets
+        id: compare
+        run: |
+          set +e
+          python3 tools/size_report.py report --head collected/head --base collected/base \
+            --base-ref "$BASE_LABEL ${BASE_SHA:0:7}" --out report.md
+          echo "status=$?" >> "$GITHUB_OUTPUT"
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+      # One comment per PR, edited in place on every push. A PR from a fork gets
+      # a read-only token and cannot comment; the job summary above still has
+      # the same table, so that is not an error.
+      - name: Post or update the PR comment
+        if: ${{ github.event_name == 'pull_request' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- easyiot-size-report -->"))) | .id' | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@report.md > /dev/null
+          else
+            gh api -X POST "repos/$REPO/issues/$PR/comments" -F body=@report.md > /dev/null
+          fi
+
+      - name: Enforce the budgets
+        if: ${{ steps.compare.outputs.status != '0' }}
+        run: |
+          echo "::error::at least one env is over its size budget or failed to build; see the report"
+          exit 1

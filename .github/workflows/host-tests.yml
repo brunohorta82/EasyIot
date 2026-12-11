@@ -1,0 +1,25 @@
+name: Host tests
+
+# Runs every tools/test_*.py on the runner (source contracts, the C++ protocol
+# tests built with the host compiler, the release tooling). Fails if any script
+# fails. No firmware build, no secrets.
+on:
+  pull_request:
+  push:
+    branches: [ master ]
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run tools/test_*.py
+        run: python3 tools/run_host_tests.py

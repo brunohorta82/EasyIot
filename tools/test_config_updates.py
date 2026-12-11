@@ -1000,9 +1000,21 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             if m.strip()
         ]
         last = members[-1]
+        # BOILER and THERMOSTAT only exist in builds with BOILER_SUPPORT, so every
+        # bound comes in a pair: THERMOSTAT under that flag, and the last member
+        # before BOILER in the #else branch that every other build compiles.
+        boiler_only = members[members.index("BOILER"):]
+        self.assertEqual(boiler_only, ["BOILER", "THERMOSTAT"],
+                         "a template was added after the boiler-only ones; "
+                         "decide which builds offer it and update this test")
+        last_general = members[members.index("BOILER") - 1]
 
         bound = re.compile(
             r">\s*(?:static_cast\s*<\s*unsigned int\s*>\s*\(\s*)?Template::(\w+)"
+        )
+        gated = re.compile(
+            r"#if defined\(ESP32\) && defined\(BOILER_SUPPORT\)\s*\n"
+            r"(?P<boiler>[^#]*)#else\s*\n(?P<general>[^#]*)#endif"
         )
         checked = 0
         for name, source in (
@@ -1010,14 +1022,28 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             ("ConfigOnofre.cpp", self.config),
             ("Templates.cpp", self.templates),
         ):
-            for found in bound.findall(source):
-                checked += 1
+            pairs = 0
+            for block in gated.finditer(source):
+                in_boiler = bound.findall(block.group("boiler"))
+                in_general = bound.findall(block.group("general"))
+                if not in_boiler and not in_general:
+                    continue
+                pairs += 1
+                self.assertEqual(in_boiler, [last],
+                                 f"{name}: boiler builds must bound templates at Template::{last}")
+                self.assertEqual(in_general, [last_general],
+                                 f"{name}: other builds must bound templates at Template::{last_general}")
+            # A bound outside such a pair applies to every build alike.
+            ungated = gated.sub("", source)
+            for found in bound.findall(ungated):
                 self.assertEqual(
                     found,
-                    last,
-                    f"{name} bounds templates at Template::{found}, "
-                    f"but the enum now ends at Template::{last}",
+                    last_general,
+                    f"{name} bounds templates at Template::{found} for every build, "
+                    f"but the templates every build has now end at Template::{last_general}",
                 )
+                checked += 1
+            checked += pairs
         self.assertGreaterEqual(checked, 3)
 
     def test_the_water_meter_template_is_offered_in_both_places(self) -> None:
@@ -1903,7 +1929,9 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
 
     def test_ota_network_error_never_claims_success(self) -> None:
         firmware = block_after(self.panel, r"function\s+uploadFirmware\s*\(")
-        self.assertIn("xhr.onload = () => done(xhr.status === 200);", firmware)
+        # onload may do more after reporting (9.249 reads the device's reason for a
+        # 500), but the first thing it does is report success only for a 200.
+        self.assertRegex(firmware, r"xhr\.onload = \(\) => (?:\{\s*)?done\(xhr\.status === 200\);")
         self.assertIn("xhr.onerror = () => done(false);", firmware)
         self.assertNotRegex(firmware, r"xhr\.onerror[^\n]*fill\.style\.width")
 

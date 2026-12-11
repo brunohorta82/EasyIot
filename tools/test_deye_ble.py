@@ -133,7 +133,9 @@ class DeyeBleDriverContracts(unittest.TestCase):
         }
         self.assertEqual(
             carrying,
-            {"ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG", "ESP32C6_DEYE_BLE_BENCH", "ESP32C6_DEYE"},
+            # ESP32C6_DEYE_8M (9.247): the same bridge on an 8 MB C6, 3.3 MB OTA slots.
+            {"ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG", "ESP32C6_DEYE_BLE_BENCH", "ESP32C6_DEYE",
+             "ESP32C6_DEYE_8M"},
         )
         # Never through a shared section that 4 MB or C6 builds extend.
         for shared in ("ESP32_8M", "ESP32_4M", "ESP32_C3", "env:ESP32C6_WATER"):
