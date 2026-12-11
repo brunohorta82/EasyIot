@@ -2,16 +2,20 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [9.258] - 2026-12-11
 
 ### Added
 
 - Local panel, MQTT card: «Procurar servidores» finds the MQTT brokers on the device's network. `POST /mqtt/discover` starts a search (`?sweep=1` adds a sweep) and `GET /mqtt/discover` reads its state (`state` idle/searching/done/offline, `step`, `progress`, `canSweep`, `sweep`, `brokers[]` with `host`, `port`, `name`, `via` and `auth` anonymous/password); both authorized like every other panel route. The search asks mDNS for `_mqtt._tcp`, then for `_home-assistant._tcp` and tries port 1883 on every Home Assistant found (where Mosquitto usually runs), and on request (ESP32 family only) tries port 1883 on every address of the device's own /24 (a wider subnet is cut to the device's /24), eight connections at a time, about ten seconds. Every candidate must answer an MQTT 3.1.1 CONNECT (client id `onofre-find`, no credentials) with a CONNACK to be listed; CONNACK 0 is shown as «sem palavra-passe», a refusal as «pede utilizador». Picking a broker fills the server and port; nothing is saved by the search. ESP32 family: its own task (`MQTT-Find`, 6 KB stack, ended with the search); ESP8266: one bounded step per `loop()` pass (an mDNS query up to 1 s, a probe under 1.6 s), no sweep, and the result list (240 B) is allocated only on the first search. Pure logic in `include/MqttBrokerProbe.h`, host test `tools/test_mqtt_broker_probe.cpp` (+ `.py` with the source contracts).
+- BTF SP803E (`ESP32_SP803E_RELEASE`, #209): the strip is created on first boot. New template `LED_STRIP_BOARD` (id 11, appended) builds the strip on `LED_STRIP_PIN` (GPIO16) as WS2812B, 60 LEDs, GRB, brightness 255, keeping a strip already in `/led.json`; with `-D LED_STRIP_MODE` the setup portal asks only for Wi-Fi and name. An SP803E set up on 9.250-9.253 with no template and no features gets the strip at boot; one with any feature stays as it is. Template ids go through `templateAvailable()`. `/led.json` gains `sd` (setup done; absent = true), `/config` gains `ledSetupDone` and `/ledstate` `setupDone`. Panel: «Configura a tua fita» wizard (type, LED count, colour order, current limit) while `ledSetupDone` is false, and a «Fita LED» template where the build has `ledStripPin`.
 
 ### Para testers
 
+- Na placa BTF SP803E, a fita passa a ser criada logo no primeiro arranque: a configuração inicial só pede o Wi-Fi e o nome.
+- Depois aparece o assistente «Configura a tua fita», para escolher o tipo de fita, o número de LEDs, a ordem das cores e o limite de corrente.
 - No painel da placa, no cartão «MQTT local», há um botão «Procurar servidores»: encontra o servidor MQTT da casa sem teres de escrever o endereço.
-- Encontra os servidores que se anunciam na rede e o MQTT que corre na mesma máquina do Home Assistant. Se não encontrar nada, nas placas ESP32 aparece «Procurar em toda a rede», que experimenta todos os endereços e demora uns dez segundos.
+- Encontra os servidores que se anunciam na rede e o MQTT que corre na mesma máquina do Home Assistant.
+- Se não encontrar nada, nas placas ESP32 aparece «Procurar em toda a rede», que experimenta todos os endereços e demora uns dez segundos.
 - Tocar num servidor da lista só preenche o endereço e a porta: falta meter o utilizador e a palavra-passe (quando pede) e carregar em Guardar.
 
 ## [9.257] - 2026-12-11
