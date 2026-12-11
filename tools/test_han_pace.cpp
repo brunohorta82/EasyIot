@@ -4,6 +4,10 @@
 // legacyPass() below is the reader as it was up to 9.251 -- one blocking
 // function, every request back to back -- kept here as the reference: a paced
 // pass must publish exactly what that one did, key for key and in order.
+//
+// Since 9.253 the first pass that reads the clock also asks the meter who it
+// is (register 0x0003), once per boot: one request more than legacyPass() on
+// that pass, and the same payload.
 #include "HanPace.h"
 #include <cstdio>
 #include <map>
@@ -99,6 +103,8 @@ Meter singlePhaseMeter()
   Meter meter;
   // 2026-12-11 (week day 5) 14:37:52, as the meter packs it.
   meter.words[CLOCK] = {2026, (12 << 8) | 11, (5 << 8) | 14, (37 << 8) | 52, 0x0080, 0x0000};
+  // Manufacturer and model code, then the year: a Kaifa MA109P.
+  meter.words[MANUFACTURER_MODEL_CODES_AND_YEAR] = {0x011A, 0x0002, 2019};
   meter.words[INSTANTANEOUS_VOLTAGE_L1] = {2351, 47};
   meter.words[ACTIVE_ENERGY_IMPORT_PLUS_A] = {0x0012, 0xD687, 0x0001, 0x0203};
   meter.words[RATE_1_CONTRACT_1_ACTIVE_ENERGY_PLUS_A] = {0x0007, 0xA120, 0x0005, 0x1234, 0x0006, 0x4321};
@@ -110,6 +116,16 @@ Meter singlePhaseMeter()
                                  0x0081, 0x0000, 412, 0x0000, 3, 0x0000, 77, 0x0001, 0x0002};
   // A single-phase meter refuses the L2 voltage as an illegal address.
   meter.refusals[INSTANTANEOUS_VOLTAGE_L2] = 0x02;
+  return meter;
+}
+
+constexpr uint32_t KAIFA = 0x011A0002;
+
+/** The same meter with a Janz GPRS's code. */
+Meter janzGprsMeter(bool threePhase = false)
+{
+  Meter meter = singlePhaseMeter();
+  meter.words[MANUFACTURER_MODEL_CODES_AND_YEAR] = {0x0065, static_cast<uint16_t>(threePhase ? 0x1103 : 0x0103), 2020};
   return meter;
 }
 
@@ -389,6 +405,7 @@ struct Reader
   uint32_t longestCall = 0;
   uint32_t reopened = 0;
   uint32_t threePhaseFound = 0;
+  uint32_t ledSteadyTurns = 0; // loop turns that found the LED lit by an error
   std::vector<uint32_t> passStarts;
   std::vector<uint32_t> publishedAt;
   std::vector<Payload> published;
@@ -431,8 +448,13 @@ struct Reader
           reopened++;
         if (out.threePhaseFound)
           threePhaseFound++;
-        led.answer(out.result, meter.now);
+        led.answer(out.step, out.result, meter.now);
       }
+      // Lit by an error, as opposed to blinking or still lit from power-up:
+      // asked of a copy, so that looking does not end a blink.
+      hanpace::Led later = led;
+      if (!meter.log.empty() && later.tick(meter.now + hanpace::LED_BLINK_MS))
+        ledSteadyTurns++;
       if (out.finished)
       {
         Payload payload;
@@ -451,6 +473,18 @@ struct Reader
   }
 
   /** The shortest silence the meter was given between two requests. */
+  size_t asked(uint16_t address) const
+  {
+    size_t count = 0;
+    for (const Request &request : meter.log)
+      if (request.address == address)
+        count++;
+    return count;
+  }
+
+  /** The silence the meter got after request `index`. */
+  uint32_t gapAfter(size_t index) const { return meter.log[index + 1].start - meter.log[index].end; }
+
   uint32_t shortestGap() const
   {
     uint32_t shortest = 0xFFFFFFFF;
@@ -482,7 +516,8 @@ void testSinglePhasePass()
   Reader reader(singlePhaseMeter());
   reader.run(1);
   expect(reader.published.size() == 1, "EB1: the pass is published");
-  expect(reader.meter.log.size() == 9, "EB1: nine requests, as before");
+  expect(reader.meter.log.size() == 10, "EB1: the nine readings and, once per boot, who the meter is");
+  expect(reader.meter.log[1].address == MANUFACTURER_MODEL_CODES_AND_YEAR, "EB1: asked right after the clock");
   expect(reader.published[0].text() == legacy(singlePhaseMeter(), false), "EB1: same payload as the blocking reader");
   expect(!reader.failed[0], "EB1: a full pass is not an error");
   // A handful of values spelt out, so the reference itself cannot drift.
@@ -505,7 +540,7 @@ void testSinglePhasePass()
   expect(reader.pollsWithoutRequest > 1000, "EB1: the loop runs free between requests");
   const uint32_t duration = reader.publishedAt[0] - reader.passStarts[0];
   std::printf("EB1 pass: %u requests in %u ms\n", static_cast<unsigned>(reader.meter.log.size()), static_cast<unsigned>(duration));
-  expect(duration >= 8 * 1000 && duration < 10000, "EB1: the pass takes about nine seconds");
+  expect(duration >= 9 * 1000 && duration < 11200, "EB1: the first pass takes about ten seconds");
   expect(reader.pacer.pass == nullptr, "EB1: nothing is held between passes");
 }
 
@@ -526,6 +561,8 @@ void testPassesFollowOneAnother()
       std::printf("EB1 reading period with delayRead 5000: %u ms\n", static_cast<unsigned>(period));
   }
   expect(reader.published[3].text() == reader.published[0].text(), "cadence: every pass reads the same meter the same way");
+  expect(reader.meter.log.size() == 10 + 3 * 9, "cadence: nine requests a pass once the meter has said who it is");
+  expect(reader.asked(MANUFACTURER_MODEL_CODES_AND_YEAR) == 1, "cadence: the meter is asked who it is once, not on every pass");
 
   // A delayRead longer than a pass is still honoured, start to start.
   Reader slow(singlePhaseMeter());
@@ -553,6 +590,9 @@ void testAutodetectSinglePhase()
   expect(reader.shortestGap() >= hanpace::MIN_REQUEST_GAP_MS, "EB1 probe: at least 1000 ms between requests");
   // The refused probe is a failed request: the meter gets the longer silence.
   expect(reader.meter.log[2].start - reader.meter.log[1].end >= hanpace::ERROR_REQUEST_GAP_MS, "EB1 probe: 5000 ms after a refusal");
+  expect(reader.meter.log[2].address == MANUFACTURER_MODEL_CODES_AND_YEAR && reader.meter.log[3].address == INSTANTANEOUS_VOLTAGE_L1,
+         "EB1 probe: then who the meter is, then the readings");
+  expect(reader.meter.log.size() == 11 + 9, "EB1 probe: both questions are asked on the first pass only");
 }
 
 void testThreePhase()
@@ -562,7 +602,7 @@ void testThreePhase()
   reader.run(2);
   expect(reader.phases == hanlink::Phases::THREE, "EB3: detected");
   expect(reader.threePhaseFound == 1, "EB3: announced once");
-  expect(reader.meter.log.size() == 12 + 11, "EB3: twelve requests on the first pass, eleven after");
+  expect(reader.meter.log.size() == 13 + 11, "EB3: thirteen requests on the first pass, eleven after");
   expect(reader.published[0].text() == legacy(threePhaseMeter(), true), "EB3: same payload as the blocking reader");
   expect(reader.published[1].text() == legacy(threePhaseMeter(), true, nullptr, hanlink::StopBits::ONE, hanlink::Phases::THREE),
          "EB3: same payload on the passes that no longer probe");
@@ -579,7 +619,7 @@ void testThreePhase()
   // Without HAN_METER_AUTODETECT the same meter is read as single-phase, as before.
   Reader fixed(threePhaseMeter());
   fixed.run(1);
-  expect(fixed.meter.log.size() == 9 && !fixed.published[0].has("voltageL2"), "EB3 on a fixed build: single-phase reading");
+  expect(fixed.meter.log.size() == 10 && !fixed.published[0].has("voltageL2"), "EB3 on a fixed build: single-phase reading");
   expect(fixed.published[0].text() == legacy(threePhaseMeter(), false), "EB3 on a fixed build: same payload as before");
 }
 
@@ -594,11 +634,13 @@ void testTimeoutMidPass()
   expect(p.has("powerImport") && p.has("power") && p.has("demandControlT1") && p.has("dateProfile"),
          "timeout: everything else is still read");
   expect(!reader.failed[0], "timeout: one lost register does not pause polling");
-  expect(reader.meter.log.size() == 9, "timeout: no request is skipped and none is repeated");
+  expect(reader.meter.log.size() == 10, "timeout: no request is skipped and none is repeated");
   bool error = true;
   expect(p.text() == legacy(meter, false, &error) && !error, "timeout: same payload as the blocking reader");
   expect(reader.longestCall == reader.meter.timeout, "timeout: the request timeout is the one the library has");
-  expect(reader.meter.log[4].start - reader.meter.log[3].end >= hanpace::ERROR_REQUEST_GAP_MS, "timeout: 5000 ms after a failed request");
+  expect(reader.meter.log[4].address == RATE_1_CONTRACT_1_ACTIVE_ENERGY_PLUS_A && reader.meter.log[4].result == 0xE2, "timeout: the lost request");
+  expect(reader.gapAfter(4) >= hanpace::ERROR_REQUEST_GAP_MS, "timeout: 5000 ms after a failed request");
+  expect(reader.gapAfter(4) < hanpace::ERROR_REQUEST_GAP_MS + 10, "timeout: and no longer, on a meter that is not a Janz GPRS");
   expect(reader.shortestGap() >= hanpace::MIN_REQUEST_GAP_MS, "timeout: at least 1000 ms between requests");
 }
 
@@ -608,6 +650,7 @@ void testMeterGoesQuiet()
   Meter meter = singlePhaseMeter();
   meter.deadAfter = 3;
   Reader reader(meter);
+  reader.pacer.meter.code = KAIFA; // identified on an earlier pass
   reader.run(1);
   expect(reader.meter.log.size() == 5, "quiet: two misses in a row end the pass");
   expect(reader.failed[0], "quiet: the pass is an error");
@@ -625,6 +668,8 @@ void testSilentMeter()
   Reader reader(meter);
   reader.run(1);
   expect(reader.meter.log.size() == 2, "silent: the clock and one more, as before");
+  expect(reader.pacer.meter.pending() && reader.asked(MANUFACTURER_MODEL_CODES_AND_YEAR) == 0,
+         "silent: a meter that did not answer the clock is not asked who it is");
   expect(reader.failed[0], "silent: an error");
   expect(reader.published[0].text() == "status=\"Problemas na comunicação\";", "silent: only the reason is published");
   expect(reader.published[0].text() == legacy(meter, false), "silent: same payload as the blocking reader");
@@ -724,19 +769,32 @@ void testLed()
 {
   using hanpace::Led;
   using hanpace::ledStaysOn;
-  expect(!ledStaysOn(0x00), "LED: data blinks");
-  expect(!ledStaysOn(0x02) && !ledStaysOn(0x04), "LED: a Modbus exception is still a reception");
-  expect(ledStaysOn(0x81), "LED: access denied stays on");
-  expect(ledStaysOn(0xE2) && ledStaysOn(0xE3) && ledStaysOn(0xE0) && ledStaysOn(0xE1), "LED: no usable answer stays on");
+  using hanpace::Step;
+  expect(!ledStaysOn(Step::ENERGY, 0x00), "LED: a correct answer blinks");
+  // Any error at all: every Modbus exception, E-Redes' 0x81, and the
+  // library's own verdicts (wrong slave, wrong function, timeout, bad CRC).
+  const uint8_t errors[] = {0x01, 0x02, 0x03, 0x04, 0x81, 0xE0, 0xE1, 0xE2, 0xE3};
+  const Step steps[] = {Step::CLOCK, Step::IDENTIFY, Step::VOLTAGE, Step::ENERGY, Step::TARIFF, Step::PROFILE};
+  for (uint8_t error : errors)
+    for (Step step : steps)
+      expect(ledStaysOn(step, error), "LED: any error on any request stays on");
+  // The probe's own answer on a single-phase meter is the one exception.
+  expect(!ledStaysOn(Step::PHASE_PROBE, 0x02) && !ledStaysOn(Step::PHASE_PROBE, 0x04),
+         "LED: a single-phase meter refusing L2 is what the probe expects");
+  expect(ledStaysOn(Step::PHASE_PROBE, 0xE2) && ledStaysOn(Step::PHASE_PROBE, 0xE3) && ledStaysOn(Step::PHASE_PROBE, 0x81) &&
+             ledStaysOn(Step::PHASE_PROBE, 0x01),
+         "LED: a probe that went wrong any other way is an error");
+  expect(ledStaysOn(Step::VOLTAGE, 0x02), "LED: the same refusal anywhere else is an error");
 
   Led led;
   expect(led.lit() && led.tick(100000), "LED: lit from power-up until the meter answers");
-  expect(led.answer(0x00, 1000), "LED: lit at the answer");
+  expect(led.answer(Step::CLOCK, 0x00, 1000), "LED: lit at the answer");
   expect(led.tick(1000 + hanpace::LED_BLINK_MS - 1), "LED: still lit inside the blink");
   expect(!led.tick(1000 + hanpace::LED_BLINK_MS), "LED: off when the blink ends");
-  expect(led.answer(0xE2, 2000) && led.tick(60000), "LED: stays on after a timeout");
-  expect(led.answer(0x81, 61000) && led.tick(120000), "LED: stays on after access denied");
-  expect(led.answer(0x00, 121000) && !led.tick(121000 + hanpace::LED_BLINK_MS), "LED: off again with the next good answer");
+  expect(led.answer(Step::ENERGY, 0xE2, 2000) && led.tick(60000), "LED: stays on after a timeout");
+  expect(led.answer(Step::CLOCK, 0x81, 61000) && led.tick(120000), "LED: stays on after access denied");
+  expect(led.answer(Step::TARIFF, 0x02, 121000) && led.tick(180000), "LED: stays on after a Modbus exception");
+  expect(led.answer(Step::CLOCK, 0x00, 181000) && !led.tick(181000 + hanpace::LED_BLINK_MS), "LED: off again with the next correct answer");
 
   // Per request, not per pass: a healthy pass blinks once for each answer.
   Reader reader(singlePhaseMeter());
@@ -749,7 +807,7 @@ void testLed()
       blinks++;
     was = reader.led.lit();
   }
-  expect(blinks == 8, "LED: a blink per request (the first answer finds it lit from power-up)");
+  expect(blinks == 9, "LED: a blink per request (the first answer finds it lit from power-up)");
   expect(reader.led.lit() && !reader.led.tick(reader.meter.now + hanpace::LED_BLINK_MS), "LED: off after the last answer's blink");
 
   // One lost register in a healthy pass: lit until the next answer, then off.
@@ -760,18 +818,272 @@ void testLed()
   while (lossy.published.empty())
   {
     lossy.step();
-    if (lossy.meter.log.size() == 4 && lossy.meter.now - lossy.meter.log[3].end > 1000)
+    if (lossy.meter.log.size() == 5 && lossy.meter.now - lossy.meter.log[4].end > 1000)
       litThroughGap = lossy.led.lit();
   }
   expect(litThroughGap, "LED: lit for as long as the last request went unanswered");
   expect(!lossy.led.tick(lossy.meter.now + hanpace::LED_BLINK_MS), "LED: off again once the meter answers");
+
+  // The same for a register the meter refuses instead of ignoring.
+  const uint8_t refusals[] = {0x02, 0x81};
+  for (uint8_t refusal : refusals)
+  {
+    Meter refusing = singlePhaseMeter();
+    refusing.refusals[CURRENTLY_ACTIVE_TARIFF] = refusal;
+    Reader r(refusing);
+    bool lit = false;
+    while (r.published.empty())
+    {
+      r.step();
+      if (!r.meter.log.empty() && r.meter.log.back().address == CURRENTLY_ACTIVE_TARIFF && r.meter.now - r.meter.log.back().end > 1000)
+        lit = r.led.lit();
+    }
+    expect(lit, "LED: lit after a refusal (0x02, 0x81) until the next request is answered");
+    expect(!r.led.tick(r.meter.now + hanpace::LED_BLINK_MS), "LED: and off again with that answer");
+  }
+}
+
+void testLedOnHealthySinglePhaseMeter()
+{
+  // The EasyHAN on a healthy single-phase meter. Once per boot the probe gets
+  // "no such register" for the L2 voltage, by design: that must blink like
+  // any other answer and never leave the LED lit.
+  Reader reader(singlePhaseMeter());
+  reader.autodetect = true;
+  bool probed = false;
+  bool darkAfterProbe = false;
+  while (reader.published.size() < 3)
+  {
+    reader.step();
+    if (!probed && reader.meter.log.size() == 2)
+    {
+      probed = true;
+      expect(reader.meter.log[1].address == INSTANTANEOUS_VOLTAGE_L2 && reader.meter.log[1].result == 0x02, "healthy EB1: the probe is refused");
+      expect(reader.led.lit(), "healthy EB1: the probe's answer blinks");
+      darkAfterProbe = !reader.led.tick(reader.meter.now + hanpace::LED_BLINK_MS);
+    }
+  }
+  expect(probed && darkAfterProbe, "healthy EB1: the LED is off 50 ms after the probe's answer");
+  expect(reader.phases == hanlink::Phases::SINGLE, "healthy EB1: single-phase");
+  expect(reader.ledSteadyTurns == 0, "healthy EB1: the LED is never left lit, in three passes");
+  expect(!reader.led.tick(reader.meter.now + hanpace::LED_BLINK_MS), "healthy EB1: off between passes");
+  // The probe is never the last request of a pass: the readings follow it.
+  expect(reader.meter.log[1].address == INSTANTANEOUS_VOLTAGE_L2 && reader.meter.log.back().address == Meter::PROFILE,
+         "healthy EB1: the pass ends on the load profile, not on the probe");
+
+  // A probe that times out is an error like any other.
+  Meter deaf = singlePhaseMeter();
+  deaf.refusals[INSTANTANEOUS_VOLTAGE_L2] = 0xE2;
+  Reader lost(deaf);
+  lost.autodetect = true;
+  while (lost.meter.log.size() < 2)
+    lost.step();
+  expect(lost.led.tick(lost.meter.now + 3000), "EB1: a probe that times out leaves the LED lit");
+  while (lost.meter.log.size() < 3)
+    lost.step();
+  expect(!lost.led.tick(lost.meter.now + hanpace::LED_BLINK_MS), "EB1: until the next correct answer");
+
+  // A meter with no load profile fails the last request of every pass: by
+  // the rule, its LED stays lit from there to the next pass's clock.
+  Meter noProfile = singlePhaseMeter();
+  noProfile.refusals[Meter::PROFILE] = 0x02;
+  Reader r(noProfile);
+  r.run(1);
+  expect(r.led.tick(r.meter.now + 3000), "LED: a pass that ends on an error leaves it lit");
+  while (r.meter.log.back().address != CLOCK || r.meter.log.size() < 11)
+    r.step();
+  expect(!r.led.tick(r.meter.now + hanpace::LED_BLINK_MS), "LED: until the next pass's clock answers");
+}
+
+void testMeterId()
+{
+  using hanpace::MeterId;
+  MeterId id;
+  expect(id.pending() && !id.known() && !id.janzGprs(), "id: nothing known at boot");
+  id.answered(0x00, 3, 0x0065, 0x0103);
+  expect(!id.pending() && id.known() && id.janzGprs() && id.code == 6619395, "id: single-phase Janz GPRS (6619395)");
+  id = MeterId();
+  id.answered(0x00, 3, 0x0065, 0x1103);
+  expect(id.known() && id.janzGprs() && id.code == 6623491, "id: three-phase Janz GPRS (6623491)");
+  id = MeterId();
+  id.answered(0x00, 3, 0x011A, 0x0002);
+  expect(id.known() && !id.janzGprs() && id.code == KAIFA, "id: another meter is known and is not a Janz GPRS");
+  // Other Janz models and near misses are not the GPRS one.
+  const uint16_t near[][2] = {{0x0065, 0x0102}, {0x0065, 0x0003}, {0x0067, 0x0103}, {0x0165, 0x0103}};
+  for (const auto &words : near)
+  {
+    id = MeterId();
+    id.answered(0x00, 3, words[0], words[1]);
+    expect(id.known() && !id.janzGprs(), "id: only the two listed codes are a Janz GPRS");
+  }
+  // An answer that cannot be a code.
+  id = MeterId();
+  id.answered(0x00, 1, 0x0065, 0x0103);
+  expect(!id.pending() && !id.known() && !id.janzGprs(), "id: half an answer identifies nothing");
+  id = MeterId();
+  id.answered(0x00, 3, 0x0000, 0x0000);
+  expect(!id.pending() && !id.known(), "id: a zero code identifies nothing");
+  id = MeterId();
+  id.answered(0x00, 3, 0xFFFF, 0xFFFF);
+  expect(!id.pending() && !id.known(), "id: nor does all ones");
+  // Refused: asked once and never again.
+  const uint8_t refusals[] = {0x01, 0x02, 0x04, 0x81};
+  for (uint8_t refusal : refusals)
+  {
+    id = MeterId();
+    id.answered(refusal, 1, 0, 0);
+    expect(!id.pending() && !id.known() && !id.janzGprs(), "id: a meter that refuses the register is not asked again");
+  }
+  // Silent: asked again, IDENTIFY_ATTEMPTS times in all.
+  id = MeterId();
+  for (uint8_t attempt = 1; attempt < hanpace::IDENTIFY_ATTEMPTS; ++attempt)
+  {
+    id.answered(0xE2, 1, 0, 0);
+    expect(id.pending() && !id.known(), "id: a silent meter is asked again");
+  }
+  id.answered(0xE3, 1, 0, 0);
+  expect(!id.pending() && !id.known(), "id: but not for ever");
+
+  expect(hanpace::gapAfter(0x00, false) == 1000 && hanpace::gapAfter(0x00, true) == 1000, "gap: 1 s after an answer, whatever the meter");
+  expect(hanpace::gapAfter(0xE2, false) == 5000 && hanpace::gapAfter(0x02, false) == 5000, "gap: 5 s after an error");
+  expect(hanpace::gapAfter(0xE2, true) == 35000 && hanpace::gapAfter(0x02, true) == 35000 && hanpace::gapAfter(0x81, true) == 35000,
+         "gap: 35 s after any error on a Janz GPRS");
+  expect(hanpace::JANZ_GPRS_ERROR_GAP_MS == 35000, "gap: the Janz GPRS constant");
+}
+
+void testJanzGprs()
+{
+  for (int threePhase = 0; threePhase < 2; ++threePhase)
+  {
+    // A Janz GPRS that loses one register on every pass.
+    Meter meter = janzGprsMeter(threePhase != 0);
+    meter.refusals[RATE_1_CONTRACT_1_ACTIVE_ENERGY_PLUS_A] = 0xE2;
+    Reader reader(meter);
+    reader.run(2);
+    expect(reader.pacer.meter.janzGprs(), "Janz GPRS: identified");
+    expect(reader.asked(MANUFACTURER_MODEL_CODES_AND_YEAR) == 1 && reader.meter.log.size() == 10 + 9,
+           "Janz GPRS: one extra request per boot, none per pass");
+    expect(reader.meter.log[4].result == 0xE2 && reader.gapAfter(4) >= hanpace::JANZ_GPRS_ERROR_GAP_MS,
+           "Janz GPRS: at least 35 000 ms after a failed request");
+    expect(reader.gapAfter(4) < hanpace::JANZ_GPRS_ERROR_GAP_MS + 10, "Janz GPRS: and the pass goes on right after");
+    expect(reader.meter.log[13].result == 0xE2 && reader.gapAfter(13) >= hanpace::JANZ_GPRS_ERROR_GAP_MS,
+           "Janz GPRS: on every pass");
+    for (size_t i = 0; i + 1 < reader.meter.log.size(); ++i)
+      if (reader.meter.log[i].result == 0x00)
+        expect(reader.gapAfter(i) >= hanpace::MIN_REQUEST_GAP_MS && reader.gapAfter(i) < hanpace::MIN_REQUEST_GAP_MS + 10,
+               "Janz GPRS: an answered request is still followed by one second");
+    // The long wait is not a stalled pass: nothing is read twice and the
+    // payload is the one the blocking reader gave.
+    expect(reader.passStarts.size() == 2, "Janz GPRS: the 35 s wait does not restart the pass");
+    expect(reader.published[0].text() == legacy(meter, false), "Janz GPRS: same payload as the blocking reader");
+    expect(!reader.failed[0], "Janz GPRS: one lost register is still not an error");
+  }
+
+  // A refusal is an error too: a Janz GPRS without the load profile.
+  Meter refusing = janzGprsMeter();
+  refusing.refusals[CURRENTLY_ACTIVE_TARIFF] = 0x81;
+  Reader refused(refusing);
+  refused.run(1);
+  expect(refused.meter.log[7].result == 0x81 && refused.gapAfter(7) >= hanpace::JANZ_GPRS_ERROR_GAP_MS,
+         "Janz GPRS: 35 000 ms after a refusal as well");
+
+  // The port goes away mid-pass, as it does while the meter is on GPRS.
+  Meter away = janzGprsMeter();
+  away.deadAfter = 4;
+  Reader quiet(away);
+  quiet.run(1);
+  expect(quiet.meter.log.size() == 6 && quiet.failed[0], "Janz GPRS: two misses still end the pass");
+  expect(quiet.gapAfter(4) >= hanpace::JANZ_GPRS_ERROR_GAP_MS, "Janz GPRS: 35 000 ms between the two attempts");
+  // And the pass after it waits out the last failure before asking the clock.
+  quiet.meter.deadAfter = 0xFFFFFFFF;
+  quiet.run(1);
+  expect(quiet.meter.log[6].address == CLOCK && quiet.gapAfter(5) >= hanpace::JANZ_GPRS_ERROR_GAP_MS,
+         "Janz GPRS: the next pass waits 35 000 ms too");
+  expect(quiet.asked(MANUFACTURER_MODEL_CODES_AND_YEAR) == 1, "Janz GPRS: and does not ask again who the meter is");
+
+  // With autodetect (EasyHAN) the meter is identified after the probe.
+  Reader easyhan(janzGprsMeter());
+  easyhan.autodetect = true;
+  easyhan.run(1);
+  expect(easyhan.pacer.meter.janzGprs() && easyhan.meter.log[2].address == MANUFACTURER_MODEL_CODES_AND_YEAR,
+         "Janz GPRS on the EasyHAN: identified on the first pass");
+}
+
+void testOtherMeterKeepsFiveSeconds()
+{
+  Meter meter = singlePhaseMeter(); // a Kaifa
+  meter.refusals[RATE_1_CONTRACT_1_ACTIVE_ENERGY_PLUS_A] = 0xE2;
+  meter.refusals[CURRENTLY_ACTIVE_TARIFF] = 0x02;
+  Reader reader(meter);
+  reader.run(2);
+  expect(reader.pacer.meter.known() && reader.pacer.meter.code == KAIFA && !reader.pacer.meter.janzGprs(), "other meter: identified, not a Janz GPRS");
+  for (size_t i = 0; i + 1 < reader.meter.log.size(); ++i)
+  {
+    const uint32_t gap = reader.gapAfter(i);
+    if (reader.meter.log[i].address == Meter::PROFILE)
+      continue; // the wait for the next pass
+    if (reader.meter.log[i].result == 0x00)
+      expect(gap >= 1000 && gap < 1010, "other meter: 1000 ms after an answer");
+    else
+      expect(gap >= hanpace::ERROR_REQUEST_GAP_MS && gap < hanpace::ERROR_REQUEST_GAP_MS + 10, "other meter: 5000 ms after an error, as before");
+  }
+}
+
+void testIdentificationFails()
+{
+  // The meter refuses the register: asked once, then read as before.
+  Meter refusing = janzGprsMeter();
+  refusing.refusals[MANUFACTURER_MODEL_CODES_AND_YEAR] = 0x02;
+  refusing.refusals[RATE_1_CONTRACT_1_ACTIVE_ENERGY_PLUS_A] = 0xE2;
+  Reader refused(refusing);
+  refused.run(3);
+  expect(refused.asked(MANUFACTURER_MODEL_CODES_AND_YEAR) == 1, "no id: a refusal is not asked again");
+  expect(!refused.pacer.meter.known() && !refused.pacer.meter.pending() && !refused.pacer.meter.janzGprs(), "no id: nothing identified");
+  expect(refused.gapAfter(1) >= hanpace::ERROR_REQUEST_GAP_MS && refused.gapAfter(1) < hanpace::ERROR_REQUEST_GAP_MS + 10,
+         "no id: the refusal is followed by 5000 ms");
+  expect(refused.meter.log[4].result == 0xE2 && refused.gapAfter(4) < hanpace::ERROR_REQUEST_GAP_MS + 10,
+         "no id: an error waits 5000 ms, as today, even if the meter is in fact a Janz GPRS");
+  expect(refused.meter.log.size() == 10 + 9 + 9, "no id: nine requests a pass afterwards");
+  expect(refused.published[0].text() == legacy(refusing, false) && !refused.failed[0], "no id: same payload as the blocking reader, no error");
+  expect(refused.published[0].has("voltage") && refused.published[0].has("dateProfile"), "no id: every reading is still there");
+
+  // The meter says nothing to it: asked on IDENTIFY_ATTEMPTS passes, then left alone.
+  Meter silent = janzGprsMeter();
+  silent.refusals[MANUFACTURER_MODEL_CODES_AND_YEAR] = 0xE2;
+  Reader deaf(silent);
+  deaf.run(6);
+  expect(deaf.asked(MANUFACTURER_MODEL_CODES_AND_YEAR) == hanpace::IDENTIFY_ATTEMPTS, "no id: a silent meter is asked on three passes");
+  expect(deaf.meter.log.size() == 3 * 10 + 3 * 9, "no id: and never again after that");
+  expect(!deaf.pacer.meter.known() && !deaf.pacer.meter.janzGprs(), "no id: nothing identified");
+  expect(deaf.gapAfter(1) >= hanpace::ERROR_REQUEST_GAP_MS && deaf.gapAfter(1) < hanpace::ERROR_REQUEST_GAP_MS + 10, "no id: 5000 ms after the timeout");
+  for (size_t i = 0; i < deaf.failed.size(); ++i)
+    expect(!deaf.failed[i] && deaf.published[i].text() == legacy(silent, false), "no id: not a miss, and the payload is whole");
+  expect(deaf.shortestGap() >= hanpace::MIN_REQUEST_GAP_MS, "no id: at least 1000 ms between requests");
+
+  // Silent the first time, answered the second.
+  Reader late(silent);
+  late.run(1);
+  expect(late.pacer.meter.pending(), "late id: still to ask after one silence");
+  late.meter.refusals.erase(MANUFACTURER_MODEL_CODES_AND_YEAR);
+  late.run(2);
+  expect(late.pacer.meter.janzGprs() && late.asked(MANUFACTURER_MODEL_CODES_AND_YEAR) == 2, "late id: identified on the second pass, then left alone");
+
+  // An empty answer, or one the clock left in the buffer, identifies nothing.
+  Meter empty = singlePhaseMeter();
+  empty.words[MANUFACTURER_MODEL_CODES_AND_YEAR] = {};
+  Reader none(empty);
+  none.run(2);
+  expect(!none.pacer.meter.known() && !none.pacer.meter.pending() && none.asked(MANUFACTURER_MODEL_CODES_AND_YEAR) == 1,
+         "no id: an empty answer is not a code");
 }
 
 void testFootprint()
 {
-  // The ESP8266-HAN image has 160 bytes of static RAM left: what outlives a
-  // pass must stay this small, and the pass itself lives on the heap.
-  expect(sizeof(hanpace::Pacer) <= 2 * sizeof(void *), "footprint: a pointer and a timestamp between passes");
+  // The ESP8266-HAN image has a couple of hundred bytes of static RAM left:
+  // what outlives a pass must stay this small (twelve bytes on the boards),
+  // and the pass itself lives on the heap.
+  expect(sizeof(hanpace::MeterId) == 4, "footprint: the meter's identity is one word");
+  expect(sizeof(hanpace::Pacer) <= sizeof(void *) + 8, "footprint: a pointer, a timestamp and the meter between passes");
   expect(sizeof(hanpace::Pass) <= 144, "footprint: a pass in hand is under 150 bytes of heap");
   expect(hanpace::MIN_REQUEST_GAP_MS == 1000, "the gap E-Redes asks for");
 }
@@ -791,6 +1103,11 @@ int main()
   testStalePass();
   testWrapAround();
   testLed();
+  testLedOnHealthySinglePhaseMeter();
+  testMeterId();
+  testJanzGprs();
+  testOtherMeterKeepsFiveSeconds();
+  testIdentificationFails();
   testFootprint();
   if (failures == 0)
     std::printf("han pace: all checks passed\n");

@@ -19,10 +19,16 @@
  * render() -- same keys, same order and same arithmetic as the reader had when
  * it was one blocking function.
  *
- * The pacing follows the EasyHAN Tasmota driver by nikito7
- * (github.com/nikito7/han-dev, tasmota/xdrv100, MIT licence): 1000 ms after a
- * request that was answered, 5000 ms after one that failed, both counted from
- * the end of the request. So does the LED rule. No code was copied.
+ * The second is E-Redes' own rule, from «Requisitos dos módulos HAN» (E-Redes,
+ * 2021): «A frequência de pedidos ao EMI não deve ser superior a 1 por
+ * segundo.»
+ * www.e-redes.pt/sites/eredes/files/2021-04/Requisitos%20dos%20m%C3%B3dulos%20HAN.pdf
+ *
+ * The rest of the pacing follows the EasyHAN Tasmota driver by nikito7
+ * (github.com/nikito7/han-dev, tasmota/xdrv100, MIT licence) and what he told
+ * us about it: five seconds after a request that failed, thirty-five on a
+ * Janz GPRS meter, all counted from the end of the request. So do the meter
+ * identification and the LED rule. No code was copied.
  *
  * Templates over the Modbus master and the JSON object, with no Arduino in
  * them, so tools/test_han_pace.cpp runs all of it on the host.
@@ -31,10 +37,19 @@
 namespace hanpace
 {
   /** The silence the meter is owed between two requests, counted from the end
-   *  of one (answer or timeout) to the start of the next. */
+   *  of one (answer or timeout) to the start of the next. «Requisitos dos
+   *  módulos HAN» (E-Redes, 2021): no more than one request per second. */
   constexpr uint32_t MIN_REQUEST_GAP_MS = 1000;
   /** The same, after a request that failed. */
   constexpr uint32_t ERROR_REQUEST_GAP_MS = 5000;
+  /** And after a failed request on a Janz GPRS meter. Its HAN port goes away
+   *  several times a day while the meter talks to E-Redes over GPRS, and it
+   *  must then be left alone for at least this long (nikito7). Some of those
+   *  failures will be ordinary ones; they wait just the same. */
+  constexpr uint32_t JANZ_GPRS_ERROR_GAP_MS = 35000;
+  /** How many passes may ask a meter that says nothing who it is. One that
+   *  refuses the register is not asked again at all. */
+  constexpr uint8_t IDENTIFY_ATTEMPTS = 3;
   /** A pass held up for this long (the loop stops calling while Wi-Fi is down)
    *  starts again from the clock: its first answers are too old to publish. */
   constexpr uint32_t STALE_PASS_MS = 30000;
@@ -48,6 +63,7 @@ namespace hanpace
   {
     CLOCK = 0,
     PHASE_PROBE,  // once per boot, HAN_METER_AUTODETECT only
+    IDENTIFY,     // once per boot: who made the meter
     VOLTAGE,      // L1 on a single-phase meter, all three on an EB3
     PHASE_POWER,  // EB3 only
     PHASE_FACTOR, // EB3 only
@@ -88,11 +104,53 @@ namespace hanpace
     bool failed() const { return clockResult != 0 || misses >= 2; }
   };
 
-  /** What outlives a pass: eight bytes. */
+  /** A meter that would not say who it is. */
+  constexpr uint32_t UNIDENTIFIED = 0xFFFFFFFF;
+  /** The two codes nikito7's driver knows a Janz GPRS by: the single-phase
+   *  and the three-phase one. */
+  constexpr uint32_t JANZ_GPRS_SINGLE_PHASE = 0x00650103;
+  constexpr uint32_t JANZ_GPRS_THREE_PHASE = 0x00651103;
+
+  /**
+   * Who made the meter: the manufacturer and model code it keeps in register
+   * 0x0003, asked once per boot, right after the first clock it answers. Four
+   * bytes, and the only thing the reader does with them is wait longer after
+   * an error on a Janz GPRS.
+   *
+   * One word holds it all. Below IDENTIFY_ATTEMPTS it is the number of times
+   * the meter was asked and said nothing; UNIDENTIFIED once it refused the
+   * register or stayed silent too often; anything else is the code itself.
+   */
+  struct MeterId
+  {
+    uint32_t code = 0;
+
+    /** Still to be asked. */
+    bool pending() const { return code < IDENTIFY_ATTEMPTS; }
+    /** The meter said who it is; `code` is what it said. */
+    bool known() const { return !pending() && code != UNIDENTIFIED; }
+    bool janzGprs() const { return code == JANZ_GPRS_SINGLE_PHASE || code == JANZ_GPRS_THREE_PHASE; }
+
+    /** The answer to the request: `high` and `low` are its first two words,
+     *  `words` how many it had. */
+    void answered(uint8_t result, uint8_t words, uint16_t high, uint16_t low)
+    {
+      const uint32_t said = hanlink::u32(high, low);
+      if (result == 0x00)
+        code = (words < 2 || said < IDENTIFY_ATTEMPTS) ? UNIDENTIFIED : said;
+      else if (hanlink::meterAnswered(result) || code + 1 >= IDENTIFY_ATTEMPTS)
+        code = UNIDENTIFIED; // refused, or silent once too often: never asked again
+      else
+        code++; // said nothing: the next pass asks once more
+    }
+  };
+
+  /** What outlives a pass: twelve bytes. */
   struct Pacer
   {
     Pass *pass = nullptr;
     uint32_t nextRequestAt = 0; // millis() before which the meter is left alone
+    MeterId meter;
   };
 
   /** What one call to poll() did. */
@@ -108,18 +166,24 @@ namespace hanpace
     uint8_t result = 0;
   };
 
-  constexpr uint32_t gapAfter(uint8_t result)
+  /** The silence owed after a request that ended in `result`. */
+  constexpr uint32_t gapAfter(uint8_t result, bool janzGprs)
   {
-    return result == 0x00 ? MIN_REQUEST_GAP_MS : ERROR_REQUEST_GAP_MS;
+    return result == 0x00 ? MIN_REQUEST_GAP_MS
+                          : (janzGprs ? JANZ_GPRS_ERROR_GAP_MS : ERROR_REQUEST_GAP_MS);
   }
 
   /** The request that follows `done`. Two misses in a row mean a meter that
-   *  has gone quiet: nothing more is asked and the pass ends there. */
-  inline Step following(Step done, const Pass &pass, bool probe)
+   *  has gone quiet: nothing more is asked and the pass ends there. `probe`
+   *  and `identify` say whether this pass still has to ask the meter for its
+   *  type and for its maker: the two once-per-boot requests. */
+  inline Step following(Step done, const Pass &pass, bool probe, bool identify)
   {
-    if (done == Step::CLOCK)
-      return probe ? Step::PHASE_PROBE : Step::VOLTAGE;
-    if (done == Step::PHASE_PROBE)
+    if (done == Step::CLOCK && probe)
+      return Step::PHASE_PROBE;
+    if (done == Step::CLOCK || done == Step::PHASE_PROBE)
+      return identify ? Step::IDENTIFY : Step::VOLTAGE;
+    if (done == Step::IDENTIFY)
       return Step::VOLTAGE;
     if (pass.misses >= 2 || done >= Step::PROFILE)
       return Step::PUBLISH;
@@ -233,6 +297,14 @@ namespace hanpace
       phases = hanlink::phasesFromVoltageL2(result, bus.getResponseBuffer(0));
       out.threePhaseFound = phases == hanlink::Phases::THREE;
       break;
+    case Step::IDENTIFY:
+      // One request per boot, never one per pass. Like the probe, it is not a
+      // reading: failing it costs nothing but the longer silence.
+      bus.clearResponseBuffer();
+      result = bus.readInputRegisters(MANUFACTURER_MODEL_CODES_AND_YEAR, 1);
+      pacer.meter.answered(result, static_cast<uint8_t>(bus.available() + 1U), bus.getResponseBuffer(0),
+                           bus.getResponseBuffer(1));
+      break;
     case Step::VOLTAGE:
       // A three-phase meter answers 0x006C-0x0072 in one read: voltage and
       // current per phase, then the sum of the currents.
@@ -279,8 +351,9 @@ namespace hanpace
       out.finished = true;
       return out;
     }
-    pacer.nextRequestAt = now() + gapAfter(result);
-    pass.step = following(step, pass, probe);
+    pacer.nextRequestAt = now() + gapAfter(result, pacer.meter.janzGprs());
+    // Only a meter whose clock answered on this pass is asked who it is.
+    pass.step = following(step, pass, probe, pass.has(Step::CLOCK) && pacer.meter.pending());
     out.sent = true;
     out.step = step;
     out.result = result;
@@ -415,27 +488,35 @@ namespace hanpace
     }
   }
 
-  /** True when the LED must stay lit after this answer: the meter said
-   *  nothing usable (timeout, bad CRC, wrong slave or function) or refused
-   *  with "access denied". Anything else is a reception and only blinks. */
-  constexpr bool ledStaysOn(uint8_t result)
+  /**
+   * True when the LED must stay lit after this answer: any error at all. A
+   * timeout, a bad CRC, a wrong slave or function, and every Modbus exception
+   * the meter may answer with, 0x81 (access denied) and 0x02 included.
+   *
+   * One exception is not an error: a single-phase meter refusing the L2
+   * voltage register is the answer the phase probe is there to get, so it
+   * blinks like any other reception.
+   */
+  constexpr bool ledStaysOn(Step step, uint8_t result)
   {
-    return result == ACCESS_DENIED || !hanlink::meterAnswered(result);
+    return result != 0x00 &&
+           !(step == Step::PHASE_PROBE && hanlink::phasesFromVoltageL2(result, 0) == hanlink::Phases::SINGLE);
   }
 
   /**
-   * The board's LED (EasyHAN), as its own firmware drives it: a short blink
-   * for every answer received, per request; lit and left lit when the meter
-   * does not answer or denies access; off again with the next good answer.
-   * Lit from power-up, so a LED that never goes off means "no meter".
+   * The board's LED (EasyHAN), as nikito7 specifies it: lit from power-up; a
+   * short blink for every correct answer, per request, then off; lit and left
+   * lit by any error, until the next correct answer. So a LED that never goes
+   * off means "no meter", and one that is lit between blinks means the last
+   * request went wrong.
    */
   class Led
   {
   public:
     /** After each request. Returns whether the LED is lit. */
-    bool answer(uint8_t result, uint32_t now)
+    bool answer(Step step, uint8_t result, uint32_t now)
     {
-      steady = ledStaysOn(result);
+      steady = ledStaysOn(step, result);
       blinking = !steady;
       since = now;
       return lit();

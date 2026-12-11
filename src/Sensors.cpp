@@ -160,6 +160,47 @@ namespace
       return F("Endereço Inválido");
     return F("Erro desconhecido");
   }
+
+  /** The meter behind a manufacturer and model code (register 0x0003), for
+   *  the payload's "meter". The codes are the ones nikito7's Tasmota driver
+   *  lists; one it does not list is published as it came, in hexadecimal. */
+  String hanMeterName(uint32_t code)
+  {
+    switch (code)
+    {
+    case hanpace::JANZ_GPRS_SINGLE_PHASE:
+    case hanpace::JANZ_GPRS_THREE_PHASE:
+      return F("Janz GPRS");
+    case 0x00670002:
+    case 0x00671002:
+      return F("Landis+Gyr S3");
+    case 0x00670003:
+    case 0x00671003:
+      return F("Landis+Gyr S5");
+    case 0x00A80002:
+      return F("Sagem CX1000-6");
+    case 0x00A80003:
+      return F("Sagem S212");
+    case 0x00A81002:
+      return F("Sagem CX2000-9");
+    case 0x00A81003:
+      return F("Sagem T215");
+    case 0x01030001:
+      return F("Ziv");
+    case 0x01031000:
+      return F("Ziv 5CTD E2F");
+    case 0x011A0002:
+    case 0x011A0003:
+      return F("Kaifa MA109P");
+    case 0x011A0004:
+      return F("Kaifa MA109H");
+    case 0x011A0604:
+      return F("Kaifa MA109MP");
+    }
+    char text[11];
+    snprintf_P(text, sizeof(text), PSTR("0x%08X"), static_cast<unsigned int>(code));
+    return text;
+  }
 } // namespace
 #endif
 
@@ -1114,8 +1155,8 @@ void Sensor::loop()
       modbus->postTransmission(hanDriverDisable);
 #endif
 #ifdef ONOFRE_HAN_LED
-      // On from power-up, as the board's own firmware does; the first answer
-      // from the meter turns it off, so a lit LED means "no meter".
+      // On from power-up, as the board's own firmware does; the first correct
+      // answer from the meter turns it off, so a lit LED means "no meter".
       pinMode(ONOFRE_HAN_LED, OUTPUT);
       digitalWrite(ONOFRE_HAN_LED, HIGH);
 #endif
@@ -1176,9 +1217,9 @@ void Sensor::loop()
         addToHomeAssistant(*this);
 #endif
 #if defined(ESP32) && defined(ONOFRE_HAN_LED)
-      // A blink for every answer, per request; lit and left lit when the meter
-      // does not answer or denies access (0x81). Sensor::loop() ends the blink.
-      digitalWrite(ONOFRE_HAN_LED, hanLed.answer(han.result, millis()) ? HIGH : LOW);
+      // A blink for every correct answer, per request; lit and left lit by
+      // any error, until the next correct answer. Sensor::loop() ends the blink.
+      digitalWrite(ONOFRE_HAN_LED, hanLed.answer(han.step, han.result, millis()) ? HIGH : LOW);
 #endif
     }
     if (han.finished)
@@ -1217,8 +1258,12 @@ void Sensor::loop()
       if (hanPhases != hanlink::Phases::UNKNOWN)
         obj["phases"] = static_cast<uint8_t>(hanPhases);
 #else
-      obj["comm"] = "SWSERIAL_8N1";
+      // From flash: on the ESP8266 that pays for the meter's identity above.
+      obj["comm"] = F("SWSERIAL_8N1");
 #endif
+      // Who made the meter, once it has said so. Never there before that.
+      if (hanPacer.meter.known())
+        obj[F("meter")] = hanMeterName(hanPacer.meter.code);
 #ifdef ESP8266
       float temperature = 0.0;
       float humidity = 0.0;
