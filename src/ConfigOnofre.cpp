@@ -2603,6 +2603,8 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
       usable.add(pin);
     ledStripConfigJson(root); // the LED strip feature, when one exists
     root["ledSupport"] = ledStripSupported(); // the panel offers the strip only when the firmware carries it
+    if (ledStripBoardPin() >= 0)
+      root["ledStripPin"] = ledStripBoardPin(); // the board's own strip output, offered for the strip only
 #if defined(ESP32) && defined(BOILER_SUPPORT)
     boilerConfigJson(root);
     root["boilerSupport"] = true;

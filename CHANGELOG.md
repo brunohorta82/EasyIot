@@ -2,6 +2,33 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- BTF-Lighting SP803E (WLED-ESP32) support, phase 1: new env
+  `ESP32_SP803E_RELEASE` with its own OTA variant `ESP32-SP803E` (added to
+  `.github/workflows/firmware-ota.yml`, so the cloud serves it only to this
+  board). Same 4 MB layout as `ESP32_4M` (two 1.75 MB slots).
+  - The strip's data pin comes from the build (`-D LED_STRIP_PIN=16`) and is
+    accepted for the LED strip only: it is not added to the general output pin
+    list, so relays, covers and sensors still cannot claim GPIO16. The new-
+    function form lists it first, and preselects it, only while "Fita LED" is
+    the chosen function (`GET /config` reports it as `ledStripPin`).
+  - The board's key on GPIO0 (`-D LED_STRIP_BUTTON_PIN=0`, Button2, read only,
+    after boot): tap = strip on/off; held 1 s and released = next preset (or the
+    next colour when no preset is saved); held 10 s to 30 s and released =
+    factory reset through the same request as the panel's button. The reset is
+    taken on release only and a press longer than 30 s does nothing, so a line
+    held low for good (a serial terminal asserting DTR alone through the
+    auto-download circuit) can never wipe the board. The key is only watched
+    once it has read released after boot.
+  - `LED_STRIP_README.md`: how to flash over USB-C, back up the original WLED
+    flash first (`esptool.py read_flash 0 0x400000`) and erase on the first
+    flash.
+  - Not included yet: RGBW strips, PWM outputs (GPIO25/26/27), the microphone
+    (GPIO36).
+
 ## [9.249] - 2026-12-06
 
 ### Fixed

@@ -3104,20 +3104,32 @@ function fillNewFeatureForm() {
     g.items.map((d) => '<option value="' + d.v + '">' + esc(d.n) + "</option>").join("") + "</optgroup>").join("");
   // Every usable pin is listed; an occupied one names its owner instead of
   // disappearing, so it is clear what is in the way.
-  const owner = pinOwners(null);
-  const pins = config.usablePins || [];
-  const opts = pins.map((p) =>
-    '<option value="' + p + '">GPIO' + p +
-    (owner[p] ? " · ocupado (" + esc(owner[p]) + ")" : "") + "</option>").join("");
-  const first = pins.find((p) => !owner[p]);
-  $("nf-p1").innerHTML = opts;
-  $("nf-p2").innerHTML = opts;
-  if (first != null) $("nf-p1").value = String(first);
+  fillNewFeaturePins(false);
   onDriverChange();
   onNewPinChange();
 }
+/* The pin lists of the new-feature form. A board such as the SP803E drives its strip
+   from a GPIO that no other feature may use (config.ledStripPin); it is listed only
+   while the strip is the chosen function, and chosen by default. */
+function fillNewFeaturePins(isStrip) {
+  const owner = pinOwners(null);
+  const pins = (config.usablePins || []).slice();
+  const boardPin = config.ledStripPin;
+  const p1Pins = isStrip && boardPin != null && pins.indexOf(boardPin) < 0 ? [boardPin].concat(pins) : pins;
+  const label = (p) => '<option value="' + p + '">GPIO' + p +
+    (owner[p] ? " · ocupado (" + esc(owner[p]) + ")" : "") + "</option>";
+  const keep = $("nf-p1").value;
+  $("nf-p1").innerHTML = p1Pins.map(label).join("");
+  $("nf-p2").innerHTML = pins.map(label).join("");
+  const preferred = isStrip && boardPin != null && !owner[boardPin] ? boardPin : null;
+  const first = preferred != null ? preferred : p1Pins.find((p) => !owner[p]);
+  if (preferred != null) $("nf-p1").value = String(preferred);
+  else if (keep && p1Pins.indexOf(parseInt(keep, 10)) >= 0) $("nf-p1").value = keep;
+  else if (first != null) $("nf-p1").value = String(first);
+}
 function onDriverChange() {
   const d = driverInfo(parseInt($("nf-driver").value, 10));
+  fillNewFeaturePins(!!d && d.v === 200);
   const singlePin = !d || d.pins < 2;
   const pinless = !!d && d.pins === 0;
   $("nf-p1-box").classList.toggle("hide", pinless);
@@ -3251,7 +3263,7 @@ function configError(e) {
 const READ_ONLY_CONFIG_FIELDS = ["chipId", "mqttConnected", "cloudConfigured", "cloudConnected",
   "clockSynced", "clockNow", "ota", "freeHeap", "heapFrag", "maxFreeBlock", "uptime", "bootId",
   "resetReason", "sketchSize", "freeSketchSpace", "usablePins", "inputOnlyPins", "outInPins",
-  "ledSupport", "boilerSupport", "deyeSupport", "deyeBleSupport", "firmware", "buildDate", "mcu",
+  "ledSupport", "ledStripPin", "boilerSupport", "deyeSupport", "deyeBleSupport", "firmware", "buildDate", "mcu",
   "mac", "signal", "backupVariant", "irrigation"];
 
 async function save() {
