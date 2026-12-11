@@ -995,8 +995,10 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
     def test_every_template_upper_bound_tracks_the_last_enum_member(self) -> None:
         # Adding WATER_METER meant raising four separate upper bounds, spread
         # over three files, and missing any one of them rejected the template
-        # with a message that named no reason. Pin them all to the last member
-        # so the next template addition fails here instead of in the field.
+        # with a message that named no reason. Every id now goes through one
+        # check, templateAvailable(), which names each template and the builds
+        # that offer it; the only numeric bound left (restore, before the id is
+        # cast) must be the last enum member.
         members = [
             m.strip()
             for m in self.constants[
@@ -1007,51 +1009,34 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             if m.strip()
         ]
         last = members[-1]
-        # BOILER and THERMOSTAT only exist in builds with BOILER_SUPPORT, so every
-        # bound comes in a pair: THERMOSTAT under that flag, and the last member
-        # before BOILER in the #else branch that every other build compiles.
-        boiler_only = members[members.index("BOILER"):]
-        self.assertEqual(boiler_only, ["BOILER", "THERMOSTAT"],
-                         "a template was added after the boiler-only ones; "
-                         "decide which builds offer it and update this test")
-        last_general = members[members.index("BOILER") - 1]
+        self.assertEqual(members[members.index("BOILER"):], ["BOILER", "THERMOSTAT", "LED_STRIP_BOARD"],
+                         "a template was added at the end; decide which builds offer it "
+                         "in templateAvailable() and update this test")
+
+        available = self.templates[self.templates.index("bool templateAvailable(int templateId)"):]
+        available = available[: available.index("\n}\n")]
+        for member in members[1:]:
+            self.assertIn(f"case Template::{member}:", available, f"templateAvailable() must name {member}")
+        self.assertRegex(
+            available,
+            r"#if defined\(ESP32\) && defined\(BOILER_SUPPORT\)\s*\n\s*case Template::BOILER:\s*\n\s*case Template::THERMOSTAT:",
+        )
+        self.assertRegex(available, r"#ifdef LED_STRIP_TEMPLATE\s*\n\s*case Template::LED_STRIP_BOARD:")
 
         bound = re.compile(
             r">\s*(?:static_cast\s*<\s*unsigned int\s*>\s*\(\s*)?Template::(\w+)"
         )
-        gated = re.compile(
-            r"#if defined\(ESP32\) && defined\(BOILER_SUPPORT\)\s*\n"
-            r"(?P<boiler>[^#]*)#else\s*\n(?P<general>[^#]*)#endif"
-        )
-        checked = 0
         for name, source in (
             ("WebServer.cpp", self.server),
             ("ConfigOnofre.cpp", self.config),
             ("Templates.cpp", self.templates),
         ):
-            pairs = 0
-            for block in gated.finditer(source):
-                in_boiler = bound.findall(block.group("boiler"))
-                in_general = bound.findall(block.group("general"))
-                if not in_boiler and not in_general:
-                    continue
-                pairs += 1
-                self.assertEqual(in_boiler, [last],
-                                 f"{name}: boiler builds must bound templates at Template::{last}")
-                self.assertEqual(in_general, [last_general],
-                                 f"{name}: other builds must bound templates at Template::{last_general}")
-            # A bound outside such a pair applies to every build alike.
-            ungated = gated.sub("", source)
-            for found in bound.findall(ungated):
-                self.assertEqual(
-                    found,
-                    last_general,
-                    f"{name} bounds templates at Template::{found} for every build, "
-                    f"but the templates every build has now end at Template::{last_general}",
-                )
-                checked += 1
-            checked += pairs
-        self.assertGreaterEqual(checked, 3)
+            for found in bound.findall(source):
+                self.assertEqual(found, last, f"{name} bounds templates at Template::{found}, not at Template::{last}")
+        select = self.templates[self.templates.index("bool templateSelect("):]
+        self.assertIn("!templateAvailable(_template)", select[:600])
+        self.assertIn("!templateAvailable(templateId)", self.server)
+        self.assertIn("!templateAvailable(templateValue.as<int>())", self.config)
 
     def test_the_water_meter_template_is_offered_in_both_places(self) -> None:
         # A fresh board is configured from the captive portal, whose template

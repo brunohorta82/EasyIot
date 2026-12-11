@@ -105,12 +105,12 @@ class SetupPortalContracts(unittest.TestCase):
         info = _block(self.portal, "void handleInfo(AsyncWebServerRequest *request)")
         self.assertIn("isCaptiveTemplateAllowed(id)", info)
         self.assertIn("id = Template::NO_TEMPLATE + 1", info)
-        self.assertIn("id <= Template::THERMOSTAT", info)
+        self.assertIn("id <= Template::LED_STRIP_BOARD", info)
         # The loop's upper bound really is the last enum member.
         enum = re.search(r"enum Template\s*\{(.*?)\};", self.constants, re.DOTALL)
         self.assertIsNotNone(enum)
         members = [m.strip() for m in enum.group(1).split(",") if m.strip()]
-        self.assertEqual(members[-1], "THERMOSTAT")
+        self.assertEqual(members[-1], "LED_STRIP_BOARD")
 
     def test_template_names_match_the_html_select(self) -> None:
         select = re.search(r"<select[^>]*name='t'[^>]*>(.*?)</select>", self.captive)

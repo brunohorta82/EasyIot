@@ -60,6 +60,10 @@ namespace
     constexpr unsigned long kCreateDelayMs = 500;
 
     volatile bool created = false;
+    // False only for the strip the LED_STRIP_BOARD template made on its own, until the
+    // panel's wizard is finished or skipped, or the strip's hardware is edited.
+    // A strip saved before the flag existed ("sd" absent) was set up by a person.
+    bool setupDone = true;
     char fname[24] = "Fita LED";
     int fpin = LED_STRIP_PIN;
 
@@ -472,6 +476,34 @@ namespace
         needsPublish = true;
     }
 
+    /** Empty a preset slot: it goes back to "Preset N" with the factory look and reads
+     *  as free ("" in the state's presets[]) until something is saved into it again. */
+    void clearPreset(uint8_t slot)
+    {
+        if (slot < 1 || slot > kPresetCount) return;
+        WledPreset &p = kPresets[slot - 1];
+        p.occupied = false;
+        snprintf(p.name, sizeof(p.name), "Preset %u", (unsigned)slot);
+        p.brightness = 220;
+        p.effect = 0;
+        p.palette = 0;
+        p.color = led::RGB(255, 160, 60);
+        p.color2 = led::RGB(0, 0, 0);
+        p.color3 = led::RGB(255, 255, 255);
+        p.speed = 128;
+        p.intensity = 128;
+        p.reverse = false;
+        p.mirror = false;
+        p.grouping = 1;
+        p.spacing = 0;
+        p.offset = 0;
+        if (activePresetSlot == slot) activePresetSlot = 0;
+        if (st.bootPreset == slot) st.bootPreset = 0;
+        savePresets();
+        needsDiscovery = true;
+        needsPublish = true;
+    }
+
     int findPreset(const char *s)
     {
         if (!s || strcasecmp(s, "Nenhum") == 0 || strcasecmp(s, "0") == 0) return 0;
@@ -682,6 +714,7 @@ namespace
             fpin = doc["pin"] | LED_STRIP_PIN;
             strlcpy(fname, doc["name"] | "Fita LED", sizeof(fname));
             created = doc["created"] | false;
+            setupDone = doc["sd"] | true;
             knxAddr[0] = doc["ka"] | 0;
             knxAddr[1] = doc["kl"] | 0;
             knxAddr[2] = doc["km"] | 0;
@@ -693,6 +726,7 @@ namespace
     {
         JsonDocument doc;
         doc["created"] = (bool)created;
+        doc["sd"] = setupDone;
         doc["name"] = fname;
         doc["pin"] = fpin;
         doc["on"] = st.on;
@@ -982,12 +1016,27 @@ namespace
         return true;
     }
 
+    /** A bare power word: "ON"/"OFF", or the apps' numeric dialect (firmware 9.0 and
+     *  later, the same as every other light): "100" on, "0" off, "102" toggle.
+     *  Surrounding spaces are ignored. 1 on, 0 off, 2 toggle, -1 not a power word. */
+    int powerWord(const char *payload)
+    {
+        while (*payload == ' ' || *payload == '\t' || *payload == '\r' || *payload == '\n') payload++;
+        size_t n = strlen(payload);
+        while (n > 0 && (payload[n - 1] == ' ' || payload[n - 1] == '\t' || payload[n - 1] == '\r' || payload[n - 1] == '\n')) n--;
+        if ((n == 2 && strncasecmp(payload, "ON", 2) == 0) || (n == 3 && strncmp(payload, "100", 3) == 0)) return 1;
+        if ((n == 3 && strncasecmp(payload, "OFF", 3) == 0) || (n == 1 && payload[0] == '0')) return 0;
+        if (n == 3 && strncmp(payload, "102", 3) == 0) return 2;
+        return -1;
+    }
+
     void applyCommand(const char *payload)
     {
         if (!strip) cmdAppliedBeforeInit = true;
-        if (strcasecmp(payload, "ON") == 0 || strcasecmp(payload, "OFF") == 0)
+        const int power = powerWord(payload);
+        if (power >= 0)
         {
-            st.on = strcasecmp(payload, "ON") == 0;
+            st.on = power == 2 ? !st.on : power == 1;
             if (st.on)
             {
                 if (st.brightness == 0) st.brightness = 255;
@@ -1005,8 +1054,19 @@ namespace
         }
         JsonDocument doc;
         if (deserializeJson(doc, payload) != DeserializationError::Ok) return;
+        // "ledCount" is the apps' name for the strip length; "leds" is the panel's.
+        if (!doc["leds"].is<int>() && doc["ledCount"].is<int>())
+            doc["leds"] = (int)doc["ledCount"];
 
-        if (doc["leds"].is<int>() || doc["segments"].is<JsonArray>() ||
+        // The wizard's answer, or any edit of the strip's hardware: either way a
+        // person has now looked at it, so the panel stops offering the wizard.
+        if (doc["setupDone"].is<bool>())
+            setupDone = doc["setupDone"];
+        else if (doc["leds"].is<int>() || !doc["stripType"].isNull() || !doc["colorOrder"].isNull() ||
+                 doc["pins"].is<JsonArray>() || doc["limit"].is<int>())
+            setupDone = true;
+
+        if (doc["leds"].is<int>() || doc["segments"].is<JsonArray>() || doc["setupDone"].is<bool>() ||
             !doc["colorOrder"].isNull() || doc["gamma"].is<int>() ||
             !doc["stripType"].isNull() || !doc["whiteMode"].isNull() ||
             doc["pins"].is<JsonArray>() || !doc["busSpeed"].isNull() ||
@@ -1020,6 +1080,16 @@ namespace
 
         if (doc["savePreset"].is<int>())
             saveCurrentToPreset((int)doc["savePreset"], doc["presetName"] | "");
+
+        if (doc["clearPreset"].is<int>())
+        {
+            const int slot = (int)doc["clearPreset"];
+            if (slot >= 1 && slot <= kPresetCount)
+            {
+                if (st.bootPreset == slot) saveNow = true; // the boot preset lives in the strip config
+                clearPreset((uint8_t)slot);
+            }
+        }
 
         if (doc["preset"].is<int>())
         {
@@ -1891,7 +1961,7 @@ int ledStripBoardPin()
 #endif
 }
 
-int ledStripCreate(const char *name, int pin, int count)
+static int createStrip(const char *name, int pin, int count, bool needsSetup)
 {
     if (!name || !*name || strlen(name) >= sizeof(fname)) return 1;
     if (created) return 7;
@@ -1911,10 +1981,26 @@ int ledStripCreate(const char *name, int pin, int count)
     segs[0] = Seg();
     segs[0].stop = st.count - 1;
     initAfter = millis() + kCreateDelayMs;
+    setupDone = !needsSetup;
+    if (needsSetup) st.colorOrder = ledtype::GRB; // the WS2812B's own order, whatever a removed strip had
     __sync_synchronize();
     created = true;
     save();
     return 0;
+}
+
+int ledStripCreate(const char *name, int pin, int count)
+{
+    return createStrip(name, pin, count, false);
+}
+
+int ledStripCreateDefault()
+{
+    // Called before ledStripSetup() at first boot: read what is stored first, so
+    // a strip that survived a template change is never replaced by the default.
+    if (!created) load();
+    if (created) return 0;
+    return createStrip("Fita LED", ledStripBoardPin(), LED_STRIP_COUNT, true);
 }
 
 void ledStripRemove()
@@ -1958,6 +2044,7 @@ void ledStripConfigJson(JsonVariant root)
         for (int i = 0; i < n; i++) pa.add(pins[i]);
     }
     o["leds"] = st.count;
+    root["ledSetupDone"] = setupDone; // false: the panel opens its first-run wizard
     o["area"] = knxAddr[0];
     o["line"] = knxAddr[1];
     o["member"] = knxAddr[2];
@@ -2051,6 +2138,7 @@ void ledStripPaletteJson(JsonVariant &root)
 void ledStripStateJson(JsonVariant &root)
 {
     root["enabled"] = (bool)created;
+    root["setupDone"] = setupDone;
     root["name"] = fname;
     root["pin"] = fpin;
     root["on"] = st.on;
