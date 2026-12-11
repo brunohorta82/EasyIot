@@ -32,6 +32,8 @@ PollResult finished{};
 uint32_t finishedAt = 0;
 TaskHandle_t worker = nullptr;
 uint8_t sequence = 0;
+// Set once an update starts; never cleared, the board restarts after it.
+std::atomic<bool> heldForUpdate{false};
 
 // A result nobody collected within this window belongs to a feature that was
 // removed or reconfigured mid-poll; another feature may then reuse the slot.
@@ -351,6 +353,8 @@ void writeSettings(const Settings &settings, JsonObject out)
 
 StartResult startPoll(const char *who, const PollRequest &request)
 {
+  if (heldForUpdate.load(std::memory_order_acquire))
+    return StartResult::BUSY;
   const uint8_t now = phase.load(std::memory_order_acquire);
   if (now == QUEUED || now == RUNNING)
     return StartResult::BUSY;
@@ -369,6 +373,21 @@ StartResult startPoll(const char *who, const PollRequest &request)
   phase.store(QUEUED, std::memory_order_release);
   xTaskNotifyGive(worker);
   return StartResult::STARTED;
+}
+
+bool holdForUpdate(uint32_t waitMs)
+{
+  heldForUpdate.store(true, std::memory_order_release);
+  const uint32_t started = millis();
+  for (;;)
+  {
+    const uint8_t now = phase.load(std::memory_order_acquire);
+    if (now != QUEUED && now != RUNNING)
+      return true;
+    if (millis() - started >= waitMs)
+      return false;
+    delay(20);
+  }
 }
 
 bool pollInFlight(const char *who)

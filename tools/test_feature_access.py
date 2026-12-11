@@ -486,13 +486,18 @@ class FeatureAccessSourceContracts(unittest.TestCase):
         self.assertEqual(acquisitions(auto_ota), 1)
         self.assertIn("config.requestAutoUpdate();", auto_ota)
         self.assertIn("config.endFeatureAccess();", auto_ota)
+        # Every outcome restarts the board: the ESP32 family at once (the lease
+        # is never handed back), the ESP8266 through a restart request.
         self.assertOrdered(
             auto_ota,
             "performUpdate();",
+            'restartAfterUpdate("atualizacao concluida");',
+            'restartAfterUpdate("atualizacao falhou");',
+            "#else",
             "if (updateResult == AutoUpdateResult::UPDATED)",
             "config.requestRestart(",
             "config.endFeatureAccess();",
-            "if (!startWebserver())",
+            "config.requestRestart(",
         )
 
         self.assertNotIn("pauseFeatures", routines)

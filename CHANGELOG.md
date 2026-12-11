@@ -10,12 +10,20 @@ All notable changes to this project are documented in this file.
 - `ESP8266_RELEASE` (and `ESP8266_TEST`/`ESP8266_DEBUG`), OTA variant `ESP8266`, no longer carries the HAN reader or the PZEM's OLED display (nor the SSD1306/Adafruit GFX libraries); it is now `FEATURES_EXPLICIT`, naming every other module it had. HAN boards use the `ESP8266-HAN` image. A HAN meter stored on a generic ESP8266 is kept as unsupported (#194); none is configured in production. Image 824,560 → 788,608 B (−35,952), static RAM 49,632 → 47,960 B (−1,672; 2,040 B headroom).
 - `tools/check_flavor_symbols.py` checks the generic ESP8266 for HAN, OLED and irrigation-scheduler symbols, every ESP32-family image but the Rega for scheduler symbols, and that the Rega has them; the firmware size workflow runs it after every build (C6 included). New host test `tools/test_irrigation_kept.py`.
 
+### Fixed
+
+- ESP32 family, over-the-air update (local panel «Procurar atualização» / «Atualizar para a …», `/auto-update`, and the cloud's `UPDATE`): a board could stall after writing the new image and stay unreachable until its power was cut (a thermostat with `DEYE_SOLARMAN`, SHT4x, LTR303 and the ESP-NOW boiler link did so on 9.249 → 9.255 and again on 9.255 → 9.256). Before the download the firmware now also closes the local and cloud MQTT connections, holds the Deye Solarman and Deye BLE readers (new polls refused, one in flight given up to 8 s) and takes ESP-NOW down; `loop()` runs under the task watchdog with a panic for the whole update (90 s between progress callbacks, `include/OtaWatchdog.h`), the TLS handshake is capped at 30 s, and `HTTPUpdate` no longer restarts by itself: the firmware restarts with a restart report («atualizacao concluida» / «atualizacao falhou») under a 10 s watchdog deadline. Every outcome ends in a restart, a failure with its reason journaled for the panel as on the ESP8266; a reset in the middle comes back as «Atualização interrompida: o equipamento reiniciou a meio». ESP8266 path unchanged. Host test `tools/test_ota_esp32_recovery.py`.
+- Local panel, Sistema › Firmware: removed the note saying «Procurar atualização» installs an official firmware without the LED strip. It was shown to every board, strip or not, and the official ESP32 images carry the strip.
+
 ### Para testers
 
 - O agendador de rega passa a existir só na placa OnOfre Rega; as válvulas continuam a funcionar como relés.
 - Nas outras placas, os programas de rega já guardados ficam na placa e aparecem no painel como indisponíveis nesta versão.
 - A imagem normal do ESP8266 deixa de ter o leitor HAN e o ecrã OLED do PZEM; as placas HAN usam a imagem HAN do ESP8266.
 - Quem tiver um contador HAN numa placa com a imagem normal deve instalar a imagem HAN em «Atualizar por ficheiro» (Sistema › Firmware).
+- Num ESP32, depois de «Atualizar para a…» a placa reinicia sozinha na versão nova, mesmo com Deye, sensores e termostato ESP-NOW; já não deve ser preciso desligá-la da corrente.
+- Se a atualização falhar, a placa reinicia na versão que tinha e o painel mostra o motivo; se encravar a meio, reinicia sozinha ao fim de um minuto e meio.
+- Desapareceu o aviso de que «Procurar atualização» instala um firmware sem a fita LED, que aparecia em todas as placas e não era verdade.
 
 ## [9.256] - 2026-12-11
 

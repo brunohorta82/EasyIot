@@ -24,11 +24,17 @@ void webserverServicesLoop();
 void sendToServerEvents(String topic, String payload);
 AutoUpdateResult performUpdate();
 bool storeOtaFailureForRestart();
+#ifndef ESP8266
+/** Journals "interrupted" before an update; the outcome replaces it. */
+bool journalOtaInterruption();
+/** Removes the journal once the update was written. */
+void clearOtaFailureJournal();
+#endif
 void restoreOtaFailureStatus();
 
 /* Progress of an over-the-air update, so the panel can show a bar and, when it
-   fails, the reason. ESP8266 briefly journals a failure across its controlled
-   recovery reboot because port 80 must remain closed while BearSSL owns heap. */
+   fails, the reason. Every target journals a failure across the controlled
+   recovery reboot that follows it. */
 enum class OtaState
 {
   IDLE,

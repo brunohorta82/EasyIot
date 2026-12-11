@@ -9,9 +9,10 @@ bool dispatchCloudIOSync();
 #endif
 void startCloudIOWatchdog();
 bool cloudIOConnected();
-/** Force the asynchronous cloud transport idle before ESP8266 OTA asks BearSSL
-    for its largest allocations. The normal service loop reconnects it if the
-    update fails and the running firmware returns. */
+/** Force the asynchronous cloud transport idle before an update: on the
+    ESP8266 before BearSSL asks for its largest allocations, on the ESP32
+    family so nothing publishes while the image downloads. Every update ends in
+    a restart, which reconnects it. */
 void disconnectCloudIOForUpdate();
 void notifyStateToCloudIO(const char *topic, const char *state);
 /** Publishes the whole irrigation picture — schedule, running cycle, and the
