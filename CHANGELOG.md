@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [9.256] - 2026-12-11
 
 ### Added
 
@@ -14,12 +14,11 @@ All notable changes to this project are documented in this file.
 
 ### Para testers
 
-- No painel local, os radares LD2410 e LD2412 passam a ter «Alcance máximo», «Tempo sem presença» e, no LD2410, «Sensibilidade» (Normal, Sensível, Exterior).
-- Por omissão fica tudo em «Não mexer» e o radar continua exatamente como estava.
-- A placa lê a configuração do radar ao arrancar e mostra-a por baixo dos campos.
-- Só é escrito no radar o que for diferente do que ele já tem, e a alteração aplica-se logo ao gravar.
-- O preset «Exterior» serve para radares ao ar livre que ligam e desligam sozinhos ao fundo do alcance.
-- Em «Avançado» dá para afinar o limiar de cada zona de distância.
+- No painel local da placa, os radares de presença LD2410 e LD2412 passam a ter «Alcance máximo», escolhido em metros, e «Tempo sem presença», em segundos.
+- No LD2410 há também «Sensibilidade» com três escolhas: Normal (a de fábrica), Sensível e Exterior, esta para radares ao ar livre que disparam sozinhos ao fundo do alcance.
+- Em «Avançado» dá para afinar o limiar de cada zona de distância, separado para movimento e para presença parada.
+- As placas que já existem ficam exatamente como estão: tudo começa em «Não mexer» e o radar só muda quando se altera um valor e se grava.
+- A placa lê a configuração do radar ao arrancar e mostra-a por baixo dos campos; ao gravar, só escreve o que for diferente e aplica logo.
 
 ## [9.255] - 2026-12-11
 
