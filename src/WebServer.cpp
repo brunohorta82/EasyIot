@@ -17,6 +17,7 @@
 #endif
 #include "LedStrip.h"
 #include "SetupPortal.h"
+#include "MqttBrokerDiscovery.h"
 #if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "Boiler.h"
 #include "RoomThermostat.h"
@@ -1505,6 +1506,30 @@ void loadAPI()
     if (!authorizeRequest(request))
       return;
     request->send(200, "text/plain; charset=utf-8", deviceLogText()); });
+
+  // "Procurar" beside the local MQTT server in the panel. POST starts a search
+  // (?sweep=1 also tries port 1883 on the whole /24, ESP32 family only) and
+  // answers with its state; GET reads the state while the panel polls.
+  // Nothing is saved here: the panel fills the field and the user saves.
+  server.on("/mqtt/discover", HTTP_POST, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    mqttDiscoveryRequest(request->hasParam("sweep"));
+    AsyncJsonResponse *response = new AsyncJsonResponse();
+    JsonVariant &root = response->getRoot();
+    mqttDiscoveryStateJson(root);
+    response->setLength();
+    request->send(response); });
+  server.on("/mqtt/discover", HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    AsyncJsonResponse *response = new AsyncJsonResponse();
+    JsonVariant &root = response->getRoot();
+    mqttDiscoveryStateJson(root);
+    response->setLength();
+    request->send(response); });
 
 #ifdef LED_STRIP
   // LED strip control: the page at /led, and the API at /ledstate (GET) plus /led/set and

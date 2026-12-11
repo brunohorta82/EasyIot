@@ -4423,3 +4423,88 @@ document.addEventListener("DOMContentLoaded", () => {
     }).catch(() => {});
   }, 15000);
 });
+
+/* ---------------- MQTT broker search ----------------
+   "Procurar servidores" in the local MQTT card. The device looks for brokers
+   advertised over mDNS and on any Home Assistant it finds, checks each with an
+   MQTT CONNECT, and lists the ones that answered. Picking one fills the server
+   and port; nothing is saved until the user saves. When nothing turns up, the
+   ESP32 family can also try port 1883 across the whole network. */
+let mqttFindTimer = null;
+
+function mqttFindRender(s) {
+  const box = $("s-mqttFound");
+  box.classList.remove("hide");
+  if (!s || s.state === "offline") {
+    box.innerHTML = '<div class="note err">A placa não está ligada ao Wi-Fi: não há rede onde procurar.</div>';
+    return;
+  }
+  const list = Array.isArray(s.brokers) ? s.brokers : [];
+  let h = "";
+  if (list.length) {
+    h += '<div class="note">Encontrei ' + (list.length === 1 ? "este servidor" : "estes servidores") +
+      '. Toca num para o escolher e depois guarda.</div><div class="btns" style="margin-top:8px">';
+    list.forEach((b) => {
+      const label = (b.name ? b.name + " · " : "") + b.host + ":" + b.port +
+        (b.auth === "anonymous" ? " · sem palavra-passe" : " · pede utilizador");
+      h += '<button type="button" class="btn" data-mqtt-pick="' + esc(b.host) + '" data-mqtt-port="' +
+        esc(b.port) + '" data-mqtt-auth="' + esc(b.auth) + '">' + esc(label) + "</button>";
+    });
+    h += "</div>";
+  }
+  if (s.state === "searching") {
+    const steps = { mdns: "a procurar na rede", homeassistant: "a procurar o Home Assistant",
+      sweep: "a experimentar todos os endereços (" + (s.progress || 0) + "%)", probe: "a confirmar os servidores" };
+    h += '<div class="note">' + esc(steps[s.step] || "a procurar") + "…</div>";
+  } else if (!list.length) {
+    h += '<div class="note">' + (s.sweep
+      ? "Não encontrei nenhum servidor MQTT na rede. Escreve o endereço à mão."
+      : "Não encontrei nenhum servidor anunciado na rede.") + "</div>";
+  }
+  if (s.state === "done" && s.canSweep && !s.sweep) {
+    h += '<div class="btns" style="margin-top:8px"><button type="button" class="btn" id="s-mqttSweep">' +
+      "Procurar em toda a rede</button></div>" +
+      '<div class="note">Experimenta a porta 1883 em todos os endereços da rede; demora uns dez segundos.</div>';
+  }
+  box.innerHTML = h;
+}
+
+async function mqttFindStart(sweep) {
+  clearTimeout(mqttFindTimer);
+  const btn = $("s-mqttFind");
+  btn.disabled = true;
+  try {
+    let s = await api("/mqtt/discover" + (sweep ? "?sweep=1" : ""), { method: "POST" });
+    mqttFindRender(s);
+    // A search is a few seconds (a sweep about ten); poll until it ends, with
+    // a ceiling so a board that stops answering does not keep the page busy.
+    const deadline = Date.now() + 40000;
+    while (s && s.state === "searching" && Date.now() < deadline) {
+      await new Promise((resolve) => { mqttFindTimer = setTimeout(resolve, 700); });
+      s = await api("/mqtt/discover");
+      mqttFindRender(s);
+    }
+  } catch (e) {
+    toast("Não consegui procurar servidores: " + (e.message || e), "err");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+document.addEventListener("click", (ev) => {
+  const t = ev.target;
+  if (!(t instanceof Element)) return;
+  if (t.id === "s-mqttFind") { mqttFindStart(false); return; }
+  if (t.id === "s-mqttSweep") { mqttFindStart(true); return; }
+  const pick = t.closest("[data-mqtt-pick]");
+  if (!pick) return;
+  $("s-mqttHost").value = pick.getAttribute("data-mqtt-pick");
+  $("s-mqttPort").value = pick.getAttribute("data-mqtt-port") || 1883;
+  markDirty();
+  if (pick.getAttribute("data-mqtt-auth") === "anonymous") {
+    toast("Servidor escolhido. Carrega em Guardar.", "ok");
+  } else {
+    toast("Servidor escolhido. Mete o utilizador e a palavra-passe e carrega em Guardar.", "ok");
+    $("s-mqttUser").focus();
+  }
+});
