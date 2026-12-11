@@ -2996,6 +2996,57 @@ function motionEditor(f, i) {
     'Só desliga o que foi este sensor a ligar: uma luz que já estava acesa fica como estava. Até ' + MOTION_MAX_OUTPUTS + ' saídas.</p>';
 }
 
+// The LD2410 / LD2412's own tuning, kept in the radar's flash. Every field
+// starts as «Não mexer»: the radar keeps what it has. The firmware reads the
+// radar at start-up (radarReported) and writes only what differs.
+const RADAR_DRIVERS = ["LD2410", "LD2412"];
+const RADAR_PRESETS = [["", "Não mexer"], ["normal", "Normal (de fábrica)"],
+  ["sensitive", "Sensível (limiares −5)"], ["outdoor", "Exterior (+10 a partir de 4,5 m)"]];
+function radarMetres(gate, cm) {
+  return (gate * cm / 100).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " m";
+}
+function radarEditor(f, i) {
+  const r = f.radarReported;
+  if (!r) return "";
+  const cm = r.gateCm || 75;
+  const attr = (k) => 'data-f="' + k + '" data-i="' + i + '"';
+  const gateSet = f.radarMaxGate > 0 ? f.radarMaxGate : 0;
+  const nowRange = r.read ? " (agora " + radarMetres(r.maxMovingGate, cm) + ")" : "";
+  let range = '<option value="0"' + (gateSet ? "" : " selected") + ">Não mexer" + nowRange + "</option>";
+  for (let g = r.minMaxGate || 2; g <= (r.maxMaxGate || 8); g++) {
+    range += '<option value="' + g + '"' + (g === gateSet ? " selected" : "") + ">" + radarMetres(g, cm) + "</option>";
+  }
+  const idleSet = f.radarIdle != null && f.radarIdle >= 0;
+  const presets = f.driver === "LD2410" ?
+    '<div class="field"><label>SENSIBILIDADE</label><select ' + attr("radarPreset") + ">" +
+    RADAR_PRESETS.map((p) => '<option value="' + p[0] + '"' + ((f.radarPreset || "") === p[0] ? " selected" : "") + ">" + p[1] + "</option>").join("") +
+    "</select></div>" : "";
+  let html = '<div class="row2"><div class="field"><label>ALCANCE MÁXIMO</label><select data-num="1" ' + attr("radarMaxGate") + ">" + range + "</select></div>" +
+    '<div class="field"><label>TEMPO SEM PRESENÇA (s, vazio = não mexer)</label>' +
+    '<input type="number" min="0" max="65535" ' + attr("radarIdle") + ' placeholder="' + (r.read ? "agora " + r.idle + " s" : "não mexer") + '" value="' + (idleSet ? f.radarIdle : "") + '"></div></div>' +
+    presets +
+    '<div class="field"><label class="f-check"><input type="checkbox" ' + attr("radarAdvanced") + (f.radarAdvanced ? " checked" : "") + (r.read || f.radarAdvanced ? "" : " disabled") +
+    "> Avançado: limiares por zona</label></div>";
+  if (f.radarAdvanced) {
+    const gates = r.gates || 9;
+    const move = Array.isArray(f.radarMove) ? f.radarMove : (r.move || []);
+    const still = Array.isArray(f.radarStill) ? f.radarStill : (r.still || []);
+    let rows = "";
+    for (let g = 0; g < gates; g++) {
+      const cell = (k, v) => '<input type="number" min="0" max="100" data-f="radarGate" data-i="' + i + '" data-g="' + g + '" data-k="' + k + '" value="' + (v != null ? v : 0) + '">';
+      rows += '<div class="row2" style="grid-template-columns:1.2fr 1fr 1fr;align-items:center"><span class="note" style="margin:0">' +
+        radarMetres(g, cm) + " – " + radarMetres(g + 1, cm) + "</span>" + cell("move", move[g]) + cell("still", still[g]) + "</div>";
+    }
+    html += '<div class="field"><label>LIMIAR POR ZONA (0–100: movimento · parado; mais alto = menos sensível)</label>' + rows + "</div>";
+  }
+  html += '<p class="note" style="margin:0 2px 10px">' + (r.read ?
+    "O radar tem agora: alcance " + radarMetres(r.maxMovingGate, cm) + ", " + r.idle + " s sem presença" +
+    (r.move ? ", limiares de movimento " + r.move.join("/") + ", parado " + r.still.join("/") : "") + ". " :
+    "O radar ainda não respondeu à leitura da configuração. ") +
+    "Só é escrito no radar o que for diferente do que ele já tem.</p>";
+  return html;
+}
+
 function deyeBleEditor(f, i) {
   const attr = (k) => 'data-f="' + k + '" data-i="' + i + '"';
   return '<div class="row2"><div class="field"><label>ENDEREÇO BLUETOOTH DO LOGGER</label>' +
@@ -3084,6 +3135,7 @@ function renderFeatures() {
         'Os litros por volta estão marcados na face do contador — no Itron Aquadis+ é ' +
         '<b>HF 1L</b>.</p>' : "") +
       (PRESENCE_DRIVERS.indexOf(f.driver) >= 0 ? motionEditor(f, i) : "") +
+      (RADAR_DRIVERS.indexOf(f.driver) >= 0 ? radarEditor(f, i) : "") +
       (f.driver === "DEYE_SOLARMAN" ? deyeEditor(f, i) : "") +
       (f.driver === "DEYE_BLE" ? deyeBleEditor(f, i) : "") +
       (f.driver === "GARAGE_PUSH" ? '<div class="field"><label class="f-check"><input type="checkbox" data-f="sensorInverted" data-i="' + i + '"' +
@@ -3994,6 +4046,36 @@ document.addEventListener("change", (ev) => {
         markDirty();
         renderFeatures();   // the limit greys out the rest
       }
+      return;
+    }
+    if (key === "radarMaxGate" || key === "radarIdle" || key === "radarPreset" || key === "radarAdvanced" || key === "radarGate") {
+      const feat = config.features[i];
+      if (!feat) return;
+      if (key === "radarMaxGate") {
+        // 0 tells the firmware to stop touching the range.
+        feat.radarMaxGate = parseInt(f.value, 10) || 0;
+      } else if (key === "radarIdle") {
+        // Empty is «não mexer», sent as -1.
+        feat.radarIdle = f.value === "" ? -1 : Math.min(65535, Math.max(0, parseInt(f.value, 10) || 0));
+      } else if (key === "radarPreset") {
+        feat.radarPreset = f.value;
+      } else if (key === "radarAdvanced") {
+        feat.radarAdvanced = f.checked;
+        if (f.checked) {
+          // Start from what the radar has, so turning it on changes nothing yet.
+          const r = feat.radarReported || {};
+          if (!Array.isArray(feat.radarMove)) feat.radarMove = (r.move || []).slice();
+          if (!Array.isArray(feat.radarStill)) feat.radarStill = (r.still || []).slice();
+        }
+        markDirty();
+        renderFeatures();
+        return;
+      } else {
+        const list = f.dataset.k === "still" ? "radarStill" : "radarMove";
+        if (!Array.isArray(feat[list])) feat[list] = [];
+        feat[list][parseInt(f.dataset.g, 10)] = Math.min(100, Math.max(0, parseInt(f.value, 10) || 0));
+      }
+      markDirty();
       return;
     }
     if (key === "motionOffDelay") {
