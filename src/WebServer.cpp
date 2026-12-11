@@ -817,24 +817,14 @@ public:
   SpooledJsonHandler(const char *uri, PGM_P path, Callback onJson)
       : uri(uri), path(path), onJson(onJson) {}
 
-  bool canHandle(AsyncWebServerRequest *request) override final
-  {
-    // The same requests the library handler took, so routing is unchanged.
-    if (!(request->method() & (HTTP_POST | HTTP_PUT | HTTP_PATCH)))
-      return false;
-    const String &url = request->url();
-    const size_t uriLength = strlen(uri);
-    if (strncmp(url.c_str(), uri, uriLength) != 0 ||
-        (url.length() != uriLength && url.charAt(uriLength) != '/'))
-      return false;
-    if (!request->contentType().equalsIgnoreCase(JSON_MIMETYPE))
-      return false;
-    request->addInterestingHeader("ANY");
-    return true;
-  }
+  // Both library generations, as CaptiveRequestHandler: canHandle() and
+  // isRequestHandlerTrivial() are non-const in the archived fork the ESP8266
+  // builds use and const in ESP32Async 3.x (the C6 builds).
+  bool canHandle(AsyncWebServerRequest *request) { return accepts(request); }
+  bool canHandle(AsyncWebServerRequest *request) const { return accepts(request); }
 
   void handleBody(AsyncWebServerRequest *request, uint8_t *data, size_t len,
-                  size_t index, size_t total) override final
+                  size_t index, size_t total) override
   {
     if (index == 0 &&
         spool.claim(request, authorizeRequest(request, false), total, kMaxSpooledBody, millis()))
@@ -850,7 +840,7 @@ public:
     spool.stored(request->_tempFile.write(data, len) == len, len);
   }
 
-  void handleRequest(AsyncWebServerRequest *request) override final
+  void handleRequest(AsyncWebServerRequest *request) override
   {
     const bodyspool::Verdict verdict =
         spool.finish(request, authorizeRequest(request, false), request->contentLength(),
@@ -901,9 +891,27 @@ public:
     onJson(request, document.as<JsonVariant>());
   }
 
-  bool isRequestHandlerTrivial() override final { return false; }
+  bool isRequestHandlerTrivial() { return false; }
+  bool isRequestHandlerTrivial() const { return false; }
 
 private:
+  bool accepts(AsyncWebServerRequest *request) const
+  {
+    // The same requests the library handler took, so routing is unchanged.
+    const auto method = request->method();
+    if (!(method == HTTP_POST || method == HTTP_PUT || method == HTTP_PATCH))
+      return false;
+    const String &url = request->url();
+    const size_t uriLength = strlen(uri);
+    if (strncmp(url.c_str(), uri, uriLength) != 0 ||
+        (url.length() != uriLength && url.charAt(uriLength) != '/'))
+      return false;
+    if (!request->contentType().equalsIgnoreCase("application/json"))
+      return false;
+    request->addInterestingHeader("ANY");
+    return true;
+  }
+
   void fileName(char (&out)[16]) const
   {
     strncpy_P(out, path, sizeof(out) - 1);

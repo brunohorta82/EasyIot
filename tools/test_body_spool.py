@@ -76,6 +76,21 @@ class SpooledHandlerWiring(unittest.TestCase):
         self.assertIn('const char kConfigBodyPath[] PROGMEM = "/config.body";', self.server)
         self.assertIn('const char kRestoreBodyPath[] PROGMEM = "/restore.body";', self.server)
 
+    def test_the_handler_builds_against_both_library_generations(self) -> None:
+        # The archived fork (ESP8266) declares these non-const, ESP32Async 3.x
+        # (the C6 builds) const: with only one of them the other generation's
+        # server never routes a request here.
+        for line in (
+            "bool canHandle(AsyncWebServerRequest *request) { return accepts(request); }",
+            "bool canHandle(AsyncWebServerRequest *request) const { return accepts(request); }",
+            "bool isRequestHandlerTrivial() { return false; }",
+            "bool isRequestHandlerTrivial() const { return false; }",
+        ):
+            self.assertIn(line, self.handler)
+        accepts = block_after(self.handler, r"bool\s+accepts\s*\(")
+        self.assertIn("method == HTTP_POST || method == HTTP_PUT || method == HTTP_PATCH", accepts)
+        self.assertNotIn("JSON_MIMETYPE", accepts)  # the old library's name only
+
     def test_the_body_is_kept_only_for_an_authorized_request(self) -> None:
         body = block_after(self.handler, r"void\s+handleBody\s*\(")
         self.assertIn("spool.claim(request, authorizeRequest(request, false),", body)
