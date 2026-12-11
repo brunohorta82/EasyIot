@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [9.255] - 2026-12-11
 
 ### Fixed
 
@@ -10,7 +10,8 @@ All notable changes to this project are documented in this file.
 
 ### Para testers
 
-- O sensor de iluminação passa a indicar os lux reais; os valores anteriores eram muito mais baixos do que a luz verdadeira.
+- O sensor de iluminação (LTR303) passa a indicar os lux reais; os valores anteriores eram muito mais baixos do que a luz verdadeira (cerca de 96 vezes).
+- As automações e os limites no Home Assistant que usem os lux deste sensor podem precisar de ser ajustados aos novos valores.
 
 ## [9.254] - 2026-12-11
 
