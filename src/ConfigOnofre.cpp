@@ -211,6 +211,12 @@ ConfigOnofre &ConfigOnofre::init()
   // works: five zones and the rain sensor, without anyone picking a template.
   templateSelect(Template::GARDEN);
 #endif
+#ifdef LED_STRIP_MODE
+  // A strip controller (the SP803E) comes up as one: its strip on the board's
+  // pin and the template set, so first setup asks only for Wi-Fi and a name.
+  // The panel's wizard then offers the strip type, LED count and colour order.
+  loadTemplate(Template::LED_STRIP_BOARD);
+#endif
   if (!persist())
     deviceLog("configuracao inicial nao guardada");
   return *this;
@@ -857,6 +863,16 @@ ConfigOnofre &ConfigOnofre::load()
       persist();
       deviceLog("tofsense: funcao criada pelo firmware (bancada)");
     }
+  }
+#endif
+#ifdef LED_STRIP_MODE
+  // A strip controller saved before LED_STRIP_MODE (first setup asked it for a
+  // template) and never given a feature: it takes its strip now. Only a board
+  // with nothing configured; anything else keeps exactly what it has.
+  if (templateId == Template::NO_TEMPLATE && actuatores.empty() && sensors.empty() && !keptFeatures)
+  {
+    if (loadTemplate(Template::LED_STRIP_BOARD) && !persist())
+      deviceLog("fita de fabrica nao guardada");
   }
 #endif
 #ifdef DEBUG_ONOFRE
@@ -1851,11 +1867,9 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
   JsonVariantConst dhcpValue = submitted["dhcp"];
   JsonVariantConst featuresValue = submitted["features"];
   if (!templateValue.is<unsigned int>() ||
-#if defined(ESP32) && defined(BOILER_SUPPORT)
-      templateValue.as<unsigned int>() > static_cast<unsigned int>(Template::THERMOSTAT) ||
-#else
-      templateValue.as<unsigned int>() > static_cast<unsigned int>(Template::TOF_DISTANCE) ||
-#endif
+      (templateValue.as<unsigned int>() != static_cast<unsigned int>(Template::NO_TEMPLATE) &&
+       (templateValue.as<unsigned int>() > static_cast<unsigned int>(Template::LED_STRIP_BOARD) ||
+        !templateAvailable(templateValue.as<int>()))) ||
       !mqttPortValue.is<unsigned int>() || mqttPortValue.as<unsigned int>() == 0 ||
       mqttPortValue.as<unsigned int>() > 65535u || !dhcpValue.is<bool>() ||
       !featuresValue.is<JsonArrayConst>() ||

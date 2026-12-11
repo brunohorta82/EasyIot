@@ -1424,12 +1424,7 @@ void loadAPI()
     String templateValue = templateParam->value();
     templateValue.trim();
     const int templateId = templateValue.toInt();
-    if (templateValue != String(templateId) ||
-#if defined(ESP32) && defined(BOILER_SUPPORT)
-        templateId < Template::DUAL_LIGHT || templateId > Template::THERMOSTAT)
-#else
-        templateId < Template::DUAL_LIGHT || templateId > Template::TOF_DISTANCE)
-#endif
+    if (templateValue != String(templateId) || !templateAvailable(templateId))
     {
       request->send(errorResponse("Template id is invalid"));
       return;

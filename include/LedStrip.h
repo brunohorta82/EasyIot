@@ -20,6 +20,16 @@ constexpr bool ledStripSupported() { return true; }
 constexpr bool ledStripSupported() { return false; }
 #endif
 
+/** The LED_STRIP_BOARD template: a board whose strip pin comes from the build
+ *  (-D LED_STRIP_PIN, the SP803E) can start with its strip already created.
+ *  LED_STRIP_MODE makes that the first-boot configuration. */
+#if defined(LED_STRIP) && defined(LED_STRIP_PIN)
+#define LED_STRIP_TEMPLATE
+#endif
+#if defined(LED_STRIP_MODE) && !defined(LED_STRIP_TEMPLATE)
+#error "LED_STRIP_MODE needs LED_STRIP and the board's LED_STRIP_PIN"
+#endif
+
 #ifdef LED_STRIP
 void ledStripSetup();
 void ledStripLoop();
@@ -41,6 +51,10 @@ void ledStripPaletteJson(JsonVariant &root);
 bool ledStripQueueCommand(JsonVariantConst json);
 /** Create the strip feature. 0 = ok; 1 name, 2 bad pin, 5 pin taken, 7 already exists. */
 int ledStripCreate(const char *name, int pin, int count);
+/** The LED_STRIP_BOARD template's strip: WS2812B, LED_STRIP_COUNT LEDs, GRB, on the
+ *  board's pin, waiting for the panel's first-run wizard (ledSetupDone false).
+ *  A strip already stored in /led.json is kept as it is. 0 = ok, else as above. */
+int ledStripCreateDefault();
 /** Remove the feature; the main loop releases the strip itself. */
 void ledStripRemove();
 /** The strip pin the build names with -D LED_STRIP_PIN (SP803E: GPIO16), or -1.

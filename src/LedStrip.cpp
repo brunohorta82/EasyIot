@@ -60,6 +60,10 @@ namespace
     constexpr unsigned long kCreateDelayMs = 500;
 
     volatile bool created = false;
+    // False only for the strip the LED_STRIP_BOARD template made on its own, until the
+    // panel's wizard is finished or skipped, or the strip's hardware is edited.
+    // A strip saved before the flag existed ("sd" absent) was set up by a person.
+    bool setupDone = true;
     char fname[24] = "Fita LED";
     int fpin = LED_STRIP_PIN;
 
@@ -682,6 +686,7 @@ namespace
             fpin = doc["pin"] | LED_STRIP_PIN;
             strlcpy(fname, doc["name"] | "Fita LED", sizeof(fname));
             created = doc["created"] | false;
+            setupDone = doc["sd"] | true;
             knxAddr[0] = doc["ka"] | 0;
             knxAddr[1] = doc["kl"] | 0;
             knxAddr[2] = doc["km"] | 0;
@@ -693,6 +698,7 @@ namespace
     {
         JsonDocument doc;
         doc["created"] = (bool)created;
+        doc["sd"] = setupDone;
         doc["name"] = fname;
         doc["pin"] = fpin;
         doc["on"] = st.on;
@@ -1006,7 +1012,15 @@ namespace
         JsonDocument doc;
         if (deserializeJson(doc, payload) != DeserializationError::Ok) return;
 
-        if (doc["leds"].is<int>() || doc["segments"].is<JsonArray>() ||
+        // The wizard's answer, or any edit of the strip's hardware: either way a
+        // person has now looked at it, so the panel stops offering the wizard.
+        if (doc["setupDone"].is<bool>())
+            setupDone = doc["setupDone"];
+        else if (doc["leds"].is<int>() || !doc["stripType"].isNull() || !doc["colorOrder"].isNull() ||
+                 doc["pins"].is<JsonArray>() || doc["limit"].is<int>())
+            setupDone = true;
+
+        if (doc["leds"].is<int>() || doc["segments"].is<JsonArray>() || doc["setupDone"].is<bool>() ||
             !doc["colorOrder"].isNull() || doc["gamma"].is<int>() ||
             !doc["stripType"].isNull() || !doc["whiteMode"].isNull() ||
             doc["pins"].is<JsonArray>() || !doc["busSpeed"].isNull() ||
@@ -1891,7 +1905,7 @@ int ledStripBoardPin()
 #endif
 }
 
-int ledStripCreate(const char *name, int pin, int count)
+static int createStrip(const char *name, int pin, int count, bool needsSetup)
 {
     if (!name || !*name || strlen(name) >= sizeof(fname)) return 1;
     if (created) return 7;
@@ -1911,10 +1925,26 @@ int ledStripCreate(const char *name, int pin, int count)
     segs[0] = Seg();
     segs[0].stop = st.count - 1;
     initAfter = millis() + kCreateDelayMs;
+    setupDone = !needsSetup;
+    if (needsSetup) st.colorOrder = ledtype::GRB; // the WS2812B's own order, whatever a removed strip had
     __sync_synchronize();
     created = true;
     save();
     return 0;
+}
+
+int ledStripCreate(const char *name, int pin, int count)
+{
+    return createStrip(name, pin, count, false);
+}
+
+int ledStripCreateDefault()
+{
+    // Called before ledStripSetup() at first boot: read what is stored first, so
+    // a strip that survived a template change is never replaced by the default.
+    if (!created) load();
+    if (created) return 0;
+    return createStrip("Fita LED", ledStripBoardPin(), LED_STRIP_COUNT, true);
 }
 
 void ledStripRemove()
@@ -1958,6 +1988,7 @@ void ledStripConfigJson(JsonVariant root)
         for (int i = 0; i < n; i++) pa.add(pins[i]);
     }
     o["leds"] = st.count;
+    root["ledSetupDone"] = setupDone; // false: the panel opens its first-run wizard
     o["area"] = knxAddr[0];
     o["line"] = knxAddr[1];
     o["member"] = knxAddr[2];
@@ -2051,6 +2082,7 @@ void ledStripPaletteJson(JsonVariant &root)
 void ledStripStateJson(JsonVariant &root)
 {
     root["enabled"] = (bool)created;
+    root["setupDone"] = setupDone;
     root["name"] = fname;
     root["pin"] = fpin;
     root["on"] = st.on;

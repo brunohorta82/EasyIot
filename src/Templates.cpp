@@ -5,6 +5,7 @@
 #include "Sensors.h"
 #include "ConfigOnofre.h"
 #include "Irrigation.h"
+#include "LedStrip.h"
 #if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "Boiler.h"
 #endif
@@ -583,17 +584,38 @@ void prepareGarage(String name, unsigned int gateOne, unsigned int gateTwo, unsi
     config.actuatores.push_back(garage);
 }
 #endif
+bool templateAvailable(int templateId)
+{
+    switch (templateId)
+    {
+    case Template::DUAL_LIGHT:
+    case Template::DUAL_SWITCH:
+    case Template::COVER:
+    case Template::GARAGE:
+    case Template::HAN_MODULE:
+    case Template::GARDEN:
+    case Template::WATER_METER:
+    case Template::TOF_DISTANCE:
+        return true;
+#if defined(ESP32) && defined(BOILER_SUPPORT)
+    case Template::BOILER:
+    case Template::THERMOSTAT:
+        return true;
+#endif
+#ifdef LED_STRIP_TEMPLATE
+    case Template::LED_STRIP_BOARD:
+        return true;
+#endif
+    default:
+        return false;
+    }
+}
 bool templateSelect(enum Template _template)
 {
     if (config.templateId != Template::NO_TEMPLATE)
         return false;
-#if defined(ESP32) && defined(BOILER_SUPPORT)
-    if (_template < Template::NO_TEMPLATE || _template > Template::THERMOSTAT)
+    if (_template != Template::NO_TEMPLATE && !templateAvailable(_template))
         return false;
-#else
-    if (_template < Template::NO_TEMPLATE || _template > Template::TOF_DISTANCE)
-        return false;
-#endif
 #ifdef DEBUG_ONOFRE
     Log.info("%s Template selected: %d" CR, tags::webserver, _template);
 #endif
@@ -679,6 +701,15 @@ bool templateSelect(enum Template _template)
         break;
     case Template::THERMOSTAT:
         prepareSHT4X(Discovery::I2C_SHT4X_ADDRESS);
+        break;
+#endif
+#ifdef LED_STRIP_TEMPLATE
+    case Template::LED_STRIP_BOARD:
+        // The board's own strip on its own pin, as an addressable WS2812B (60 LEDs,
+        // GRB) the panel then offers to adjust. A strip that already exists is kept
+        // exactly as it is: the strip lives in /led.json, apart from the features.
+        if (ledStripCreateDefault() != 0)
+            return false;
         break;
 #endif
     default:

@@ -4,8 +4,14 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- BTF SP803E (`ESP32_SP803E_RELEASE`) comes up as a strip controller: the new `-D LED_STRIP_MODE` selects the new template `LED_STRIP_BOARD` (id 11, appended after `THERMOSTAT`, so no stored id moves) at first boot. That template creates the board's strip on `LED_STRIP_PIN` (GPIO16) as an addressable WS2812B, 60 LEDs, GRB, brightness 255, the same defaults as «Nova função → Fita LED», and keeps a strip already stored in `/led.json`. With `templateId` set, the setup portal and `/api/info` report `needsTemplate: false`, so first setup asks only for Wi-Fi and a name. An SP803E already set up on 9.250–9.253 with no template and no functions takes its strip on the first boot of this image; a board with any function keeps exactly what it has. The template is offered (panel «Predefinições» «Fita LED», `POST /templates/change?t=11`, restore) only on builds with `LED_STRIP` and a build-fixed `LED_STRIP_PIN` (`LED_STRIP_TEMPLATE` in `LedStrip.h`); `LED_STRIP_MODE` without them is a build error. It is not offered in the captive form.
+- Strip first-run wizard in the panel, «Configura a tua fita»: shown on opening the panel while `GET /config` has `ledSetupDone: false`, with the strip type (one-wire types; clocked and PWM strips stay in the strip's cog because they need more pins), LED count, colour order (picking a chip suggests its usual order) and current limit. «Guardar e concluir» sends them with `setupDone: true` to `POST /led/set`; «Usar predefinição» sends only `setupDone: true`; either is stored on the device, so no browser asks again. The strip's `/led.json` gains `sd` (setup done), read as `true` when absent, so a strip saved before this version never shows the wizard; it turns `true` on the wizard's answer or on any edit of the strip's type, pins, LED count, colour order or limit. `/ledstate` gains `setupDone` and `/config` gains `ledSetupDone` (read-only, additive; only while a strip exists).
+
 ### Changed
 
+- Every template id is now checked by one function, `templateAvailable()` (`Templates.h`), in `templateSelect()`, `POST /templates/change` and restore, instead of numeric upper bounds in three files.
 - `ESP8266-HAN_RELEASE` (and `ESP8266-HAN_DEBUG`), OTA variant `ESP8266-HAN`, now carries the base and the HAN meter reader only: no relays, switches, covers, gate or valves and their buttons, no KNX, PZEM, DHT/DS18B20/HC-SR04/PIR/door/window/rain, SHT4x/LTR303 sensors (the HAN report still reads the board's own SHT4x), irrigation scheduler, OLED, LD24xx, TMF882x, water meter or TOFSense, and none of their libraries. Image 822,272 → 735,792 B; static RAM 49,728 → 44,456 B (headroom 272 → 5,544 B). The modules of an image are now chosen in one place, `include/Features.h`: an env with `-D FEATURES_EXPLICIT` carries only the `-D WITH_<MODULE>` it names, every other env keeps exactly the modules it had (the `NO_<MODULE>` flags still apply there). Every build of the HAN env checks its ELF for symbols of a module it leaves out (`tools/check_flavor_symbols.py`). A stored feature whose module is not in the image (a relay, KNX address or DHT on a board that used the HAN image as a relay board) is kept in the configuration as it was, shown greyed out, and runs again on the `ESP8266` image. `GET /config` gains `modules`, the optional modules of the image (additive); the panel offers only their functions and templates, and hides «Nova função» when there is nothing to add. Other images: code unchanged, +544 B on `ESP8266_RELEASE` for the panel and the `modules` list, static RAM unchanged.
 
 ### Removed
@@ -16,6 +22,8 @@ All notable changes to this project are documented in this file.
 
 - A imagem HAN do ESP8266 passa a só ler o contador.
 - Quem usa uma placa HAN para relés, KNX ou sensores deve instalar a imagem normal do ESP8266 em «Atualizar por ficheiro»; a configuração mantém-se.
+- SP803E: depois de gravar, a configuração inicial já não pede predefinição (só Wi-Fi e nome) e a fita fica logo criada no GPIO16 (WS2812B, 60 LEDs, GRB).
+- Ao abrir o painel da SP803E aparece «Configura a tua fita» (tipo, número de LEDs, ordem das cores e limite de corrente); «Usar predefinição» mantém a fita como está. Não volta a aparecer depois de responder.
 
 ## [9.253] - 2026-12-11
 

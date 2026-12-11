@@ -7,7 +7,10 @@ its own OTA variant so the cloud never hands it the generic 4 MB image.
 """
 
 import configparser
+import json
 import re
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -80,6 +83,106 @@ class Sp803eContracts(unittest.TestCase):
         cfg = (ROOT / "src/ConfigOnofre.cpp").read_text(encoding="utf-8")
         self.assertIn('root["ledStripPin"]', cfg)
 
+
+    def test_env_boots_as_a_strip_controller(self) -> None:
+        # LED_STRIP_MODE: the first boot selects the LED_STRIP_BOARD template, so
+        # the setup portal reports needsTemplate false and asks only for Wi-Fi.
+        ini = (ROOT / "platformio.ini").read_text(encoding="utf-8")
+        body = ini.split("[" + ENV + "]", 1)[1].split("\n[", 1)[0]
+        self.assertIn("-D LED_STRIP_MODE", body)
+        self.assertIn("-D TEST_TEMPLATE", body.split("build_flags", 1)[0])  # unflagged: no DUAL_LIGHT
+        self.assertIn("-D LED_STRIP\n", ini.split("[ESP32_8M]", 1)[1].split("\n[", 1)[0] + "\n")
+        cfg = (ROOT / "src/ConfigOnofre.cpp").read_text(encoding="utf-8")
+        init = cfg.split("ConfigOnofre &ConfigOnofre::init()", 1)[1].split("\n}\n", 1)[0]
+        mode = init.split("#ifdef LED_STRIP_MODE", 1)[1].split("#endif", 1)[0]
+        # loadTemplate (not templateSelect) is what sets templateId.
+        self.assertIn("loadTemplate(Template::LED_STRIP_BOARD);", mode)
+        self.assertLess(init.index("#ifdef LED_STRIP_MODE"), init.index("persist()"))
+        self.assertIn("this->templateId = templateId;", cfg.split("bool ConfigOnofre::loadTemplate", 1)[1][:300])
+        portal = (ROOT / "src/SetupPortal.cpp").read_text(encoding="utf-8")
+        self.assertIn('doc[JSON_KEY("needsTemplate")] = templateId == Template::NO_TEMPLATE;', portal)
+        self.assertIn("const bool needsTemplate = config.templateId == Template::NO_TEMPLATE;", portal)
+        # A board set up before this version, with nothing configured, takes its strip on load.
+        migration = cfg.split("A strip controller saved before LED_STRIP_MODE", 1)[1].split("#endif", 1)[0]
+        self.assertIn("templateId == Template::NO_TEMPLATE && actuatores.empty() && sensors.empty() && !keptFeatures", migration)
+        header = (ROOT / "include/LedStrip.h").read_text(encoding="utf-8")
+        self.assertIn("#if defined(LED_STRIP) && defined(LED_STRIP_PIN)\n#define LED_STRIP_TEMPLATE", header)
+        self.assertIn('#error "LED_STRIP_MODE needs LED_STRIP', header)
+
+    def test_template_creates_the_default_addressable_strip(self) -> None:
+        templates = (ROOT / "src/Templates.cpp").read_text(encoding="utf-8")
+        case = templates.split("case Template::LED_STRIP_BOARD:", 2)[2].split("break;", 1)[0]
+        self.assertIn("ledStripCreateDefault() != 0", case)
+        cpp = (ROOT / "src/LedStrip.cpp").read_text(encoding="utf-8")
+        self.assertIn("#define LED_STRIP_COUNT 60", cpp)
+        default = cpp.split("int ledStripCreateDefault()", 1)[1].split("\n}\n", 1)[0]
+        # Whatever is stored wins: the default never replaces an existing strip.
+        self.assertLess(default.index("if (!created) load();"), default.index("if (created) return 0;"))
+        self.assertIn('createStrip("Fita LED", ledStripBoardPin(), LED_STRIP_COUNT, true)', default)
+        create = cpp.split("static int createStrip(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("st.type = ledtype::WS2812B;", create)
+        self.assertIn("st.brightness = 255;", create)
+        self.assertIn("setupDone = !needsSetup;", create)
+        self.assertIn("if (needsSetup) st.colorOrder = ledtype::GRB;", create)
+        self.assertIn("return createStrip(name, pin, count, false);", cpp)  # the panel's own strip needs no wizard
+        types = (ROOT / "include/LedStripTypes.h").read_text(encoding="utf-8")
+        self.assertIn("GRB = 0,", types)
+        self.assertIn("WS2812B = 0,", types)
+
+    def test_setup_done_is_persisted_and_reported(self) -> None:
+        cpp = (ROOT / "src/LedStrip.cpp").read_text(encoding="utf-8")
+        self.assertIn('doc["sd"] = setupDone;', cpp)
+        # A file from before the flag belongs to a strip a person set up.
+        self.assertIn('setupDone = doc["sd"] | true;', cpp)
+        command = cpp.split("void applyCommand(const char *payload)", 1)[1].split("void haDevice", 1)[0]
+        self.assertIn('setupDone = doc["setupDone"];', command)
+        self.assertIn('doc["setupDone"].is<bool>() ||', command)  # saved at once, not 3 s later
+        self.assertIn('root["ledSetupDone"] = setupDone;', cpp.split("void ledStripConfigJson", 1)[1].split("\n}\n", 1)[0])
+        self.assertIn('root["setupDone"] = setupDone;', cpp.split("void ledStripStateJson", 1)[1])
+
+    def test_panel_wizard_contracts(self) -> None:
+        js = (ROOT / "webpanel/js/index.js").read_text(encoding="utf-8")
+        load = js.split("async function load()", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("ledWizardMaybe();", load)
+        maybe = js.split("function ledWizardMaybe()", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("config.ledSupport !== true", maybe)
+        self.assertIn("config.ledSetupDone !== false", maybe)
+        self.assertIn("Configura a tua fita", js)
+        self.assertIn('data-lw="save">Guardar e concluir', js)
+        self.assertIn('data-lw="skip">Usar predefinição', js)
+        finish = js.split("async function ledWizardFinish(skip)", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('api("/led/set"', finish)
+        self.assertIn("config.ledSetupDone = true;", finish)
+        self.assertIn('"ledSetupDone"', js.split("const READ_ONLY_CONFIG_FIELDS", 1)[1].split("];", 1)[0])
+        offered = js.split("function templateOffered(t)", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("t.v === 11", offered)
+        self.assertIn("config.ledStripPin != null", offered)
+        self.assertIn('{ v: 11, n: "Fita LED" }', js)
+
+    def test_panel_wizard_command_on_node(self) -> None:
+        # Both buttons send setupDone; "save" also sends the four answers.
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is not installed")
+        js = (ROOT / "webpanel/js/index.js").read_text(encoding="utf-8")
+        fn = "function ledWizardCommand(skip)" + js.split("function ledWizardCommand(skip)", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+        script = (
+            "const LW_MAX_LEDS = 600; const f = {};\n"
+            "const $ = (id) => f[id];\n" + fn +
+            "const out = [];\n"
+            "out.push(ledWizardCommand(true));\n"
+            "Object.assign(f, {'lw-n': {value: '144'}, 'lw-lm': {value: '2,5'}, 'lw-type': {value: '3'}, 'lw-ord': {value: '1'}});\n"
+            "out.push(ledWizardCommand(false));\n"
+            "f['lw-n'].value = '0'; out.push(ledWizardCommand(false));\n"
+            "f['lw-n'].value = '60'; f['lw-lm'].value = ''; out.push(ledWizardCommand(false));\n"
+            "console.log(JSON.stringify(out));\n"
+        )
+        result = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+        skip, save, bad, nolimit = json.loads(result.stdout)
+        self.assertEqual(skip, {"setupDone": True})
+        self.assertEqual(save, {"stripType": 3, "leds": 144, "colorOrder": 1, "limit": 2500, "setupDone": True})
+        self.assertIn("err", bad)
+        self.assertEqual(nolimit["limit"], 0)
 
 if __name__ == "__main__":
     unittest.main()

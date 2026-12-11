@@ -146,7 +146,16 @@ const TEMPLATES = [
   { v: 3, m: "actuators", n: "Estore" }, { v: 4, m: "actuators", n: "Portão" },
   { v: 5, m: "han", n: "Contador HAN" }, { v: 6, m: "irrigation", n: "Rega" },
   { v: 7, m: "water_meter", n: "Contador de água" }, { v: 9, n: "Aquecimento Central" }, { v: 10, n: "Termostato" },
+  { v: 11, n: "Fita LED" },
 ];
+/* Which presets this firmware can apply: the boiler ones need BOILER_SUPPORT, and
+   "Fita LED" a board whose strip pin is its own (ledStripPin, the SP803E). */
+function templateOffered(t) {
+  if (!hasModule(t.m)) return false;
+  if (t.v === 9 || t.v === 10) return typeof config !== "undefined" && config && config.boilerSupport === true;
+  if (t.v === 11) return typeof config !== "undefined" && config && config.ledSupport === true && config.ledStripPin != null;
+  return true;
+}
 /* Whether this firmware image carries a module. A newer /config lists the
    modules of the image (`modules`); an older firmware does not, and carries
    them all. A driver or template with no `m` belongs to the base. */
@@ -891,6 +900,7 @@ async function load() {
   fillNewFeatureForm();
   renderIrrigationTab();
   wireFeatureEvents();
+  ledWizardMaybe();
 }
 
 function renderHeader() {
@@ -1682,6 +1692,106 @@ function ledCloseModal() {
   if (ledPeekRaf) { cancelAnimationFrame(ledPeekRaf); ledPeekRaf = 0; }
   ledSig = "";
 }
+
+/* ---------------- first-run strip wizard ---------------- */
+/* A strip the firmware made on its own (the SP803E's LED_STRIP_BOARD template) starts as
+   a WS2812B with 60 LEDs in GRB and /config says ledSetupDone: false. The panel asks
+   once for what differs between strips. Both buttons send setupDone to the strip, so
+   the answer is kept on the device and no browser asks again. The data pin is the
+   board's own and is not asked: clocked and PWM strips, which need more pins, are
+   set from the strip's cog afterwards. */
+var ledWizardShown = false;
+const LW_MAX_LEDS = 600;
+function ledWizardMaybe() {
+  if (ledWizardShown || config.ledSupport !== true || !config.ledStrip || config.ledSetupDone !== false) return;
+  ledWizardShown = true;
+  ledWizardOpen();
+}
+async function ledWizardOpen() {
+  if ($("lw-modal")) return;
+  let s;
+  try { s = await api("/ledstate"); } catch (e) { ledWizardShown = false; return; }
+  if (!s || s.setupDone !== false) return;
+  const info = s.typeInfo || [];
+  const oneWire = info.map((t, i) => i).filter((i) => info[i][0] === 0);
+  const opts = (list, v) => list.map((o) => '<option value="' + o[0] + '"' + (o[0] === v ? " selected" : "") + ">" + esc(o[1]) + "</option>").join("");
+  const pin = (s.pins && s.pins.length ? s.pins : [s.pin])[0];
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.id = "lw-modal";
+  bg.innerHTML =
+    '<div class="modal" role="dialog" aria-modal="true" aria-label="Configura a tua fita">' +
+    '<div class="modal-head"><b>Configura a tua fita</b></div>' +
+    '<p class="note" style="margin:0 2px 12px">A fita já está criada no GPIO' + esc(pin) + " como " +
+    esc((s.types || [])[s.stripType] || "WS2812B") + " com " + esc(s.leds) + " LEDs. Confirma os dados da tua fita " +
+    "ou fica com a predefinição; podes mudar tudo depois na roda dentada da fita.</p>" +
+    '<div class="field"><label>TIPO DE FITA</label><select id="lw-type">' +
+    opts(oneWire.map((i) => [i, (s.types || [])[i] || String(i)]), s.stripType) + "</select></div>" +
+    '<div class="row2"><div class="field"><label>NÚMERO DE LEDS</label><input id="lw-n" type="number" min="1" max="' +
+    LW_MAX_LEDS + '" inputmode="numeric" value="' + esc(s.leds) + '"></div>' +
+    '<div class="field"><label>ORDEM DAS CORES</label><select id="lw-ord">' +
+    opts((s.orders || []).map((n, i) => [i, n]), s.colorOrder) + "</select></div></div>" +
+    '<div class="field"><label>LIMITE DE CORRENTE (A, VAZIO = SEM LIMITE)</label><input id="lw-lm" inputmode="decimal" placeholder="ex.: 2,5" value="' +
+    (s.limit ? String(s.limit / 1000).replace(".", ",") : "") + '"></div>' +
+    '<p class="note" id="lw-msg" style="margin:0 2px 10px"></p>' +
+    '<div class="btns"><button type="button" class="btn p" data-lw="save">Guardar e concluir</button>' +
+    '<button type="button" class="btn" data-lw="skip">Usar predefinição</button></div></div>';
+  document.body.appendChild(bg);
+  ledWizardInfo = info;
+}
+var ledWizardInfo = [];
+/* The firmware's command for each button: "skip" only marks the question answered. */
+function ledWizardCommand(skip) {
+  if (skip) return { setupDone: true };
+  const n = parseInt($("lw-n").value, 10);
+  if (!(n >= 1 && n <= LW_MAX_LEDS)) return { err: "O número de LEDs vai de 1 a " + LW_MAX_LEDS + "." };
+  const raw = String($("lw-lm").value || "").trim().replace(",", ".");
+  const amps = raw ? parseFloat(raw) : 0;
+  if (!(amps >= 0 && amps <= 20)) return { err: "O limite de corrente vai de 0 a 20 A (vazio = sem limite)." };
+  return { stripType: +$("lw-type").value, leds: n, colorOrder: +$("lw-ord").value, limit: Math.round(amps * 1000), setupDone: true };
+}
+async function ledWizardFinish(skip) {
+  const msg = $("lw-msg");
+  if (!msg) return;
+  const o = ledWizardCommand(skip);
+  if (o.err) { msg.className = "note err"; msg.textContent = o.err; return; }
+  const buttons = document.querySelectorAll("#lw-modal [data-lw]");
+  buttons.forEach((b) => { b.disabled = true; });
+  msg.className = "note";
+  msg.textContent = "A guardar…";
+  // The strip starts a few seconds after boot and answers 409 until it has.
+  const until = Date.now() + 20000;
+  for (;;) {
+    try {
+      await api("/led/set", { method: "POST", body: JSON.stringify(o) });
+      break;
+    } catch (e) {
+      if (e && e.status === 409 && Date.now() < until) { await new Promise((r) => setTimeout(r, 1500)); continue; }
+      buttons.forEach((b) => { b.disabled = false; });
+      msg.className = "note err";
+      msg.textContent = "Não foi possível guardar na fita — tenta outra vez.";
+      return;
+    }
+  }
+  config.ledSetupDone = true;
+  if (o.leds !== undefined && config.ledStrip) config.ledStrip.leds = o.leds;
+  const m = $("lw-modal");
+  if (m) m.remove();
+  renderOverview();
+  // The reply carries the state before the main loop applied the command.
+  setTimeout(() => { ledBusy = 0; ledGet(); }, 400);
+  toast(skip ? "Predefinição da fita mantida" : "Fita configurada", "ok");
+}
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-lw]");
+  if (b && !b.disabled) ledWizardFinish(b.dataset.lw === "skip");
+});
+document.addEventListener("change", (ev) => {
+  // Each chip has a usual colour order; picking the chip suggests it.
+  if (ev.target.id !== "lw-type") return;
+  const ti = ledWizardInfo[+ev.target.value];
+  if (ti && ti[2] != null && $("lw-ord")) $("lw-ord").value = ti[2];
+});
 document.addEventListener("click", (ev) => {
   if (ev.target.closest("[data-led-cog]")) { ledOpenModal(); return; }
   if (ev.target.closest("[data-led-close]") || ev.target.id === "led-modal") { ledCloseModal(); return; }
@@ -2850,8 +2960,7 @@ function renderPinout() {
   $("pin-right").innerHTML = draw(all.slice(half), true);
   $("pin-board").textContent = config.backupVariant || config.mcu || "—";
   $("pin-mcu").textContent = (usable.length + inputOnly.length) + " pinos";
-  $("tpl-btns").innerHTML = TEMPLATES.filter((t) => hasModule(t.m) &&
-    ((typeof config !== "undefined" && config && config.boilerSupport === true) || (t.v !== 9 && t.v !== 10))).map((t) =>
+  $("tpl-btns").innerHTML = TEMPLATES.filter(templateOffered).map((t) =>
     '<button class="btn" data-tpl="' + t.v + '">' + esc(t.n) + "</button>").join("");
 }
 
@@ -3386,7 +3495,7 @@ function configError(e) {
 const READ_ONLY_CONFIG_FIELDS = ["chipId", "mqttConnected", "cloudConfigured", "cloudConnected",
   "clockSynced", "clockNow", "ota", "freeHeap", "heapFrag", "maxFreeBlock", "uptime", "bootId",
   "resetReason", "sketchSize", "freeSketchSpace", "usablePins", "inputOnlyPins", "outInPins",
-  "ledSupport", "ledStripPin", "boilerSupport", "deyeSupport", "deyeBleSupport", "modules", "firmware", "buildDate", "mcu",
+  "ledSupport", "ledStripPin", "ledSetupDone", "boilerSupport", "deyeSupport", "deyeBleSupport", "modules", "firmware", "buildDate", "mcu",
   "mac", "signal", "backupVariant", "irrigation", "unsupportedFeatures"];
 
 async function save() {

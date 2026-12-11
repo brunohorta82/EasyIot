@@ -3,6 +3,9 @@
 #include "Actuatores.h"
 #include "Sensors.h"
 bool templateSelect(enum Template _template);
+/** Can this build apply the template? The one check every template id goes
+ *  through (panel, restore, templateSelect); NO_TEMPLATE is not a template. */
+bool templateAvailable(int templateId);
 void prepareTofSense();
 void preparePzem(String name, unsigned int tx, unsigned int rx, int hwAddress, SensorDriver driver);
 int prepareNewFeature(String name, unsigned int input1, unsigned int input2, int driverCode);
