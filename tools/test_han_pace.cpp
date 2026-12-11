@@ -39,7 +39,8 @@ struct Request
 
 struct Meter
 {
-  static constexpr uint16_t PROFILE = 0xFFFF;
+  // Enumerators, not static members: C++11 would want those defined out of class.
+  enum : uint16_t { PROFILE = 0xFFFF };
   uint32_t now = 0;
   uint32_t latency = 120;  // a real answer at 9600 baud
   uint32_t timeout = 2000; // ModbusMaster::ku16MBResponseTimeout
@@ -52,7 +53,7 @@ struct Meter
   uint16_t buffer[64] = {};
   uint8_t lastIndex = 0;
 
-  static const uint8_t ku8MBSuccess = 0x00;
+  enum : uint8_t { ku8MBSuccess = 0x00 };
 
   uint8_t transact(uint16_t address)
   {
