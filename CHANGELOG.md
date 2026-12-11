@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- The LED strip and KNX now build independently: `LED_STRIP` with `NO_KNX`
+  compiles (it was an `#error`, because `src/LedStrip.cpp` included and called
+  the KNX stack without a guard), and KNX without `LED_STRIP` keeps compiling,
+  on ESP32, ESP32-C3 and ESP32-C6. Without KNX the strip keeps its stored KNX
+  address (loaded, saved and shown, as an actuator's is) but never touches the
+  bus. No change in any released build: every env that has the strip also has
+  KNX, and the strip's KNX behaviour there is unchanged.
+
 ### Fixed
 
 - A stored feature this build cannot run (a sensor driver left out of the
