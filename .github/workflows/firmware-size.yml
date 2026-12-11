@@ -92,6 +92,13 @@ jobs:
           set -o pipefail
           pio run -e "$ENV_NAME" 2>&1 | tee "$RUNNER_TEMP/build-head.log"
 
+      # The C6 envs have no post-build hook, so the module check runs here for
+      # every env (include/Features.h, tools/check_flavor_symbols.py).
+      - name: Check the image's modules (this PR)
+        run: |
+          ELF=$(ls ".pio/build/$ENV_NAME"/*.elf | head -n 1)
+          python3 tools/check_flavor_symbols.py --env "$ENV_NAME" --elf "$ELF" --nm auto
+
       - name: Measure (this PR)
         run: |
           python3 tools/size_report.py measure --env "$ENV_NAME" \

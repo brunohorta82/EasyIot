@@ -1259,6 +1259,8 @@ bool ConfigOnofre::backup(JsonVariant &root)
   JsonVariant irrigationRoot = root["irrigation"].to<JsonObject>();
   irrigation.jsonBody(irrigationRoot);
   irrigationRoot.remove("running");
+  // An image without the scheduler hands out the stored programs as stored.
+  irrigation.keptSchedule(irrigationRoot);
   return complete;
 }
 

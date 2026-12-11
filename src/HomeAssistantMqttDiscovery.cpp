@@ -1022,10 +1022,6 @@ namespace
 
 void createHaIrrigation()
 {
-#ifndef WITH_IRRIGATION
-  // This firmware carries no scheduler (see Irrigation.cpp): nothing to describe.
-  return;
-#else
   if (!mqttConnected() || !deviceHasValves())
     return;
 
@@ -1059,6 +1055,26 @@ void createHaIrrigation()
     publishHaConfig("sensor", uniqueId, doc);
   }
 
+#ifndef WITH_IRRIGATION
+  // No scheduler in this image (Irrigation.cpp): the valves and their closing
+  // time stay, and the entities of the scheduler a previous image described go
+  // away rather than linger as buttons that do nothing.
+  // Formats in flash (PSTR): static RAM is what the ESP8266 is short of.
+  char topic[96];
+  const char *const prefix = constantsMqtt::homeAssistantAutoDiscoveryPrefix;
+  snprintf_P(topic, sizeof(topic), PSTR("%s/binary_sensor/%s_irrigation_running/config"), prefix, config.chipId);
+  publishOnMqtt(topic, "", false);
+  snprintf_P(topic, sizeof(topic), PSTR("%s/button/%s_irrigation_stop/config"), prefix, config.chipId);
+  publishOnMqtt(topic, "", false);
+  snprintf_P(topic, sizeof(topic), PSTR("%s/number/%s_irrigation_max_zones/config"), prefix, config.chipId);
+  publishOnMqtt(topic, "", false);
+  for (uint8_t id = 1; id <= 8; id++)
+  {
+    snprintf_P(topic, sizeof(topic), PSTR("%s/button/%s_irrigation_run_%u/config"), prefix, config.chipId,
+               (unsigned)id);
+    publishOnMqtt(topic, "", false);
+  }
+#else
   {
     JsonDocument doc;
     JsonObject object = doc.to<JsonObject>();

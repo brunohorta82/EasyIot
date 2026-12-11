@@ -219,6 +219,11 @@ function renderIrrigationTab() {
     { enabled: true, skipOnRain: true, maxConcurrentZones: 1, programs: [] };
   irrDirty = false;
   $("irr-save").disabled = true;
+  // Without the scheduler in the image the programs are only shown: they stay
+  // stored on the board and run again on an image that has it.
+  const sched = hasModule("irrigation");
+  $("irr-programs-note").classList.toggle("hide", !sched);
+  $("irr-prog-btns").classList.toggle("hide", !sched);
   renderIrrStatus();
   renderIrrZones();
   renderIrrPrograms();
@@ -271,6 +276,12 @@ function refreshIrrRunning() {
 }
 
 function renderIrrStatus() {
+  if (!hasModule("irrigation")) {
+    $("irr-status").innerHTML = '<div class="card irr-state"><div class="note" style="margin:0">' +
+      "O agendador de rega não está disponível nesta versão do firmware. " +
+      "As válvulas continuam a abrir e fechar à mão, como qualquer relé.</div></div>";
+    return;
+  }
   const run = irrigation.running;
   const rain = (config.features || []).find((f) => f.driver === "RAIN");
   const raining = rain ? /rain/i.test(String(rain.state)) : false;
@@ -417,6 +428,17 @@ function cssEscape(value) {
 
 function renderIrrPrograms() {
   const list = irrigation.programs || [];
+  if (!hasModule("irrigation")) {
+    $("irr-programs").innerHTML = list.length
+      ? list.map((prog, i) => '<div class="card irr-prog unsupported"><div class="irr-prog-head"><b>Programa ' +
+          (i + 1) + '</b><span class="feature-badge kind-unsupported">INDISPONÍVEL</span></div>' +
+          '<div class="note">' + ((prog.zones || []).length && prog.weekdays ? programSummary(prog) : "Sem zonas ou dias.") +
+          "</div></div>").join("") +
+        '<p class="note" style="margin:10px 2px 0">Não disponível nesta versão do firmware. Os programas ficam ' +
+        "guardados no equipamento e voltam a correr numa versão com rega.</p>"
+      : '<div class="note">O agendador de rega não está disponível nesta versão do firmware.</div>';
+    return;
+  }
   $("irr-programs").innerHTML = list.length ? list.map((prog, i) => {
     // A program with no zones or no days is silently dead; say so where the
     // total would be, which is where the eye already goes.
