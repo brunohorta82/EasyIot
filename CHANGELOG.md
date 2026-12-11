@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [9.254] - 2026-12-11
 
 ### Changed
 
@@ -14,8 +14,10 @@ All notable changes to this project are documented in this file.
 
 ### Para testers
 
-- A imagem HAN do ESP8266 passa a só ler o contador.
-- Quem usa uma placa HAN para relés, KNX ou sensores deve instalar a imagem normal do ESP8266 em «Atualizar por ficheiro»; a configuração mantém-se.
+- A imagem HAN do ESP8266 passa a só ler o contador (e o sensor de temperatura e humidade da própria placa), por isso fica muito mais leve e com mais memória livre.
+- Quem usa uma placa HAN para relés, KNX ou sensores deve instalar a imagem normal do ESP8266 em «Atualizar por ficheiro» (painel da placa, Sistema › Firmware); a configuração mantém-se e as funções voltam.
+- Até lá, as funções que a imagem HAN não tem ficam guardadas na placa e aparecem a cinzento como indisponíveis; na app deixam de aparecer, com as partilhas e a Alexa, até a placa voltar à imagem normal.
+- O painel da placa passa a mostrar só as funções e os modelos que a imagem instalada suporta.
 
 ## [9.253] - 2026-12-11
 
