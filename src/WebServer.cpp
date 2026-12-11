@@ -839,8 +839,11 @@ void loadAPI()
     }
     JsonDocument document;
     JsonVariant root = document.to<JsonObject>();
-    config.backup(root);
-    if (document.overflowed())
+    // A backup that could not read the kept features back from the stored
+    // file is refused like one that ran out of memory: same answer, no new
+    // string in the ESP8266's static RAM.
+    const bool complete = config.backup(root);
+    if (!complete || document.overflowed())
     {
       config.endFeatureAccess();
       request->send(errorResponse("Not enough memory to create backup", 507));

@@ -179,6 +179,77 @@ static std::string persist(const std::string &oldFile, const Loaded &live,
   return out + "]}";
 }
 
+// GET /backup: the live features as the firmware serializes them (here: as
+// they are), then the kept ones exactly as stored, without the "unsupported"
+// flag GET /config adds.
+static std::string backup(const std::string &file, const Loaded &live)
+{
+  std::string out = "{\"format\":\"easyiot-backup\",\"version\":1,"
+                    "\"target\":{\"mcu\":\"ESP8266\"},\"configuration\":{\"templateId\":5,"
+                    "\"nodeId\":\"quadro\",\"features\":[";
+  bool first = true;
+  for (const auto &raw : live.running)
+  {
+    out += first ? "" : ",";
+    out += raw;
+    first = false;
+  }
+  if (live.keptFeatures)
+  {
+    size_t at = 0;
+    std::string element;
+    const bool complete = storedfeatures::forEachStoredFeature(
+        [&]() -> int { return at < file.size() ? static_cast<unsigned char>(file[at++]) : -1; },
+        element,
+        [&](const std::string &raw)
+        {
+          if (runsHere(raw))
+            return true;
+          out += first ? "" : ",";
+          out += raw;
+          first = false;
+          return true;
+        });
+    CHECK(complete);
+  }
+  return out + "]},\"irrigation\":{\"enabled\":false,\"skipOnRain\":false,\"programs\":[]}}";
+}
+
+// POST /restore, then the reboot that applies it: every feature of the backup
+// is checked, the ones this build runs as before (the fixture always passes
+// those checks) and the others written back as they came, unchecked. The
+// result is the configuration file the next boot loads.
+static std::string restore(const std::string &backupFile)
+{
+  const std::string configuration = backupFile.substr(backupFile.find("\"configuration\":") + 16);
+  std::string out = "{\"templateId\":5,\"nodeId\":\"quadro\",\"features\":[";
+  bool first = true;
+  size_t at = 0;
+  std::string element;
+  const bool complete = storedfeatures::forEachStoredFeature(
+      [&]() -> int { return at < configuration.size() ? static_cast<unsigned char>(configuration[at++]) : -1; },
+      element,
+      [&](const std::string &raw)
+      {
+        CHECK(!stringField(raw, "id").empty());
+        CHECK(raw.find("\"unsupported\"") == std::string::npos);
+        out += first ? "" : ",";
+        out += raw;
+        first = false;
+        return true;
+      });
+  CHECK(complete);
+  return out + "]}";
+}
+
+static std::string readFile(const char *path)
+{
+  std::ifstream in(path, std::ios::binary);
+  std::stringstream text;
+  text << in.rdbuf();
+  return text.str();
+}
+
 static bool hasId(const std::vector<std::string> &raws, const std::string &id)
 {
   for (const auto &raw : raws)
@@ -300,13 +371,49 @@ static void removingItWorks()
   CHECK(saved.find("123future") == std::string::npos);
 }
 
+static void aBackupCarriesItAsStored()
+{
+  const std::string file = original();
+  const Loaded loaded = load(file);
+  const std::string copy = backup(file, loaded);
+  // Running or kept, the meter is in the copy, exactly as stored, and so is
+  // the feature from a newer firmware.
+  CHECK(copy.find(kHan) != std::string::npos);
+  CHECK(copy.find(kFuture) != std::string::npos);
+  CHECK(copy.find(kRelay) != std::string::npos);
+  CHECK(copy.find("\"unsupported\"") == std::string::npos);
+}
+
+static void restoring(const char *path)
+{
+  // Restore a backup taken on a build without HAN on this build.
+  const std::string copy = readFile(path);
+  CHECK(copy.find(kHan) != std::string::npos);
+  const std::string restored = restore(copy);
+  const Loaded loaded = load(restored);
+  CHECK(hasId(loaded.running, "123luz7"));
+  CHECK(hasId(loaded.running, "123dht122"));
+  CHECK(!hasId(loaded.running, "123future"));
+  CHECK(loaded.keptFeatures);
+  bool running = false;
+  for (const auto &raw : loaded.running)
+    if (raw == kHan)
+      running = true;
+  // With the reader, the meter runs, unchanged; without it, it is kept.
+  CHECK(running == kHanBuilt);
+  // And the next edit on this build keeps it again, byte for byte.
+  bool stillKept = false;
+  const std::string saved = persist(restored, loaded, {}, stillKept);
+  CHECK(saved.find(kHan) != std::string::npos);
+  CHECK(saved.find(kFuture) != std::string::npos);
+  CHECK(stillKept);
+  std::printf("restore: HAN %s\n", running ? "runs" : "kept");
+}
+
 static void movingBack(const char *path)
 {
   // Read what the build without HAN saved: the meter runs again, unchanged.
-  std::ifstream in(path, std::ios::binary);
-  std::stringstream text;
-  text << in.rdbuf();
-  const std::string saved = text.str();
+  const std::string saved = readFile(path);
   CHECK(!saved.empty());
   const Loaded loaded = load(saved);
   bool found = false;
@@ -322,6 +429,10 @@ int main(int argc, char **argv)
   {
     movingBack(argv[2]);
   }
+  else if (argc == 3 && std::string(argv[1]) == "--restore")
+  {
+    restoring(argv[2]);
+  }
   else
   {
     scannerReturnsEveryElementVerbatim();
@@ -329,6 +440,13 @@ int main(int argc, char **argv)
     loadKeepsTheFeatureOutOfTheLiveGraph();
     anEditKeepsItByteForByte();
     removingItWorks();
+    aBackupCarriesItAsStored();
+    if (argc == 3 && std::string(argv[1]) == "--write-backup")
+    {
+      // The backup a build without HAN hands out, for both builds to restore.
+      const std::string file = original();
+      std::ofstream(argv[2], std::ios::binary) << backup(file, load(file));
+    }
     if (argc == 3 && std::string(argv[1]) == "--write-saved")
     {
       // The file a build without HAN writes after an edit, for the other build.

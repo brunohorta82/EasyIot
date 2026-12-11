@@ -88,7 +88,9 @@ public:
   // CONTROL VARIABLES
   int featureIds = 0;
   void json(JsonVariant &root, bool allFields);
-  void backup(JsonVariant &root);
+  /** The non-secret backup, kept features included as stored. False when the
+   *  stored file could not be read for them: the copy would be incomplete. */
+  bool backup(JsonVariant &root);
   ConfigUpdateResult update(JsonObject &root, JsonVariant &responseRoot);
   ConfigUpdateResult stageRestore(JsonObject &root);
   /** Writes the configuration. A stored feature this build cannot run (see

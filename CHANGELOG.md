@@ -14,10 +14,18 @@ All notable changes to this project are documented in this file.
   `GET /config` with `unsupported: true`, shown greyed out in the panel, and
   removable through `featuresToRemove`. The same file on a build that has the
   module runs it again with no change. No extra ESP8266 static RAM.
+- The device backup (`GET /backup`) now includes those kept features, exactly
+  as stored, and `POST /restore` writes them back unchanged instead of refusing
+  the whole backup: on a build that has their module they run, on one that does
+  not they stay kept (greyed out), by the same test the loader applies. The
+  chip-family check of the restore and the panel's variant check (only when the
+  variant is known) are unchanged. A backup whose kept features cannot be read
+  back from the stored file is refused (507) rather than handed out incomplete.
 
 ### Para testers
 
 - Uma função que esta versão do firmware não suporta fica guardada e aparece a cinzento («Não disponível nesta versão do firmware»), e já não impede de guardar as outras alterações.
+- A cópia de segurança da configuração passa a incluir essas funções guardadas, e a recuperação devolve-as tal como estavam: numa versão do firmware que as suporte voltam a funcionar, numa que não as suporte ficam guardadas a cinzento.
 
 ## [9.250] - 2026-12-11
 

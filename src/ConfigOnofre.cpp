@@ -1025,7 +1025,7 @@ bool ConfigOnofre::persist(const std::vector<String> *forget)
   return true;
 }
 
-void ConfigOnofre::backup(JsonVariant &root)
+bool ConfigOnofre::backup(JsonVariant &root)
 {
   root["format"] = "easyiot-backup";
   root["version"] = 1;
@@ -1114,10 +1114,21 @@ void ConfigOnofre::backup(JsonVariant &root)
     for (auto pin : sensor.inputs)
       inputs.add(pin);
   }
+  // Last, the features this build cannot run (load() left them out of the
+  // live graph), as the exact text they are stored with and without the
+  // "unsupported" flag GET /config adds: restored on a build that has their
+  // module they run, restored on one that does not they are kept again. A
+  // file that cannot be read through to the end fails the backup rather than
+  // hand out a copy that quietly lacks a feature.
+  bool complete = true;
+  if (keptFeatures)
+    complete = forEachKeptFeature(*this, [&](const String &raw, JsonObjectConst)
+                                  { return features.add(serialized(raw)); });
 
   JsonVariant irrigationRoot = root["irrigation"].to<JsonObject>();
   irrigation.jsonBody(irrigationRoot);
   irrigationRoot.remove("running");
+  return complete;
 }
 
 ConfigOnofre &ConfigOnofre::reloadFeatures()
@@ -1869,6 +1880,7 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
   restoredConfig["apiPassword"] = apiPassword;
 
   std::vector<FeaturePinPlan> plans;
+  std::vector<String> keptIds;
   std::vector<String> valveIds;
   JsonArray storedFeatures = restoredConfig["features"].to<JsonArray>();
   for (JsonVariantConst featureValue : featuresValue.as<JsonArrayConst>())
@@ -1884,11 +1896,29 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
     for (const auto &plan : plans)
       if (plan.id.equals(id))
         return ConfigUpdateResult::INVALID_REQUEST;
+    for (const auto &keptId : keptIds)
+      if (keptId.equals(id))
+        return ConfigUpdateResult::INVALID_REQUEST;
 
     const String group = feature["group"] | "";
     JsonVariantConst driverValue = feature["driver"];
-    if (!driverValue.is<unsigned int>())
+    const bool knownGroup = group.equals("ACTUATOR") || group.equals("SENSOR");
+    if (group.isEmpty() || (knownGroup && !driverValue.is<unsigned int>()))
       return ConfigUpdateResult::INVALID_REQUEST;
+
+    // A feature this build cannot run (a module left out of this image, a pin
+    // this board lacks, a group a newer firmware wrote) is written back as it
+    // was backed up, by the same test load() applies: it claims no pin and is
+    // not validated here, load() keeps it out of the live graph and every save
+    // carries it over, as with any stored feature. The same backup restored on
+    // a build that has its module goes through the checks below and runs.
+    if (!storedFeatureRuns(*this, feature))
+    {
+      if (!storedFeatures.add(feature))
+        return ConfigUpdateResult::PERSISTENCE_FAILED;
+      keptIds.push_back(id);
+      continue;
+    }
 
     FeaturePinPlan plan;
     plan.id = id;
