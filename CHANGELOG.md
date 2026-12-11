@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [9.253] - 2026-12-11
 
 ### Changed
 
@@ -12,11 +12,10 @@ All notable changes to this project are documented in this file.
 
 ### Para testers
 
-- Placas HAN: quem tem um contador Janz GPRS deve ver menos falhas de leitura, porque a placa passa a esperar 35 segundos depois de um erro antes de voltar a perguntar ao contador.
-- Placas HAN: os dados do contador passam a trazer o campo «meter» com o modelo do contador, e convém confirmar que o modelo indicado é mesmo o vosso.
-- Na EasyHAN, o LED fica agora aceso depois de qualquer erro e só apaga quando o contador volta a responder bem.
-- Na EasyHAN com contador monofásico, o LED não deve ficar aceso de forma permanente quando as leituras estão a chegar.
-- Quem tem uma placa HAN deve confirmar que as leituras continuam a chegar ao mesmo ritmo de antes.
+- Contadores Janz GPRS: depois de um erro de leitura, a placa HAN passa a esperar 35 segundos antes de voltar a perguntar, para o contador não bloquear a porta HAN.
+- A placa HAN passa a mostrar qual é o contador que encontrou (campo «meter» nos dados); convém confirmar que o modelo indicado é mesmo o vosso.
+- Na EasyHAN, o LED fica aceso depois de qualquer erro e pisca a cada resposta boa do contador.
+- Obrigado ao nikito7 pelas explicações sobre os contadores.
 
 ## [9.252] - 2026-12-11
 
