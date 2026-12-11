@@ -1,22 +1,25 @@
 #!/usr/bin/env python3
-"""Prove from the linked ELF that a flavor image carries only its modules.
+"""Prove from the linked ELF that an image carries only its modules.
 
 An env built with FEATURES_EXPLICIT (include/Features.h) names the modules it
 carries; everything else must be absent from the image, not merely unused.
-This reads the ELF's symbol table with nm and fails when a symbol of a module
-the flavor leaves out is linked in, or when a symbol the flavor must have is
-missing (which also catches an nm that printed nothing).
+An env still on the legacy NO_<MODULE> flags lists only the modules it must
+leave out (the irrigation scheduler, which only the OnOfre Rega carries). This reads the ELF's symbol table with nm and fails when a
+symbol of a module the image leaves out is linked in, or when a symbol the
+image must have is missing (which also catches an nm that printed nothing).
 
-tools/post_extra_script.py runs it after every build of a listed env, so the
-firmware size workflow, which builds them on every pull request, runs it too.
+tools/post_extra_script.py runs it after every build of a listed env that has
+that hook; the firmware size workflow runs it after every build, C6 included.
 
     python3 tools/check_flavor_symbols.py --env ESP8266-HAN_RELEASE \\
-        --elf .pio/build/ESP8266-HAN_RELEASE/firmware.elf --nm xtensa-lx106-elf-nm
+        --elf .pio/build/ESP8266-HAN_RELEASE/firmware.elf --nm auto
 """
 
 from __future__ import annotations
 
 import argparse
+import glob
+import os
 import re
 import subprocess
 import sys
@@ -25,11 +28,14 @@ import sys
 MODULE_SYMBOLS: dict[str, str] = {
     "actuators": r"\bActuator::|\bShutters\b|Button2|actuatoresCallback|createHaSwitch",
     "knx": r"(?i)knx",
+    "han": r"\bModbusMaster::|\bhanpace::",
     "pzem": r"(?i)pzem",
-    "irrigation": r"\bIrrigationProgram\b|Irrigation::(startPendingZones|raining|closeActiveZones|zoneCountdown)\b",
+    # The scheduler only: closeActiveZones/zoneCountdown/isRunningZone serve the
+    # valves on every image (Irrigation.cpp) and are not its symbols.
+    "irrigation": r"\bIrrigationProgram\b|Irrigation::(startPendingZones|raining)\b",
     "oled": r"Adafruit_SSD1306|Adafruit_GFX",
     "sensors_basic": r"\bDHT::|DallasTemperature|\bOneWire\b|\bNewPing\b",
-    "sensors_i2c": r"\bLTR303\b",
+    "sensors_i2c": r"\bLTR303\b|\bltr303::",
     "water_meter": r"Sensor::ldcWater",
     "presence_ld": r"\bld2412::",
     "ld2410": r"\bld2410\b",
@@ -38,15 +44,61 @@ MODULE_SYMBOLS: dict[str, str] = {
 }
 
 # What each flavor env carries. The base (Wi-Fi, MQTT, cloud, panel, OTA, ...)
-# is not listed: it is in every image.
+# is not listed: it is in every image. "modules": the image carries these and
+# nothing else (FEATURES_EXPLICIT). "without": a legacy env, which must leave
+# these out and may carry anything else.
+BASE_SYMBOL = r"\bConfigOnofre::"
+IRRIGATION_SCHEDULER = r"Irrigation::startPendingZones\b"
+
 FLAVORS: dict[str, dict[str, object]] = {
     "ESP8266-HAN_RELEASE": {
         "modules": {"han"},
         # The HAN reader itself, so an empty symbol table can never pass.
         "required": [r"ModbusMaster::", r"hanpace::"],
     },
+    # The generic ESP8266: everything but the HAN reader, the OLED display and
+    # the irrigation scheduler (Bruno, 11 Dec 2026).
+    "ESP8266_RELEASE": {
+        "modules": set(MODULE_SYMBOLS) - {"han", "oled", "irrigation"},
+        "required": [r"\bActuator::", r"ESPKNXIP::"],
+    },
+    # The OnOfre Rega is the one image that runs the scheduler.
+    "ESP32C6_IRRIGATION": {
+        "without": set(),
+        "required": [IRRIGATION_SCHEDULER],
+    },
 }
 FLAVORS["ESP8266-HAN_DEBUG"] = FLAVORS["ESP8266-HAN_RELEASE"]
+FLAVORS["ESP8266_TEST"] = FLAVORS["ESP8266_RELEASE"]
+FLAVORS["ESP8266_DEBUG"] = FLAVORS["ESP8266_RELEASE"]
+FLAVORS["ESP32C6_IRRIGATION_DEBUG"] = FLAVORS["ESP32C6_IRRIGATION"]
+
+# Every other ESP32-family image: the garden valves are plain relays there and
+# the irrigation scheduler is left out.
+WITHOUT_IRRIGATION = (
+    "ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG", "ESP32_4M_RELEASE", "ESP32_4M_DEBUG",
+    "ESP32_SP803E_RELEASE", "ESP32C3_HAN", "ESP32C3_LED_RELEASE", "ESP32C3_LED_DEBUG",
+    "ESP32C6_WATER", "ESP32C6_WATER_DEBUG", "ESP32C6_NANO_WATER", "ESP32C6_NANO_WATER_DEBUG",
+    "ESP32C6_NANO_TOFSENSE_DEBUG", "ESP32C6_DEYE_BLE_BENCH", "ESP32C6_DEYE_8M",
+    "ESP32C6_EASYHAN_RELEASE", "ESP32C6_UNITC6L_WATER",
+)
+for _env in WITHOUT_IRRIGATION:
+    FLAVORS[_env] = {"without": {"irrigation"}, "required": [BASE_SYMBOL]}
+
+
+def find_nm(elf: str) -> str:
+    """The toolchain nm for an ELF's architecture, from the PlatformIO packages."""
+    with open(elf, "rb") as handle:
+        header = handle.read(20)
+    machine = int.from_bytes(header[18:20], "little") if len(header) >= 20 else 0
+    pattern = {94: "xtensa-*-elf-nm", 243: "riscv32-*-elf-nm"}.get(machine)
+    if pattern:
+        roots = [os.environ.get("PLATFORMIO_CORE_DIR", ""), os.path.expanduser("~/.platformio")]
+        for root in filter(None, roots):
+            found = sorted(glob.glob(os.path.join(root, "packages", "*", "bin", pattern)))
+            if found:
+                return found[0]
+    return "nm"
 
 
 def symbols(elf: str, nm: str) -> list[str]:
@@ -69,9 +121,12 @@ def check(env: str, names: list[str]) -> list[str]:
     if flavor is None:
         return []
     problems = []
-    carried = flavor["modules"]
+    if "modules" in flavor:
+        left_out = set(MODULE_SYMBOLS) - set(flavor["modules"])
+    else:
+        left_out = set(flavor["without"])
     for module, pattern in MODULE_SYMBOLS.items():
-        if module in carried:
+        if module not in left_out:
             continue
         found = sorted({name for name in names if re.search(pattern, name)})
         if found:
@@ -87,17 +142,22 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--env", required=True)
     parser.add_argument("--elf", required=True)
-    parser.add_argument("--nm", default="nm")
+    parser.add_argument("--nm", default="nm", help="the nm to use, or 'auto' to find the toolchain's")
     args = parser.parse_args(argv)
     if args.env not in FLAVORS:
         print(f"{args.env}: not a flavor env, nothing to check")
         return 0
-    problems = check(args.env, symbols(args.elf, args.nm))
+    nm = find_nm(args.elf) if args.nm == "auto" else args.nm
+    problems = check(args.env, symbols(args.elf, nm))
     for problem in problems:
         print(f"[FAIL] {problem}")
     if problems:
         return 1
-    print(f"[OK] {args.env}: only the modules {sorted(FLAVORS[args.env]['modules'])} besides the base")
+    flavor = FLAVORS[args.env]
+    if "modules" in flavor:
+        print(f"[OK] {args.env}: only the modules {sorted(flavor['modules'])} besides the base")
+    else:
+        print(f"[OK] {args.env}: none of {sorted(flavor['without'])}")
     return 0
 
 

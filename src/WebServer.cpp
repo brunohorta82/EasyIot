@@ -12,6 +12,9 @@
 #include "Irrigation.h"
 #include "DeviceLog.h"
 #include "BodySpool.h"
+#ifndef ESP8266
+#include "OtaWatchdog.h"
+#endif
 #include "LedStrip.h"
 #include "SetupPortal.h"
 #if defined(ESP32) && defined(BOILER_SUPPORT)
@@ -99,21 +102,20 @@ OtaStatus otaStatus;
 
 namespace
 {
-// Every target journals the reason when it has to reboot to recover from a
-// failed update: the ESP8266 always does, the ESP32 family when its listener
-// would not come back.
+// Every target reboots after a failed update and journals the reason first, so
+// the panel can still show it after the reboot.
 constexpr const char *kOtaFailurePath = "/.ota-failure";
 constexpr const char *kOtaFailureTempPath = "/.ota-failure.tmp";
 }
 
-bool storeOtaFailureForRestart()
+static bool storeOtaFailureTextForRestart(const char *text)
 {
   LittleFS.remove(kOtaFailureTempPath);
   File file = LittleFS.open(kOtaFailureTempPath, "w");
   if (!file)
     return false;
-  const size_t length = strnlen(otaStatus.error, sizeof(otaStatus.error) - 1);
-  const bool written = file.write(reinterpret_cast<const uint8_t *>(otaStatus.error), length) == length;
+  const size_t length = strnlen(text, sizeof(otaStatus.error) - 1);
+  const bool written = file.write(reinterpret_cast<const uint8_t *>(text), length) == length;
   file.close();
   if (!written)
   {
@@ -128,6 +130,27 @@ bool storeOtaFailureForRestart()
   }
   return true;
 }
+
+bool storeOtaFailureForRestart()
+{
+  return storeOtaFailureTextForRestart(otaStatus.error);
+}
+
+#ifndef ESP8266
+// Written before the download and replaced by the real outcome after it, so a
+// board reset in the middle -- by the update watchdog or by its power -- tells
+// the panel what happened instead of coming back with nothing to say.
+bool journalOtaInterruption()
+{
+  return storeOtaFailureTextForRestart("Atualização interrompida: o equipamento reiniciou a meio");
+}
+
+void clearOtaFailureJournal()
+{
+  LittleFS.remove(kOtaFailureTempPath);
+  LittleFS.remove(kOtaFailurePath);
+}
+#endif
 
 void restoreOtaFailureStatus()
 {
@@ -241,8 +264,14 @@ AutoUpdateResult performUpdate()
   ESPhttpUpdate.onProgress([](int done, int total)
                            { otaStatus.percent = total > 0 ? (int)((int64_t)done * 100 / total) : 0; });
 #else
+  // The restart is the caller's (main.cpp): it records why in the restart
+  // report and runs under the update watchdog. The library's own restart did
+  // neither, and a board that stalled there needed its power cut.
+  httpUpdate.rebootOnUpdate(false);
   httpUpdate.onProgress([](int done, int total)
-                        { otaStatus.percent = total > 0 ? (int)((int64_t)done * 100 / total) : 0; });
+                        {
+                          otawatchdog::feed();
+                          otaStatus.percent = total > 0 ? (int)((int64_t)done * 100 / total) : 0; });
 #endif
   const String otaUrl = String(constanstsCloudIO::otaUrl);
   const bool useHttps = otaUrl.startsWith("https://");
@@ -310,7 +339,12 @@ AutoUpdateResult performUpdate()
     WiFiClientSecure client;
     client.setInsecure();
 #ifdef ESP32
+    // Two minutes by default, longer than the update watchdog: a server that
+    // accepts and then stalls must come back as an error the panel can show.
+    client.setHandshakeTimeout(otawatchdog::kTlsHandshakeTimeoutSeconds);
+    otawatchdog::feed();
     ret = httpUpdate.update(client, otaUrl, String(VERSION));
+    otawatchdog::feed();
 #endif
 #endif
   }

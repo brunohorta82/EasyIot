@@ -2022,17 +2022,24 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             routines,
             r"if\s*\(\s*config\.takeAutoUpdateRequest\s*\(\s*\)\s*\)",
         )
+        # ESP32 family: the outcome is journaled (cleared on success) and the
+        # board restarts under the update watchdog. Reopening the listener
+        # instead left boards that had stopped their network clients for the
+        # update with no way back but a power cut.
         self.assertOrdered(
             ota,
+            "performUpdate();",
+            "#ifndef ESP8266",
+            "clearOtaFailureJournal();",
+            'restartAfterUpdate("atualizacao concluida");',
+            "storeOtaFailureForRestart()",
+            'restartAfterUpdate("atualizacao falhou");',
+            "#else",
             "config.endFeatureAccess();",
-            "#ifdef ESP8266",
             "storeOtaFailureForRestart()",
             "config.requestRestart(",
-            "#else",
-            "if (!startWebserver())",
-            "storeOtaFailureForRestart();",
-            "config.requestRestart(",
         )
+        self.assertNotIn("startWebserver()", ota)
         self.assertNotIn("config.requestReloadWifi();", ota)
 
     def test_esp8266_ota_closes_listener_and_journals_failure(self) -> None:
@@ -2044,7 +2051,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             "server.end();",
         )
 
-        store = block_after(self.server, r"bool\s+storeOtaFailureForRestart\s*\(")
+        store = block_after(self.server, r"static\s+bool\s+storeOtaFailureTextForRestart\s*\(")
         self.assertOrdered(
             store,
             'LittleFS.open(kOtaFailureTempPath, "w")',

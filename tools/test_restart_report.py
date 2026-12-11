@@ -78,10 +78,14 @@ class RestartReportWiringTest(unittest.TestCase):
 
     def test_armed_right_before_the_restart(self) -> None:
         main = _read("src", "main.cpp")
-        arm = main.index("restartreport::arm(config.restartReason());")
+        arm = main.index("restartreport::arm(reason);")
         restart = main.index("ESP.restart();", arm)
         self.assertLess(restart - arm, 200)
         self.assertEqual(main.count("ESP.restart();"), 1, "every restart goes through the armed path")
+        # A requested restart, and the end of an update on the ESP32 family
+        # (where the update library no longer restarts by itself).
+        self.assertIn("restartWithReport(config.restartReason());", main)
+        self.assertIn("restartWithReport(reason);", main)
 
     def test_taken_once_at_boot_and_sent_with_the_sync(self) -> None:
         self.assertEqual(_read("src", "main.cpp").count("restartreport::takeAtBoot();"), 1)

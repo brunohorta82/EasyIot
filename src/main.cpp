@@ -16,6 +16,14 @@
 #if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "Boiler.h"
 #include "RoomThermostat.h"
+#include "EspNowBoilerLink.h"
+#endif
+#ifdef ESP32
+#include "OtaWatchdog.h"
+#include "DeyeSolarman.h"
+#ifdef DEYE_BLE_SUPPORT
+#include "DeyeBle.h"
+#endif
 #endif
 #ifdef WITH_KNX
 #include <esp-knx-ip.h>
@@ -30,6 +38,16 @@ ConfigOnofre config;
 
 namespace
 {
+/** Every restart the firmware asks for goes through here. */
+void restartWithReport(const char *reason)
+{
+  // Last thing before the restart: why, and what led to it, for the next boot
+  // to send to the cloud (RestartReport).
+  restartreport::arm(reason);
+  delay(100);
+  ESP.restart();
+}
+
 /**
  * The device's own record of this boot, in every build. It used to live in the
  * debug banner, so release firmware -- everything in the field -- never wrote
@@ -100,6 +118,50 @@ void logBootBanner()
   Log.info("%s WEB_SECURE_ON: %s" CR, tags::build, webSecureState());
   Log.info("%s Lang default: %s" CR, tags::build, langDefault());
   Log.info("----------------------------------------------" CR);
+}
+} // namespace
+#endif
+
+#ifdef ESP32
+namespace
+{
+// An inverter poll is one connection with a 3 s connect and a 3 s read per
+// block; this lets one in flight finish rather than cut it.
+constexpr uint32_t kDeyeUpdateHoldMs = 8000;
+
+/**
+ * Everything that talks to the network on its own, stopped before the update
+ * downloads: the device restarts after it whatever its result, so nothing here
+ * has to come back. Up to 9.256 the ESP32 family stopped only the web server,
+ * and a board with a Deye reader and the ESP-NOW thermostat link stalled after
+ * writing the new image, every time, until its power was cut.
+ */
+void quiesceForUpdate()
+{
+  disconnectMqttForUpdate();
+  disconnectCloudIOForUpdate();
+  if (!deye::holdForUpdate(kDeyeUpdateHoldMs))
+    deviceLog("atualizacao: leitura do Deye ainda em curso");
+#ifdef DEYE_BLE_SUPPORT
+  if (!deyeble::holdForUpdate(kDeyeUpdateHoldMs))
+    deviceLog("atualizacao: leitura do Deye BLE ainda em curso");
+#endif
+#ifdef BOILER_SUPPORT
+  espNowShutdownForUpdate();
+#endif
+}
+
+/**
+ * The end of every update on the ESP32 family, whatever its result. Under a
+ * short watchdog deadline: if the restart itself stalls, the watchdog resets
+ * the board, which then boots whichever image is active.
+ */
+[[noreturn]] void restartAfterUpdate(const char *reason)
+{
+  otawatchdog::arm(otawatchdog::kRestartTimeoutSeconds);
+  restartWithReport(reason);
+  for (;;)
+    delay(1000); // the watchdog ends this
 }
 } // namespace
 #endif
@@ -185,11 +247,7 @@ void checkInternalRoutines()
 #ifdef DEBUG_ONOFRE
     Log.notice("%s Restart requested." CR, tags::system);
 #endif
-    // Last thing before the restart: why, and what led to it, for the next boot
-    // to send to the cloud (RestartReport).
-    restartreport::arm(config.restartReason());
-    delay(100);
-    ESP.restart();
+    restartWithReport(config.restartReason());
   }
 
   if (config.isLoadDefaultsRequested())
@@ -276,10 +334,29 @@ void checkInternalRoutines()
                  ESP.getHeapFragmentation());
 #endif
 #endif
-      const AutoUpdateResult updateResult = performUpdate();
-#ifdef ESP8266
-      otabootretry::finish();
+#ifndef ESP8266
+      quiesceForUpdate();
+      // Journal first, so a reset in the middle still explains itself; the
+      // watchdog after, so a stall anywhere from here on ends in a reset.
+      (void)journalOtaInterruption();
+      if (!otawatchdog::arm(otawatchdog::kUpdateTimeoutSeconds))
+        deviceLog("atualizacao: watchdog indisponivel");
 #endif
+      const AutoUpdateResult updateResult = performUpdate();
+#ifndef ESP8266
+      // Network clients, ESP-NOW and the inverter reader are down and nothing
+      // restarts them: every outcome ends in a restart, a failure with its
+      // reason journaled for the panel (as on the ESP8266).
+      if (updateResult == AutoUpdateResult::UPDATED)
+      {
+        clearOtaFailureJournal();
+        restartAfterUpdate("atualizacao concluida");
+      }
+      if (!storeOtaFailureForRestart())
+        deviceLog("atualizacao: motivo da falha nao gravado");
+      restartAfterUpdate("atualizacao falhou");
+#else
+      otabootretry::finish();
       if (updateResult == AutoUpdateResult::UPDATED)
       {
         // The updater normally reboots on success. Keep an explicit fallback
@@ -293,7 +370,6 @@ void checkInternalRoutines()
         // connections drain. Preserve the actual failure, then reboot into a
         // fresh listener; the old browser page will read the journaled error.
         config.endFeatureAccess();
-#ifdef ESP8266
         if (!storeOtaFailureForRestart())
         {
 #ifdef DEBUG_ONOFRE
@@ -301,18 +377,8 @@ void checkInternalRoutines()
 #endif
         }
         config.requestRestart("atualizacao falhou");
-#else
-        // The panel is where a failed update explains itself. If the listener
-        // does not come back, nothing can reach the board until its power is
-        // cut, which is what users ended up doing. Reboot into a fresh listener
-        // instead and carry the reason across, as the ESP8266 does.
-        if (!startWebserver())
-        {
-          (void)storeOtaFailureForRestart();
-          config.requestRestart("atualizacao falhou");
-        }
-#endif
       }
+#endif
     }
   }
 

@@ -138,12 +138,12 @@ try{var t=localStorage.getItem("onofre-theme")||(matchMedia("(prefers-color-sche
   <p class="note" id="irr-zones-note" style="margin:0 2px 10px"></p>
   <div class="tiles" id="irr-zones"></div>
   <div class="sec">PROGRAMAS</div>
-  <p class="note" style="margin:0 2px 10px">
+  <p class="note" id="irr-programs-note" style="margin:0 2px 10px">
     Os programas correm no próprio equipamento, por isso continuam a regar se a
     internet falhar. Um ciclo interrompido por falta de energia não é retomado.
   </p>
   <div id="irr-programs"></div>
-  <div class="btns" style="margin-top:12px">
+  <div class="btns" id="irr-prog-btns" style="margin-top:12px">
     <button class="btn" id="irr-add">Novo programa</button>
     <button class="btn p" id="irr-save" disabled>Guardar programas</button>
   </div>
@@ -295,10 +295,6 @@ try{var t=localStorage.getItem("onofre-theme")||(matchMedia("(prefers-color-sche
   </div>
 
   <div class="sec">AÇÕES</div>
-  <p class="note" style="margin:0 0 8px">
-    Atenção: <b>Procurar atualização</b> instala o firmware <b>oficial</b> da OnOfre, que não tem a fita LED.
-    Para atualizar este firmware usa <b>Atualizar por ficheiro</b>, acima.
-  </p>
   <div class="btns">
     <button class="btn" id="a-reboot">Reiniciar</button>
     <button class="btn" id="a-update">Procurar atualização</button>

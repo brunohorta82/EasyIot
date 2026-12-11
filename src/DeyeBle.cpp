@@ -39,6 +39,8 @@ PollRequest pending{};
 deye::PollResult finished{};
 uint32_t finishedAt = 0;
 TaskHandle_t worker = nullptr;
+// Set once an update starts; never cleared, the board restarts after it.
+std::atomic<bool> heldForUpdate{false};
 
 constexpr uint32_t kAbandonedResultMs = 10000;
 // NimBLE's blocking calls (scan, connect, discovery) run their state machine
@@ -550,6 +552,8 @@ void writeSettings(const Settings &settings, JsonObject out)
 
 deye::StartResult startPoll(const char *who, const PollRequest &request)
 {
+  if (heldForUpdate.load(std::memory_order_acquire))
+    return deye::StartResult::BUSY;
   const uint8_t now = phase.load(std::memory_order_acquire);
   if (now == QUEUED || now == RUNNING)
     return deye::StartResult::BUSY;
@@ -568,6 +572,21 @@ deye::StartResult startPoll(const char *who, const PollRequest &request)
   phase.store(QUEUED, std::memory_order_release);
   xTaskNotifyGive(worker);
   return deye::StartResult::STARTED;
+}
+
+bool holdForUpdate(uint32_t waitMs)
+{
+  heldForUpdate.store(true, std::memory_order_release);
+  const uint32_t started = millis();
+  for (;;)
+  {
+    const uint8_t now = phase.load(std::memory_order_acquire);
+    if (now != QUEUED && now != RUNNING)
+      return true;
+    if (millis() - started >= waitMs)
+      return false;
+    delay(20);
+  }
 }
 
 bool pollInFlight(const char *who)

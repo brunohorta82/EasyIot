@@ -2,7 +2,61 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [9.257] - 2026-12-11
+
+### Changed
+
+- The irrigation scheduler now exists only on the OnOfre Rega (`ESP32C6_IRRIGATION`, OTA variant `ESP32-C6`, and its debug env). It is opt-in in `include/Features.h` (`-D WITH_IRRIGATION`; `NO_IRRIGATION` is refused) and leaves every other image: the generic ESP8266, the ESP32 (8 MB, 4M, SP803E), the C3 and the other C6 images (ESP8266-HAN already had none). Garden valves and the rain sensor stay where their drivers are, as plain relays and sensors. A stored schedule is kept untouched on those images: never rewritten, carried in `GET /config` and the backup as stored, shown read-only in the panel as unavailable in this version, and run again on an image that has the scheduler; the valve interlock keeps the stored «zones at once» limit. Home Assistant loses the scheduler's entities there (running, stop, zones at once, one button per programme); each valve's closing-time sensor stays.
+- `ESP8266_RELEASE` (and `ESP8266_TEST`/`ESP8266_DEBUG`), OTA variant `ESP8266`, no longer carries the HAN reader or the PZEM's OLED display (nor the SSD1306/Adafruit GFX libraries); it is now `FEATURES_EXPLICIT`, naming every other module it had. HAN boards use the `ESP8266-HAN` image. A HAN meter stored on a generic ESP8266 is kept as unsupported (#194); none is configured in production. Image 824,560 → 788,608 B (−35,952), static RAM 49,632 → 47,960 B (−1,672; 2,040 B headroom).
+- `tools/check_flavor_symbols.py` checks the generic ESP8266 for HAN, OLED and irrigation-scheduler symbols, every ESP32-family image but the Rega for scheduler symbols, and that the Rega has them; the firmware size workflow runs it after every build (C6 included). New host test `tools/test_irrigation_kept.py`.
+
+### Fixed
+
+- ESP32 family, over-the-air update (local panel «Procurar atualização» / «Atualizar para a …», `/auto-update`, and the cloud's `UPDATE`): a board could stall after writing the new image and stay unreachable until its power was cut (a thermostat with `DEYE_SOLARMAN`, SHT4x, LTR303 and the ESP-NOW boiler link did so on 9.249 → 9.255 and again on 9.255 → 9.256). Before the download the firmware now also closes the local and cloud MQTT connections, holds the Deye Solarman and Deye BLE readers (new polls refused, one in flight given up to 8 s) and takes ESP-NOW down; `loop()` runs under the task watchdog with a panic for the whole update (90 s between progress callbacks, `include/OtaWatchdog.h`), the TLS handshake is capped at 30 s, and `HTTPUpdate` no longer restarts by itself: the firmware restarts with a restart report («atualizacao concluida» / «atualizacao falhou») under a 10 s watchdog deadline. Every outcome ends in a restart, a failure with its reason journaled for the panel as on the ESP8266; a reset in the middle comes back as «Atualização interrompida: o equipamento reiniciou a meio». ESP8266 path unchanged. Host test `tools/test_ota_esp32_recovery.py`.
+- Local panel, Sistema › Firmware: removed the note saying «Procurar atualização» installs an official firmware without the LED strip. It was shown to every board, strip or not, and the official ESP32 images carry the strip.
+
+### Para testers
+
+- A partir desta versão, num ESP32, «Atualizar para a…» acaba com a placa a reiniciar sozinha na versão nova, mesmo com Deye, sensores e termostato ESP-NOW; deixa de ser preciso desligá-la da corrente.
+- As placas que ainda estão numa versão anterior podem encravar mais uma vez nesta atualização; desligar e voltar a ligar termina-a, já com a versão nova instalada.
+- Se a atualização falhar, a placa reinicia na versão que tinha e o painel mostra o motivo; se encravar a meio, reinicia sozinha ao fim de um minuto e meio.
+- Desapareceu o aviso de que «Procurar atualização» instala um firmware sem a fita LED, que aparecia em todas as placas e não era verdade.
+- O agendador de rega passa a existir só na placa OnOfre Rega; nas outras placas as válvulas continuam a funcionar como relés.
+- Os programas de rega já guardados ficam na placa e aparecem no painel como indisponíveis nesta versão; voltam a correr numa placa Rega.
+- A imagem normal do ESP8266 deixa de ter o ecrã OLED do PZEM.
+- A imagem normal do ESP8266 deixa de ter o leitor HAN; as placas HAN usam a imagem HAN do ESP8266.
+- Quem tiver um contador HAN numa placa com a imagem normal deve instalar a imagem HAN em «Atualizar por ficheiro» (Sistema › Firmware).
+
+## [9.256] - 2026-12-11
+
+### Added
+
+- LD2410 and LD2412 presence radars: their own tuning from the device's local panel. At start-up (and after every write) the firmware reads the radar's configuration (LD2410 0x61; LD2412 0x11/0x12/0x13/0x14) and `GET /config` shows it read-only to the panel as `radarReported` (`read`, `gates`, `gateCm`, `maxMovingGate`, `maxStillGate`, `idle`, `move[]`, `still[]`). New optional feature fields, all additive and all «leave the radar alone» when absent: `radarMaxGate` (maximum range as a gate; 0.75 m per gate on the LD2410, 2-8; the LD2412's own resolution, 3-14), `radarIdle` (seconds without presence, 0-65535), `radarPreset` (LD2410 only: `normal` = factory thresholds, `sensitive` = −5, `outdoor` = +10 on gates 6-8) and `radarAdvanced` with `radarMove[]`/`radarStill[]` (per-gate thresholds). The radar is written only when it could be read and only where it differs (LD2410: one 0x60 and one 0x64 per changed gate; LD2412: 0x02/0x03/0x04), each exchange between enable-config and end-config, so its flash is not rewritten on every boot; a save applies at once. A configuration without the fields leaves the radar exactly as before. Panel and backup only: the cloud payload does not carry the fields. ESP32 only; the ESP8266 image does not change. Pure logic in `include/Ld24Config.h`, host test `tools/test_ld24_config.cpp`. Static RAM unchanged on every image; flash +6.1 KB (`ESP32_RELEASE`), +7.1 KB (`ESP32_4M_RELEASE`), +7.7 KB (`ESP32C3_LED_RELEASE`), +10.0 KB (`ESP32C6_WATER`), +1.2 KB (`ESP8266_RELEASE`, panel only).
+
+### Fixed
+
+- LD2410: `radar.begin()` was read the wrong way round, logging «Ld2410 error» when the radar answered (and skipping that pass) and nothing when it did not.
+
+### Para testers
+
+- No painel local da placa, os radares de presença LD2410 e LD2412 passam a ter «Alcance máximo», escolhido em metros, e «Tempo sem presença», em segundos.
+- No LD2410 há também «Sensibilidade» com três escolhas: Normal (a de fábrica), Sensível e Exterior, esta para radares ao ar livre que disparam sozinhos ao fundo do alcance.
+- Em «Avançado» dá para afinar o limiar de cada zona de distância, separado para movimento e para presença parada.
+- As placas que já existem ficam exatamente como estão: tudo começa em «Não mexer» e o radar só muda quando se altera um valor e se grava.
+- A placa lê a configuração do radar ao arrancar e mostra-a por baixo dos campos; ao gravar, só escreve o que for diferente e aplica logo.
+
+## [9.255] - 2026-12-11
+
+### Fixed
+
+- LTR303 illuminance sensor: `lux` now reports real lux; it used to read about 96 times too low. The sensor was set to 48X gain and then put back to 1X by the library's power-up write, and its 50 ms integration time was divided as if 100 ms; the channel ratio was an integer division (always 0) and the second datasheet formula had the wrong sign. The calculation now lives in `include/Ltr303Lux.h` (LTR-303ALS-01 datasheet, Appendix A) and the LTR303 library is no longer a dependency. The gain now follows the light (1X to 96X, one step per sample, 100 ms integration, up to about 64k lux); a saturated sample is not published. The payload keeps its keys: `gain` (the ALS_CONTR gain code, now changing with the light), `ch0` and `ch1` (raw counts) and `lux`. ESP8266 static RAM −48 B.
+
+### Para testers
+
+- O sensor de iluminação (LTR303) passa a indicar os lux reais; os valores anteriores eram muito mais baixos do que a luz verdadeira (cerca de 96 vezes).
+- As automações e os limites no Home Assistant que usem os lux deste sensor podem precisar de ser ajustados aos novos valores.
+
+## [9.254] - 2026-12-11
 
 ### Added
 
@@ -32,6 +86,10 @@ All notable changes to this project are documented in this file.
 - SP803E: depois de gravar, a configuração inicial já não pede predefinição (só Wi-Fi e nome) e a fita fica logo criada no GPIO16 (WS2812B, 60 LEDs, GRB).
 - Fita LED: ligar e desligar pela app iOS volta a funcionar.
 - Ao abrir o painel da SP803E aparece «Configura a tua fita» (tipo, número de LEDs, ordem das cores e limite de corrente); «Usar predefinição» mantém a fita como está. Não volta a aparecer depois de responder.
+- A imagem HAN do ESP8266 passa a só ler o contador (e o sensor de temperatura e humidade da própria placa), por isso fica muito mais leve e com mais memória livre.
+- Quem usa uma placa HAN para relés, KNX ou sensores deve instalar a imagem normal do ESP8266 em «Atualizar por ficheiro» (painel da placa, Sistema › Firmware); a configuração mantém-se e as funções voltam.
+- Até lá, as funções que a imagem HAN não tem ficam guardadas na placa e aparecem a cinzento como indisponíveis; na app deixam de aparecer, com as partilhas e a Alexa, até a placa voltar à imagem normal.
+- O painel da placa passa a mostrar só as funções e os modelos que a imagem instalada suporta.
 
 ## [9.253] - 2026-12-11
 

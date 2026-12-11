@@ -25,6 +25,10 @@ struct __attribute__((packed)) EspNowRoomPacket
 
 bool espNowEnsureInit(uint8_t preferredChannel);
 bool espNowSendPacket(const uint8_t *destMac, uint8_t channel, const EspNowRoomPacket &pkt);
+// Before an over-the-air update: take ESP-NOW down so no send or receive
+// callback runs in the Wi-Fi task while the image downloads or the board
+// restarts. Nothing brings it back: the board restarts after an update.
+void espNowShutdownForUpdate();
 void espNowFormatMac(const uint8_t *mac, char *out, size_t outLen);
 bool espNowParseMac(const char *str, uint8_t *outMac);
 bool espNowIsBroadcast(const uint8_t *mac);

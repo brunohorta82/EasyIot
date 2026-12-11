@@ -81,6 +81,107 @@ static void writeMotionOutputs(const Sensor &sensor, JsonObject out)
   }
 }
 
+#ifdef ESP32
+/**
+ * The LD2410 / LD2412's own tuning (include/Ld24Config.h). Every field is
+ * optional and "leave the radar alone" when absent, so a configuration written
+ * before they existed changes nothing. A present field replaces the stored one;
+ * a maximum gate of 0 or a duration below 0 sets it back to "leave alone".
+ * Returns true when something changed.
+ */
+static bool readRadarSettings(JsonVariantConst value, Sensor &sensor)
+{
+  if (!sensor.isTunableRadar() || !value.is<JsonObjectConst>())
+    return false;
+  const ld24::Model model = sensor.radarModel();
+  ld24::Settings next = sensor.radarSettings;
+  JsonVariantConst gate = value["radarMaxGate"];
+  if (gate.is<int>())
+    next.maxGate = static_cast<int16_t>(constrain(gate.as<int>(), -1, 255));
+  JsonVariantConst idle = value["radarIdle"];
+  if (idle.is<long>())
+    next.idleSeconds = static_cast<int32_t>(constrain(idle.as<long>(), -1L, 65535L));
+  JsonVariantConst preset = value["radarPreset"];
+  if (preset.is<const char *>())
+    next.preset = ld24::presetFromText(preset.as<const char *>());
+  JsonVariantConst advanced = value["radarAdvanced"];
+  if (advanced.is<bool>())
+    next.advanced = advanced.as<bool>();
+  const char *keys[2] = {"radarMove", "radarStill"};
+  uint8_t *targets[2] = {next.move, next.still};
+  for (uint8_t k = 0; k < 2; k++)
+  {
+    JsonVariantConst list = value[keys[k]];
+    if (!list.is<JsonArrayConst>())
+      continue;
+    uint8_t gateIndex = 0;
+    for (JsonVariantConst item : list.as<JsonArrayConst>())
+    {
+      if (gateIndex >= ld24::gateCount(model))
+        break;
+      targets[k][gateIndex++] = static_cast<uint8_t>(constrain(item.as<int>(), 0, 100));
+    }
+  }
+  ld24::sanitize(model, next);
+  if (ld24::sameSettings(next, sensor.radarSettings))
+    return false;
+  sensor.radarSettings = next;
+  return true;
+}
+
+/** Only the fields the user set: an untouched radar stores nothing. */
+static void writeRadarSettings(const Sensor &sensor, JsonObject out)
+{
+  if (!sensor.isTunableRadar())
+    return;
+  const ld24::Settings &settings = sensor.radarSettings;
+  if (settings.maxGate > 0)
+    out["radarMaxGate"] = settings.maxGate;
+  if (settings.idleSeconds >= 0)
+    out["radarIdle"] = settings.idleSeconds;
+  if (settings.preset != ld24::Preset::NONE)
+    out["radarPreset"] = ld24::presetText(settings.preset);
+  if (settings.advanced)
+  {
+    out["radarAdvanced"] = true;
+    JsonArray move = out["radarMove"].to<JsonArray>();
+    JsonArray still = out["radarStill"].to<JsonArray>();
+    for (uint8_t i = 0; i < ld24::gateCount(sensor.radarModel()); i++)
+    {
+      move.add(settings.move[i]);
+      still.add(settings.still[i]);
+    }
+  }
+}
+
+/** What the radar said it has, for the panel; read-only. */
+static void writeRadarReported(const Sensor &sensor, JsonObject out)
+{
+  if (!sensor.isTunableRadar())
+    return;
+  const ld24::Model model = sensor.radarModel();
+  const ld24::Reported &reported = sensor.radarReported;
+  JsonObject radar = out["radarReported"].to<JsonObject>();
+  radar["read"] = reported.read;
+  radar["gates"] = ld24::gateCount(model);
+  radar["gateCm"] = ld24::gateCentimetres(model, reported.resolution);
+  radar["minMaxGate"] = ld24::minMaxGate(model);
+  radar["maxMaxGate"] = ld24::maxMaxGate(model);
+  if (!reported.read)
+    return;
+  radar["maxMovingGate"] = reported.maxMovingGate;
+  radar["maxStillGate"] = reported.maxStillGate;
+  radar["idle"] = reported.idleSeconds;
+  JsonArray move = radar["move"].to<JsonArray>();
+  JsonArray still = radar["still"].to<JsonArray>();
+  for (uint8_t i = 0; i < ld24::gateCount(model); i++)
+  {
+    move.add(reported.move[i]);
+    still.add(reported.still[i]);
+  }
+}
+#endif
+
 static constexpr const char *kFirmwareBuildDate = __DATE__ " " __TIME__;
 static constexpr uint32_t kFeatureAccessYieldMs = 100;
 // A hardware-random boot identity lets the WebUI distinguish a restarted
@@ -809,6 +910,9 @@ ConfigOnofre &ConfigOnofre::load()
         sensor.motionOffDelay = readMotionOffDelay(d["motionOffDelay"], 0ul);
       }
 #ifdef ESP32
+      readRadarSettings(d, sensor);
+#endif
+#ifdef ESP32
       if (sensor.driver == SensorDriver::DEYE_SOLARMAN)
       {
         // Every field falls back to its default, so a configuration written
@@ -1006,6 +1110,9 @@ bool ConfigOnofre::persist(const std::vector<String> *forget)
     }
     writeMotionOutputs(ss, a);
 #ifdef ESP32
+    writeRadarSettings(ss, a);
+#endif
+#ifdef ESP32
     if (ss.driver == SensorDriver::DEYE_SOLARMAN)
     {
       deye::Settings deyeSettings;
@@ -1130,6 +1237,9 @@ bool ConfigOnofre::backup(JsonVariant &root)
     }
     writeMotionOutputs(sensor, item);
 #ifdef ESP32
+    writeRadarSettings(sensor, item);
+#endif
+#ifdef ESP32
     if (sensor.driver == SensorDriver::DEYE_SOLARMAN)
     {
       // No secret here: the logger answers anyone on the LAN who knows its serial.
@@ -1165,6 +1275,8 @@ bool ConfigOnofre::backup(JsonVariant &root)
   JsonVariant irrigationRoot = root["irrigation"].to<JsonObject>();
   irrigation.jsonBody(irrigationRoot);
   irrigationRoot.remove("running");
+  // An image without the scheduler hands out the stored programs as stored.
+  irrigation.keptSchedule(irrigationRoot);
   return complete;
 }
 
@@ -2082,6 +2194,11 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
         readMotionOutputs(feature["motionOutputs"], scratch);
         scratch.motionOffDelay = readMotionOffDelay(feature["motionOffDelay"], 0ul);
         writeMotionOutputs(scratch, storedFeature);
+#ifdef ESP32
+        // Same cleaning as a stored configuration; nothing written means untouched.
+        readRadarSettings(feature, scratch);
+        writeRadarSettings(scratch, storedFeature);
+#endif
       }
 #ifdef ESP32
       if (plan.sensorDriver == SensorDriver::DEYE_SOLARMAN)
@@ -2634,6 +2751,12 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
             }
             sensor.motionOffDelay = readMotionOffDelay(feature["motionOffDelay"], sensor.motionOffDelay);
           }
+#ifdef ESP32
+          // Absent fields leave the radar's settings alone; a change is applied
+          // by the loop, which writes only what the radar does not already have.
+          if (readRadarSettings(feature, sensor))
+            sensor.requestRadarSync();
+#endif
 
           // A water totaliser is set by hand from the meter's own dial, so it is one
           // of the very few live values a configuration save is allowed to overwrite.
@@ -2997,6 +3120,13 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
     // is not sent a field it does not know.
     if (allFields)
       writeMotionOutputs(s, a);
+#ifdef ESP32
+    if (allFields)
+    {
+      writeRadarSettings(s, a);
+      writeRadarReported(s, a);
+    }
+#endif
 #ifdef ESP32
     if (allFields && s.driver == SensorDriver::DEYE_SOLARMAN)
     {
