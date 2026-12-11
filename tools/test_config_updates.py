@@ -262,18 +262,25 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         self.assertIn(5, configurable_c6_pins)
 
     def test_stored_actuators_fail_closed_before_invalid_pins_are_driven(self) -> None:
-        load = block_after(self.config, r"ConfigOnofre\s*&\s*ConfigOnofre::load\s*\(")
-        actuator = load[load.index('strcmp(d["group"] | "", "ACTUATOR")') :]
+        # An actuator on a pin this board cannot drive is kept in the file and
+        # left out of the live graph before setup() could drive it.
+        runs = block_after(self.config, r"bool\s+storedFeatureRuns\s*\(")
+        actuator = runs[runs.index('strcmp(group, "ACTUATOR")') :]
         self.assertOrdered(
             actuator,
-            "validOutputPin(output)",
-            "validInputPin(input)",
-            "if (!storedPinsValid)",
+            "validOutputPin(output.as<unsigned int>())",
+            "return false;",
+            "validInputPin(input.as<unsigned int>())",
+            "return false;",
+            "return true;",
+        )
+        load = block_after(self.config, r"ConfigOnofre\s*&\s*ConfigOnofre::load\s*\(")
+        self.assertOrdered(
+            load,
+            "if (!storedFeatureRuns(*this, d.as<JsonObjectConst>()))",
             "continue;",
             "actuator.setup();",
         )
-        invalid = block_after(actuator, r"if\s*\(\s*!storedPinsValid\s*\)")
-        self.assertNotIn("actuator.setup();", invalid)
 
     def test_new_template_features_validate_input_capable_pins(self) -> None:
         prepare = block_after(self.templates, r"int\s+prepareNewFeature\s*\(")
@@ -1294,7 +1301,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             update,
             "setupMQTT(true);",
             "root.clear();",
-            "if (!persist())",
+            "if (!persist(&forget))",
             'responseRoot["restartRequired"] = true;',
             "return ConfigUpdateResult::PERSISTENCE_FAILED;",
             "json(responseRoot, true);",
@@ -1679,7 +1686,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         update = block_after(
             self.config, r"ConfigUpdateResult\s+ConfigOnofre::update\s*\("
         )
-        failed = block_after(update, r"if\s*\(\s*!persist\(\)\s*\)")
+        failed = block_after(update, r"if\s*\(\s*!persist\(&forget\)\s*\)")
         self.assertIn('responseRoot["restartRequired"] = true;', failed)
         self.assertIn("return ConfigUpdateResult::PERSISTENCE_FAILED;", failed)
         self.assertNotIn("endConfigUpdate();", failed)

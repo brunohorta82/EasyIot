@@ -835,9 +835,34 @@ async function readConfig() {
   throw lastError;
 }
 
+/* A stored feature this firmware cannot run comes flagged `unsupported`, as it
+   is stored. It lives apart from config.features, which every other view reads
+   as working features: it is only listed, greyed out, and can be removed. */
+function adopt(c) {
+  if (c && Array.isArray(c.features)) {
+    c.unsupportedFeatures = c.features.filter((f) => f && f.unsupported === true);
+    c.features = c.features.filter((f) => !(f && f.unsupported === true));
+  }
+  return c;
+}
+function unsupportedDriverLabel(f) {
+  for (const g of DRIVERS) for (const d of g.items) if (d.v === f.driver) return d.n;
+  if (f.driver === 80) return "Contador HAN";
+  return f.driver != null ? "Driver " + f.driver : "—";
+}
+function unsupportedCard(f, n) {
+  return '<div class="card feature-card unsupported" id="fc-' + esc(f.id) + '">' +
+    '<div class="feature-card-head"><span class="feature-index">FUNÇÃO ' + n + '</span>' +
+    '<div class="feature-badges"><span class="feature-badge kind-unsupported">INDISPONÍVEL</span>' +
+    '<span class="feature-badge kind-driver">' + esc(unsupportedDriverLabel(f)) + '</span></div></div>' +
+    '<div class="field"><label>NOME</label><input value="' + esc(f.name || f.id || "") + '" disabled></div>' +
+    '<p class="note" style="margin:0 2px 10px">Não disponível nesta versão do firmware.</p>' +
+    '<div class="feature-card-actions"><button class="btn d" data-del="' + esc(f.id) + '">Remover função</button></div></div>';
+}
+
 async function load() {
   try {
-    config = await readConfig();
+    config = adopt(await readConfig());
   } catch (e) {
     // A stalled reply (timeout) is the same shortage seen from the other side.
     const lowMemory = e && (e.status === 507 || e.timeout);
@@ -2222,7 +2247,7 @@ document.addEventListener("click", (ev) => {
     };
     api("/boiler/pins", { method: "POST", body: JSON.stringify(body) })
       .then((c) => {
-        config = c;
+        config = adopt(c);
         renderOverview(); renderPinout(); renderFeatures(); fillNewFeatureForm(); wireFeatureEvents();
         boilerGet();
         toast("Pinos e sondas da caldeira aplicados", "ok");
@@ -2236,7 +2261,7 @@ document.addEventListener("click", (ev) => {
     api("/boiler/remove", { method: "POST" })
       .then(() => readConfig())
       .then((c) => {
-        config = c;
+        config = adopt(c);
         boilerCloseModal();
         renderOverview(); renderPinout(); renderFeatures(); fillNewFeatureForm(); wireFeatureEvents();
         toast("Aquecimento central removido", "ok");
@@ -2971,12 +2996,13 @@ function renderFeatures() {
   const feats = config.features || [];
   const led = config.ledStrip || null;
   const hasBoiler = !!config.boiler;
-  const total = feats.length + (led ? 1 : 0) + (hasBoiler ? 1 : 0);
-  const bCard = (hasBoiler && typeof boilerCard === "function") ? boilerCard(total - (led ? 1 : 0)) : "";
+  const unsupported = config.unsupportedFeatures || [];
+  const total = feats.length + (led ? 1 : 0) + (hasBoiler ? 1 : 0) + unsupported.length;
+  const bCard = (hasBoiler && typeof boilerCard === "function") ? boilerCard(total - unsupported.length - (led ? 1 : 0)) : "";
   $("feat-count").textContent = total + (total === 1 ? " função" : " funções");
   const ledCard = !led ? "" :
     '<div class="card feature-card">' +
-    '<div class="feature-card-head"><span class="feature-index">FUNÇÃO ' + total + '</span>' +
+    '<div class="feature-card-head"><span class="feature-index">FUNÇÃO ' + (total - unsupported.length) + '</span>' +
     '<div class="feature-badges"><span class="feature-badge kind-driver">Fita LED</span></div></div>' +
     '<div class="field"><label>NOME</label><input value="' + esc(led.name) + '" disabled></div>' +
     '<div class="row2"><div class="field"><label>PINO DE DADOS</label><input value="GPIO' + esc(led.pin) + '" disabled></div>' +
@@ -2989,7 +3015,8 @@ function renderFeatures() {
     '<p class="note" style="margin:0 2px 10px">Liga e desliga-se no mosaico da Visão geral; a rodinha desse mosaico abre a cor, o brilho e os efeitos. ' +
     'Para mudar o pino, remove a função e cria-a de novo.</p>' +
     '<div class="feature-card-actions"><button class="btn d" data-led-del="1">Remover função</button></div></div>';
-  $("feat-list").innerHTML = (feats.length || led || hasBoiler) ? feats.map((f, i) => {
+  const unsupportedCards = unsupported.map((f, i) => unsupportedCard(f, total - unsupported.length + i + 1)).join("");
+  $("feat-list").innerHTML = (feats.length || led || hasBoiler || unsupported.length) ? feats.map((f, i) => {
     const cover = isCover(f);
     const kind = featureKind(f);
     const hasState = hasBinaryFunctionState(f);
@@ -3044,7 +3071,7 @@ function renderFeatures() {
         '<input type="number" min="0" max="255" data-f="member" data-i="' + i + '" value="' + (f.member || 0) + '">' +
         "</div></div>" : "") +
       '<div class="feature-card-actions"><button class="btn d" data-del="' + esc(f.id) + '">Remover função</button></div></div>';
-  }).join("") + bCard + ledCard : '<div class="note">Ainda não há funções configuradas.</div>';
+  }).join("") + bCard + ledCard + unsupportedCards : '<div class="note">Ainda não há funções configuradas.</div>';
 }
 
 function renderDiag() {
@@ -3278,7 +3305,7 @@ async function addFeature() {
     Object.assign(body, deye);
   }
   try {
-    config = await api("/features", { method: "POST", body: JSON.stringify(body) });
+    config = adopt(await api("/features", { method: "POST", body: JSON.stringify(body) }));
     $("nf-name").value = "";
     msg.className = "note ok"; msg.textContent = "Criada.";
     renderOverview(); renderPinout(); renderFeatures(); fillNewFeatureForm();
@@ -3326,7 +3353,7 @@ const READ_ONLY_CONFIG_FIELDS = ["chipId", "mqttConnected", "cloudConfigured", "
   "clockSynced", "clockNow", "ota", "freeHeap", "heapFrag", "maxFreeBlock", "uptime", "bootId",
   "resetReason", "sketchSize", "freeSketchSpace", "usablePins", "inputOnlyPins", "outInPins",
   "ledSupport", "ledStripPin", "boilerSupport", "deyeSupport", "deyeBleSupport", "firmware", "buildDate", "mcu",
-  "mac", "signal", "backupVariant", "irrigation"];
+  "mac", "signal", "backupVariant", "irrigation", "unsupportedFeatures"];
 
 async function save() {
   const body = JSON.parse(JSON.stringify(config));
@@ -3367,7 +3394,7 @@ async function save() {
     const echoed = saved && typeof saved === "object" && Array.isArray(saved.features);
     const restartRequired = !!(saved && saved.restartRequired === true);
     // A device about to restart cannot be read back: show what was saved.
-    config = echoed ? saved : restartRequired ? Object.assign({}, config, body) : await readConfig();
+    config = echoed ? adopt(saved) : restartRequired ? Object.assign({}, config, body) : adopt(await readConfig());
     removed = [];
     clearDirty();
     toast(restartRequired ? "Guardado — o dispositivo vai reiniciar." : "Guardado", "ok");
@@ -3829,7 +3856,7 @@ document.addEventListener("click", (ev) => {
     api("/led/remove", { method: "POST" })
       .then(() => readConfig())
       .then((c) => {
-        config = c;
+        config = adopt(c);
         renderOverview(); renderPinout(); renderFeatures(); fillNewFeatureForm(); wireFeatureEvents();
         toast("Fita LED removida", "ok");
       })
@@ -3841,6 +3868,7 @@ document.addEventListener("click", (ev) => {
     if (!armed(del, "Confirmar?")) return;
     removed.push(del.dataset.del);
     config.features = (config.features || []).filter((f) => f.id !== del.dataset.del);
+    config.unsupportedFeatures = (config.unsupportedFeatures || []).filter((f) => f.id !== del.dataset.del);
     renderFeatures(); renderOverview(); renderPinout(); markDirty();
     return;
   }

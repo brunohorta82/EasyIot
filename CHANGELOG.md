@@ -2,6 +2,23 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- A stored feature this build cannot run (a sensor driver left out of the
+  image, an actuator on a pin the board does not have, a group written by a
+  newer firmware) no longer makes `POST /config` fail for every edit. It is left
+  out of the live graph (no pins claimed, nothing started, not announced to Home
+  Assistant or the cloud), copied back byte for byte on every save, listed in
+  `GET /config` with `unsupported: true`, shown greyed out in the panel, and
+  removable through `featuresToRemove`. The same file on a build that has the
+  module runs it again with no change. No extra ESP8266 static RAM.
+
+### Para testers
+
+- Uma função que esta versão do firmware não suporta fica guardada e aparece a cinzento («Não disponível nesta versão do firmware»), e já não impede de guardar as outras alterações.
+
 ## [9.250] - 2026-12-11
 
 ### Added
