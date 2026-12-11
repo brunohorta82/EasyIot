@@ -33,6 +33,8 @@ public:
   bool begin();
   bool text(const char *json);
   bool value(JsonDocument &document);
+  /** A value already parsed (a stored or restored feature), written as is. */
+  bool value(JsonVariantConst value);
   bool commit();
 
 private:

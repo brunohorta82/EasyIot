@@ -1261,12 +1261,22 @@ struct FeaturePinPlan
 
 struct PinClaim
 {
-  String id;
+  // The plan's own id, not a copy: claims never outlive the plans they are
+  // made from, and on an ESP8266 a copy per pin was some 600 bytes of a save
+  // that had none to spare.
+  const String *id = nullptr;
   FeatureKind kind = FeatureKind::SENSOR;
   SensorDriver sensorDriver = SensorDriver::INVALID_SENSOR;
   PinRole role = PinRole::INPUT_PIN;
   size_t slot = 0;
   unsigned int pin = 0;
+
+  // Every field given: a default-built claim is copied from a constant that
+  // the ESP8266 keeps in static RAM.
+  PinClaim(const String *id, FeatureKind kind, SensorDriver sensorDriver,
+           PinRole role, size_t slot, unsigned int pin)
+      : id(id), kind(kind), sensorDriver(sensorDriver), role(role), slot(slot),
+        pin(pin) {}
 };
 
 FeaturePinPlan *findPlan(std::vector<FeaturePinPlan> &plans, const String &id,
@@ -1411,34 +1421,18 @@ void addClaims(const FeaturePinPlan &plan, bool proposed,
   const std::vector<unsigned int> &inputs = proposed ? plan.inputs : plan.oldInputs;
   const std::vector<unsigned int> &outputs = proposed ? plan.outputs : plan.oldOutputs;
   for (size_t slot = 0; slot < inputs.size(); slot++)
-  {
-    PinClaim claim;
-    claim.id = plan.id;
-    claim.kind = plan.kind;
-    claim.sensorDriver = plan.sensorDriver;
-    claim.role = PinRole::INPUT_PIN;
-    claim.slot = slot;
-    claim.pin = inputs[slot];
-    claims.push_back(claim);
-  }
+    claims.push_back(PinClaim{&plan.id, plan.kind, plan.sensorDriver,
+                              PinRole::INPUT_PIN, slot, inputs[slot]});
   for (size_t slot = 0; slot < outputs.size(); slot++)
-  {
-    PinClaim claim;
-    claim.id = plan.id;
-    claim.kind = plan.kind;
-    claim.sensorDriver = plan.sensorDriver;
-    claim.role = PinRole::OUTPUT_PIN;
-    claim.slot = slot;
-    claim.pin = outputs[slot];
-    claims.push_back(claim);
-  }
+    claims.push_back(PinClaim{&plan.id, plan.kind, plan.sensorDriver,
+                              PinRole::OUTPUT_PIN, slot, outputs[slot]});
 }
 
 bool sameClaim(const PinClaim &left, const PinClaim &right)
 {
   return left.kind == right.kind && left.role == right.role &&
          left.slot == right.slot && left.pin == right.pin &&
-         left.id.equals(right.id);
+         left.id != nullptr && right.id != nullptr && left.id->equals(*right.id);
 }
 
 bool containsClaim(const std::vector<PinClaim> &claims, const PinClaim &wanted)
@@ -1767,12 +1761,8 @@ void releaseChangedOutputs(ConfigOnofre &cfg,
       continue;
     for (size_t slot = 0; slot < plan.oldOutputs.size(); slot++)
     {
-      PinClaim oldClaim;
-      oldClaim.id = plan.id;
-      oldClaim.kind = plan.kind;
-      oldClaim.role = PinRole::OUTPUT_PIN;
-      oldClaim.slot = slot;
-      oldClaim.pin = plan.oldOutputs[slot];
+      const PinClaim oldClaim{&plan.id, plan.kind, SensorDriver::INVALID_SENSOR,
+                              PinRole::OUTPUT_PIN, slot, plan.oldOutputs[slot]};
       if (containsClaim(after, oldClaim) ||
           pinHasUnchangedOutput(before, after, oldClaim.pin) ||
           !cfg.validOutputPin(oldClaim.pin) ||
@@ -1879,10 +1869,35 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
   restoredConfig["apiUser"] = restoredApiUser;
   restoredConfig["apiPassword"] = apiPassword;
 
+  // The transaction is written as it is built, one feature at a time, as
+  // persist() writes the configuration: the backup being restored is already
+  // in memory once, parsed, and a second whole copy of it did not fit an
+  // ESP8266 with ten features. The bytes are those the whole document would
+  // have serialized to. Nothing counts until commit(), so any refusal below
+  // leaves no transaction behind and the configuration untouched.
+  if (transaction.overflowed())
+    return ConfigUpdateResult::PERSISTENCE_FAILED;
+  AtomicJsonWriter writer(configFilenames::restore, configFilenames::restoreTemporary);
+  {
+    String head;
+    if (serializeJson(transaction, head) == 0 || head.length() < 4 ||
+        head.charAt(head.length() - 1) != '}' || head.charAt(head.length() - 2) != '}')
+      return ConfigUpdateResult::PERSISTENCE_FAILED;
+    // Reopened twice: the configuration's features go inside it, and the
+    // irrigation after it, inside the transaction.
+    head.remove(head.length() - 2);
+    transaction.clear();
+    if (!writer.begin() || !writer.text(head.c_str()) || !writer.text(",\"features\":["))
+      return ConfigUpdateResult::PERSISTENCE_FAILED;
+  }
+  bool first = true;
+
   std::vector<FeaturePinPlan> plans;
+  // Reserved: growing it doubles through a copy, and on an ESP8266 the copy of
+  // the plans for ten features was the allocation that aborted a restore.
+  plans.reserve(featuresValue.as<JsonArrayConst>().size());
   std::vector<String> keptIds;
   std::vector<String> valveIds;
-  JsonArray storedFeatures = restoredConfig["features"].to<JsonArray>();
   for (JsonVariantConst featureValue : featuresValue.as<JsonArrayConst>())
   {
     if (!featureValue.is<JsonObjectConst>())
@@ -1914,8 +1929,9 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
     // a build that has its module goes through the checks below and runs.
     if (!storedFeatureRuns(*this, feature))
     {
-      if (!storedFeatures.add(feature))
+      if (!writer.text(first ? "" : ",") || !writer.value(feature))
         return ConfigUpdateResult::PERSISTENCE_FAILED;
+      first = false;
       keptIds.push_back(id);
       continue;
     }
@@ -1928,7 +1944,8 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
       return ConfigUpdateResult::INVALID_REQUEST;
     plan.inputs = pins;
 
-    JsonObject storedFeature = storedFeatures.add<JsonObject>();
+    JsonDocument item;
+    JsonObject storedFeature = item.to<JsonObject>();
     storedFeature["group"] = group;
     storedFeature["id"] = id;
     storedFeature["name"] = name;
@@ -2063,21 +2080,31 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
       for (auto pin : plan.outputs)
         storedOutputs.add(pin);
     }
+    // An overflowed item fails value(), and with it the whole transaction.
+    if (!writer.text(first ? "" : ",") || !writer.value(item))
+      return ConfigUpdateResult::PERSISTENCE_FAILED;
+    first = false;
     plans.push_back(plan);
   }
 
-  std::vector<PinClaim> claims;
-  for (const auto &plan : plans)
-    addClaims(plan, true, claims);
-  for (size_t i = 0; i < claims.size(); i++)
   {
-    if (!validPinForRole(*this, claims[i]))
-      return ConfigUpdateResult::INVALID_PIN;
-    for (size_t j = i + 1; j < claims.size(); j++)
-      if (claims[i].pin == claims[j].pin &&
-          !restoreClaimsMayShare(claims[i], claims[j]))
-        return ConfigUpdateResult::PIN_CONFLICT;
+    std::vector<PinClaim> claims;
+    for (const auto &plan : plans)
+      addClaims(plan, true, claims);
+    for (size_t i = 0; i < claims.size(); i++)
+    {
+      if (!validPinForRole(*this, claims[i]))
+        return ConfigUpdateResult::INVALID_PIN;
+      for (size_t j = i + 1; j < claims.size(); j++)
+        if (claims[i].pin == claims[j].pin &&
+            !restoreClaimsMayShare(claims[i], claims[j]))
+          return ConfigUpdateResult::PIN_CONFLICT;
+    }
   }
+  // The pins are checked and the features written: the plans are done with,
+  // and the irrigation below needs the memory more on an ESP8266.
+  std::vector<FeaturePinPlan>().swap(plans);
+  std::vector<String>().swap(keptIds);
 
   JsonObjectConst submittedIrrigation = root["irrigation"].as<JsonObjectConst>();
   JsonVariantConst irrEnabled = submittedIrrigation["enabled"];
@@ -2104,7 +2131,8 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
     restoredMaxZones = static_cast<uint8_t>(wantedMaxZones);
   }
 
-  JsonObject restoredIrrigation = transaction["irrigation"].to<JsonObject>();
+  JsonDocument irrigationDocument;
+  JsonObject restoredIrrigation = irrigationDocument.to<JsonObject>();
   restoredIrrigation["enabled"] = irrEnabled.as<bool>();
   restoredIrrigation["skipOnRain"] = skipOnRain.as<bool>();
   restoredIrrigation["maxConcurrentZones"] = restoredMaxZones;
@@ -2165,10 +2193,13 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
     }
   }
 
-  if (transaction.overflowed())
-    return ConfigUpdateResult::PERSISTENCE_FAILED;
-  if (!persistJsonAtomically(configFilenames::restore,
-                             configFilenames::restoreTemporary, transaction))
+  // The features close, then the configuration; the irrigation follows it
+  // inside the transaction, which closes last.
+  char irrigationKey[16];
+  strncpy_P(irrigationKey, PSTR(",\"irrigation\":"), sizeof(irrigationKey) - 1);
+  irrigationKey[sizeof(irrigationKey) - 1] = '\0';
+  if (!writer.text("]}") || !writer.text(irrigationKey) ||
+      !writer.value(irrigationDocument) || !writer.text("}") || !writer.commit())
     return ConfigUpdateResult::PERSISTENCE_FAILED;
   return ConfigUpdateResult::OK;
 }
@@ -2648,6 +2679,12 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
   {
     restartRequired = true;
   }
+  // Every plan has been applied. persist() needs the memory more than anything
+  // still in scope: on an ESP8266 with ten features the plans and claims held
+  // about 3 KB through the whole write, which then failed for want of it.
+  std::vector<FeaturePinPlan>().swap(pinPlans);
+  std::vector<PinClaim>().swap(oldClaims);
+  std::vector<PinClaim>().swap(newClaims);
   root.clear();
   if (!persist(&forget))
   {

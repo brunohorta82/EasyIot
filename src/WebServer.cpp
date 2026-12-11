@@ -11,6 +11,7 @@
 #include "Templates.h"
 #include "Irrigation.h"
 #include "DeviceLog.h"
+#include "BodySpool.h"
 #include "LedStrip.h"
 #include "SetupPortal.h"
 #if defined(ESP32) && defined(BOILER_SUPPORT)
@@ -789,6 +790,141 @@ void initializeWebAuthCredentials()
   strlcpy(webApiPassword, config.apiPassword, sizeof(webApiPassword));
 }
 
+namespace
+{
+// Where each spooled body is kept while it arrives. In flash, like every new
+// text here: the ESP8266's static RAM is at its budget.
+const char kConfigBodyPath[] PROGMEM = "/config.body";
+const char kRestoreBodyPath[] PROGMEM = "/restore.body";
+// What the library handler accepted, so nothing a client sent before is
+// refused now.
+constexpr size_t kMaxSpooledBody = 16384;
+
+/**
+ * POST /config and POST /restore: the whole configuration in one request.
+ *
+ * Unlike AsyncCallbackJsonWebHandler, nothing is kept for a request that is
+ * not authorized, the body goes to a file as it arrives, and it is parsed from
+ * that file once complete, so the body and its document are never in RAM at
+ * the same time. See BodySpool.h for why: on an ESP8266 the library's way left
+ * a full save from the panel and a restore without the memory to parse.
+ */
+class SpooledJsonHandler : public AsyncWebHandler
+{
+public:
+  using Callback = void (*)(AsyncWebServerRequest *request, JsonVariant json);
+
+  SpooledJsonHandler(const char *uri, PGM_P path, Callback onJson)
+      : uri(uri), path(path), onJson(onJson) {}
+
+  // Both library generations, as CaptiveRequestHandler: canHandle() and
+  // isRequestHandlerTrivial() are non-const in the archived fork the ESP8266
+  // builds use and const in ESP32Async 3.x (the C6 builds).
+  bool canHandle(AsyncWebServerRequest *request) { return accepts(request); }
+  bool canHandle(AsyncWebServerRequest *request) const { return accepts(request); }
+
+  void handleBody(AsyncWebServerRequest *request, uint8_t *data, size_t len,
+                  size_t index, size_t total) override
+  {
+    if (index == 0 &&
+        spool.claim(request, authorizeRequest(request, false), total, kMaxSpooledBody, millis()))
+    {
+      char file[16];
+      fileName(file);
+      request->_tempFile = LittleFS.open(file, "w");
+      if (!request->_tempFile)
+        spool.stored(false, 0);
+    }
+    if (!spool.next(request, index, len))
+      return;
+    spool.stored(request->_tempFile.write(data, len) == len, len);
+  }
+
+  void handleRequest(AsyncWebServerRequest *request) override
+  {
+    const bodyspool::Verdict verdict =
+        spool.finish(request, authorizeRequest(request, false), request->contentLength(),
+                     kMaxSpooledBody);
+    if (request->_tempFile)
+      request->_tempFile.close();
+    char file[16];
+    fileName(file);
+    if (verdict != bodyspool::Verdict::PARSE)
+    {
+      if (spool.owns(request))
+      {
+        LittleFS.remove(file);
+        spool.release(request);
+      }
+      if (verdict == bodyspool::Verdict::CHALLENGE)
+        authorizeRequest(request); // answers with the digest challenge
+      else if (verdict == bodyspool::Verdict::BUSY)
+        sendFeatureBusy(request);
+      else
+        request->send(bodyspool::statusOf(verdict));
+      return;
+    }
+
+    JsonDocument document;
+    DeserializationError error = DeserializationError::IncompleteInput;
+    File body = LittleFS.open(file, "r");
+    if (body)
+    {
+      error = deserializeJson(document, body);
+      body.close();
+    }
+    // Hands back what the last pool did not use: the request is held through
+    // the whole save, the most memory-hungry work there is.
+    document.shrinkToFit();
+    LittleFS.remove(file);
+    spool.release(request);
+    if (error == DeserializationError::NoMemory)
+    {
+      sendOutOfMemory(request, "Not enough memory to read the configuration");
+      return;
+    }
+    if (error)
+    {
+      request->send(400);
+      return;
+    }
+    onJson(request, document.as<JsonVariant>());
+  }
+
+  bool isRequestHandlerTrivial() { return false; }
+  bool isRequestHandlerTrivial() const { return false; }
+
+private:
+  bool accepts(AsyncWebServerRequest *request) const
+  {
+    // The same requests the library handler took, so routing is unchanged.
+    const auto method = request->method();
+    if (!(method == HTTP_POST || method == HTTP_PUT || method == HTTP_PATCH))
+      return false;
+    const String &url = request->url();
+    const size_t uriLength = strlen(uri);
+    if (strncmp(url.c_str(), uri, uriLength) != 0 ||
+        (url.length() != uriLength && url.charAt(uriLength) != '/'))
+      return false;
+    if (!request->contentType().equalsIgnoreCase("application/json"))
+      return false;
+    request->addInterestingHeader("ANY");
+    return true;
+  }
+
+  void fileName(char (&out)[16]) const
+  {
+    strncpy_P(out, path, sizeof(out) - 1);
+    out[sizeof(out) - 1] = '\0';
+  }
+
+  const char *uri;
+  PGM_P path;
+  Callback onJson;
+  bodyspool::Spool spool;
+};
+} // namespace
+
 void loadWebPanel()
 {
   // HTML
@@ -864,8 +1000,8 @@ void loadAPI()
     request->send(response); });
 
   /*STAGE FULL RECOVERY*/
-  server.addHandler(new AsyncCallbackJsonWebHandler(
-      "/restore", [](AsyncWebServerRequest *request, JsonVariant json)
+  server.addHandler(new SpooledJsonHandler(
+      "/restore", kRestoreBodyPath, [](AsyncWebServerRequest *request, JsonVariant json)
       {
         if (!authorizeRequest(request))
           return;
@@ -880,10 +1016,12 @@ void loadAPI()
           sendFeatureBusy(request);
           return;
         }
-        AsyncJsonResponse *response = new AsyncJsonResponse();
-        JsonVariant &responseRoot = response->getRoot();
         JsonObject restore = json.as<JsonObject>();
         const ConfigUpdateResult result = config.stageRestore(restore);
+        // The reply after the work: staging a restore on an ESP8266 needs
+        // every byte, and the reply needs none until now.
+        AsyncJsonResponse *response = new AsyncJsonResponse();
+        JsonVariant &responseRoot = response->getRoot();
         if (result != ConfigUpdateResult::OK)
         {
           responseRoot["result"] = static_cast<int>(result);
@@ -937,8 +1075,8 @@ void loadAPI()
 
   /*SAVE CONFIG*/
   server
-      .addHandler(new AsyncCallbackJsonWebHandler("/config", [](AsyncWebServerRequest *request, JsonVariant json)
-                                                  {
+      .addHandler(new SpooledJsonHandler("/config", kConfigBodyPath, [](AsyncWebServerRequest *request, JsonVariant json)
+                                         {
     if (!authorizeRequest(request))
       return;
     releaseRequestBody(request);
@@ -960,7 +1098,14 @@ void loadAPI()
       else
         response->setCode(400);
     }
-    const bool restartRequired = root["restartRequired"] | false;
+    // A failed write leaves the live features ahead of the file and the
+    // feature lease held until a restart reloads the file, which is intact.
+    // That restart follows from the result, not from a flag in the reply: the
+    // reply's JSON is built with what memory the failure left, and in 9.250 it
+    // came back with the result but without "restartRequired", so no restart
+    // was queued and every request after it was refused as busy.
+    const bool saveFailed = result == ConfigUpdateResult::PERSISTENCE_FAILED;
+    const bool restartRequired = saveFailed || (root["restartRequired"] | false);
     response->setLength();
     if (restartRequired)
     {
@@ -970,7 +1115,17 @@ void loadAPI()
       request->onDisconnect([]()
                             { config.requestRestart("pedido no painel local"); });
     }
-    request->send(response); }));
+    request->send(response);
+    if (saveFailed)
+    {
+      // And without waiting for the client to go away, as /reboot does: the
+      // main loop restarts a moment after the reply is on its way.
+      char line[kDeviceLogLineSize];
+      strncpy_P(line, PSTR("config: gravacao falhou, a reiniciar"), sizeof(line) - 1);
+      line[sizeof(line) - 1] = '\0';
+      deviceLog("%s", line);
+      config.requestRestart("pedido no painel local");
+    } }));
 
   /*CREATE NEW FEATURE*/
   server

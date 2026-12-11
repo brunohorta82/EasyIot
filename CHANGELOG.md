@@ -44,6 +44,25 @@ All notable changes to this project are documented in this file.
   chip-family check of the restore and the panel's variant check (only when the
   variant is known) are unchanged. A backup whose kept features cannot be read
   back from the stored file is refused (507) rather than handed out incomplete.
+- ESP8266 with ten-odd features: the panel's full save (`POST /config`) and a
+  restore (`POST /restore`) work again. Both bodies were held in RAM and parsed
+  before the password was checked, so the unauthenticated first attempt of
+  digest authentication kept a whole copy alive while the real request parsed
+  its own, which ran out of memory (bare 400; a restore could also restart with
+  `abort oom`). The two requests now check the password first, write the body to
+  flash as it arrives and parse it from there; the pin plans are freed before
+  the save writes, claims point at the plan's id instead of copying it, the
+  restore transaction is written one feature at a time, and ESP8266 JSON
+  documents grow in 256-byte pools (`ARDUINOJSON_POOL_CAPACITY=32`). On the bench
+  board (10 virtual switches) the lowest free heap during a save went from
+  3.0 KB (largest block 1.6 KB) to 4.2 KB (3.5 KB) for a request that carries
+  its credentials, as a browser's does, and from failing to 2.6 KB (1.8 KB) for
+  a client that sends the body twice. Same files on flash, no extra static RAM.
+- A save that fails to write (507) restarts the device straight away, so the
+  previous configuration (untouched on flash) is reloaded. In 9.250 the restart
+  hung on a `restartRequired` flag in the reply, which the reply did not always
+  have the memory to carry, and the device answered "busy" (409) to everything
+  until someone rebooted it.
 
 ### Para testers
 

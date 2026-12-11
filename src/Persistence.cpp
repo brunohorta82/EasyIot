@@ -108,6 +108,16 @@ bool AtomicJsonWriter::value(JsonDocument &document)
   return ok;
 }
 
+bool AtomicJsonWriter::value(JsonVariantConst value)
+{
+  if (!ok)
+    return false;
+  const size_t measured = measureJson(value);
+  ok = serializeJson(value, file) == measured;
+  expected += measured;
+  return ok;
+}
+
 bool AtomicJsonWriter::commit()
 {
   if (!ok)
