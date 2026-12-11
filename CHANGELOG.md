@@ -11,7 +11,6 @@ All notable changes to this project are documented in this file.
 ### Fixed
 
 - LD2410: `radar.begin()` was read the wrong way round, logging «Ld2410 error» when the radar answered (and skipping that pass) and nothing when it did not.
-- LTR303 illuminance sensor: `lux` now reports real lux; it used to read about 96 times too low. The sensor was set to 48X gain and then put back to 1X by the library's power-up write, and its 50 ms integration time was divided as if 100 ms; the channel ratio was an integer division (always 0) and the second datasheet formula had the wrong sign. The calculation now lives in `include/Ltr303Lux.h` (LTR-303ALS-01 datasheet, Appendix A) and the LTR303 library is no longer a dependency. The gain now follows the light (1X to 96X, one step per sample, 100 ms integration, up to about 64k lux); a saturated sample is not published. The payload keeps its keys: `gain` (the ALS_CONTR gain code, now changing with the light), `ch0` and `ch1` (raw counts) and `lux`. ESP8266 static RAM −48 B.
 
 ### Para testers
 
@@ -21,7 +20,17 @@ All notable changes to this project are documented in this file.
 - Só é escrito no radar o que for diferente do que ele já tem, e a alteração aplica-se logo ao gravar.
 - O preset «Exterior» serve para radares ao ar livre que ligam e desligam sozinhos ao fundo do alcance.
 - Em «Avançado» dá para afinar o limiar de cada zona de distância.
-- O sensor de iluminação passa a indicar os lux reais; os valores anteriores eram muito mais baixos do que a luz verdadeira.
+
+## [9.255] - 2026-12-11
+
+### Fixed
+
+- LTR303 illuminance sensor: `lux` now reports real lux; it used to read about 96 times too low. The sensor was set to 48X gain and then put back to 1X by the library's power-up write, and its 50 ms integration time was divided as if 100 ms; the channel ratio was an integer division (always 0) and the second datasheet formula had the wrong sign. The calculation now lives in `include/Ltr303Lux.h` (LTR-303ALS-01 datasheet, Appendix A) and the LTR303 library is no longer a dependency. The gain now follows the light (1X to 96X, one step per sample, 100 ms integration, up to about 64k lux); a saturated sample is not published. The payload keeps its keys: `gain` (the ALS_CONTR gain code, now changing with the light), `ch0` and `ch1` (raw counts) and `lux`. ESP8266 static RAM −48 B.
+
+### Para testers
+
+- O sensor de iluminação (LTR303) passa a indicar os lux reais; os valores anteriores eram muito mais baixos do que a luz verdadeira (cerca de 96 vezes).
+- As automações e os limites no Home Assistant que usem os lux deste sensor podem precisar de ser ajustados aos novos valores.
 
 ## [9.254] - 2026-12-11
 
