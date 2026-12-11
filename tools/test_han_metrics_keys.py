@@ -24,7 +24,10 @@ def case_block(source: str, label: str) -> str:
     return source[start:start + 1 + following.start()] if following else source[start:]
 
 
-PUBLISHED = set(re.findall(r'obj\["([^"]+)"\]', case_block(SENSORS, "HAN")))
+# The meter's fields are written by hanpace::render() (include/HanPace.h); the
+# board's own (status, errorCount, signal, comm...) by the reader in Sensors.cpp.
+PACE = (ROOT / "include" / "HanPace.h").read_text()
+PUBLISHED = set(re.findall(r'obj\["([^"]+)"\]', case_block(SENSORS, "HAN") + PACE))
 READ_BY_HA = set(re.findall(r"value_json\.(\w+)", case_block(DISCOVERY, "HAN")))
 
 
