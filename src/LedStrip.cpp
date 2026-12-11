@@ -12,7 +12,9 @@
 #ifdef LED_STRIP_BUTTON_PIN
 #include <Button2.h>
 #endif
+#ifndef NO_KNX
 #include <esp-knx-ip.h>
+#endif
 #include <esp_system.h>
 #include "CoreWiFi.h"
 #include "DeviceLog.h"
@@ -61,9 +63,18 @@ namespace
     int fpin = LED_STRIP_PIN;
 
     uint8_t knxAddr[3] = {0, 0, 0};
+#ifndef NO_KNX
     volatile int knxPending = -1;
+#endif
     int lastKnxSent = 0;
 
+    // Without the KNX stack (NO_KNX) the address is still loaded, saved and
+    // shown, as an actuator's is, but never used: the strip is then never "on
+    // KNX" and nothing here reaches the bus.
+#ifdef NO_KNX
+    constexpr bool knxOn() { return false; }
+    void knxAssign() {}
+#else
     bool knxOn() { return knxAddr[0] > 0; }
     void knxAssign()
     {
@@ -72,6 +83,7 @@ namespace
         knx.callback_assign(config.knxIdRegister, knx.GA_to_address(knxAddr[0], knxAddr[1], 0));
         knx.callback_assign(config.knxIdRegister, knx.GA_to_address(knxAddr[0], 0, 0));
     }
+#endif
 
     struct State
     {
@@ -1481,6 +1493,7 @@ void ledStripLoop()
     tickNightlight(now);
 
     if (testRequested) { testRequested = false; selfTest(); }
+#ifndef NO_KNX
     if (knxOn() && wifiConnected()) knx.loop();
 
     if (knxPending >= 0)
@@ -1497,6 +1510,7 @@ void ledStripLoop()
         lastKnxSent = st.on ? 100 : 0;
         knx.write_1byte_int(knx.GA_to_address(knxAddr[0], knxAddr[1], knxAddr[2]), lastKnxSent);
     }
+#endif
 
     if ((needsPublish || needsDiscovery) && mqttConnected() && config.tryBeginFeatureAccess())
     {
@@ -1983,6 +1997,7 @@ void ledStripFeatureJson(JsonArray features)
     a["member"] = knxAddr[2];
 }
 
+#ifndef NO_KNX
 static bool knxMatches(uint8_t a, uint8_t l, uint8_t m)
 {
     return knxOn() && knxAddr[0] == a && (knxAddr[1] == l || (l == 0 && m == 0)) && (knxAddr[2] == m || m == 0);
@@ -2001,6 +2016,7 @@ bool ledStripKnxRead(uint8_t a, uint8_t l, uint8_t m, int &state)
     state = st.on ? 100 : 0;
     return true;
 }
+#endif
 
 static const char kPage[] PROGMEM = R"rawliteral(<!doctype html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fita LED</title><style>:root{--bg:#f4f5f7;--card:#fff;--tx:#1b1d21;--mut:#6b7280;--ac:#97d700;--bd:#e2e5ea}@media(prefers-color-scheme:dark){:root{--bg:#14161a;--card:#1d2026;--tx:#eceef1;--mut:#9aa1ad;--bd:#2c313a}}*{box-sizing:border-box}body{margin:0;padding:16px;background:var(--bg);color:var(--tx);font:16px system-ui,sans-serif}.w{max-width:460px;margin:0 auto}.c{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px;margin-bottom:12px}h1{font-size:20px;margin:0 0 12px;display:flex;justify-content:space-between;align-items:center;gap:8px}label{display:block;font-size:13px;color:var(--mut);margin:14px 0 6px}label:first-child{margin-top:0}input[type=range]{width:100%;accent-color:var(--ac)}select,input[type=number]{width:100%;padding:10px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font-size:16px}input[type=color]{width:100%;height:46px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);padding:4px}button{padding:10px 18px;border-radius:999px;border:0;font-size:15px;font-weight:600;cursor:pointer;background:var(--bd);color:var(--tx)}button.on{background:var(--ac);color:#10200a}.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}.v{float:right;color:var(--mut)}#st,#info{font-size:12px;color:var(--mut);text-align:center}a{color:var(--mut)}</style></head><body><div class="w"><div class="c" id="off" style="display:none">Ainda não há nenhuma fita LED. No painel principal, em <b>Funções</b> &rarr; <b>Nova função</b>, escolhe <b>Fita LED</b>, o GPIO e o número de LEDs.</div><div class="c" id="ctl"><h1><span id="nm">Fita LED</span> <button id="pw">Desligada</button></h1><div class="g3"><div><label>Cor 1</label><input type="color" id="co" value="#ffa03c"></div><div><label>Cor 2</label><input type="color" id="c2" value="#000000"></div><div><label>Cor 3</label><input type="color" id="c3" value="#ffffff"></div></div><label>Brilho <span class="v" id="bv"></span></label><input type="range" id="br" min="1" max="255"><label>Efeito</label><select id="fx"></select><label>Palete de Cores (WLED)</label><select id="pl"></select><label>Preset WLED</label><select id="pr"></select><label>Padrão Dinâmico</label><select id="pt"></select><label>Velocidade <span class="v" id="sv"></span></label><input type="range" id="sp" min="0" max="255"><label>Intensidade <span class="v" id="iv"></span></label><input type="range" id="it" min="0" max="255"><label>Número de LEDs</label><input type="number" id="nl" min="1" max="600"></div><div id="info"></div><div id="st"></div></div><script>const $=i=>document.getElementById(i);let on=false,busy=0,t,st2;const hex=c=>'#'+[c.r,c.g,c.b].map(x=>x.toString(16).padStart(2,'0')).join('');const rgb=h=>({r:parseInt(h.substr(1,2),16),g:parseInt(h.substr(3,2),16),b:parseInt(h.substr(5,2),16)});function show(s){$('off').style.display=s.enabled?'none':'block';$('ctl').style.display=s.enabled?'block':'none';$('nm').textContent=s.name||'Fita LED';$('info').textContent=s.enabled?'GPIO'+s.pin+' · '+s.leds+' LEDs':'';if(busy)return;on=s.on;$('pw').textContent=on?'Ligada':'Desligada';$('pw').className=on?'on':'';$('co').value=hex(s.color);if(s.color2)$('c2').value=hex(s.color2);if(s.color3)$('c3').value=hex(s.color3);$('br').value=s.brightness;$('sp').value=s.speed;$('it').value=s.intensity;if(!$('fx').options.length)s.effects.forEach(e=>$('fx').add(new Option(e,e)));$('fx').value=s.effect;if(!$('pl').options.length&&s.palettes)s.palettes.forEach(p=>$('pl').add(new Option(p,p)));if(s.palette)$('pl').value=s.palette;if(!$('pr').options.length&&s.presets){$('pr').add(new Option('Nenhum',0));s.presets.forEach(p=>$('pr').add(new Option(p.slot+': '+p.name,p.slot)))}if(s.preset!==undefined)$('pr').value=s.preset;if(!$('pt').options.length&&s.patterns){$('pt').add(new Option('Nenhum','Nenhum'));s.patterns.forEach(p=>$('pt').add(new Option(p,p)))}if(s.pattern)$('pt').value=s.pattern;if(document.activeElement!==$('nl'))$('nl').value=s.leds;$('bv').textContent=s.brightness;$('sv').textContent=s.speed;$('iv').textContent=s.intensity}async function get(){const reqAt=Date.now();try{const s=await(await fetch('/ledstate')).json();if(busy>reqAt)return;show(s);$('st').textContent=''}catch(e){$('st').textContent='sem ligação'}}function send(o,now){clearTimeout(t);clearTimeout(st2);busy=Date.now();if(o.state){on=o.state==='ON';$('pw').textContent=on?'Ligada':'Desligada';$('pw').className=on?'on':''}const go=async()=>{busy=Date.now();try{await fetch('/led/set',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(o)});st2=setTimeout(()=>{busy=0;get()},250)}catch(e){busy=0;$('st').textContent='erro ao enviar';get()}};now?go():t=setTimeout(go,90)}$('pw').onclick=()=>send({state:on?'OFF':'ON'},1);$('co').oninput=e=>send({state:'ON',color:rgb(e.target.value)});$('c2').oninput=e=>send({color2:rgb(e.target.value)});$('c3').oninput=e=>send({color3:rgb(e.target.value)});$('br').oninput=e=>{$('bv').textContent=e.target.value;send({brightness:+e.target.value})};$('sp').oninput=e=>{$('sv').textContent=e.target.value;send({speed:+e.target.value})};$('it').oninput=e=>{$('iv').textContent=e.target.value;send({intensity:+e.target.value})};$('fx').onchange=e=>send({state:'ON',effect:e.target.value},1);$('pl').onchange=e=>send({state:'ON',palette:e.target.value},1);$('pr').onchange=e=>send({preset:+e.target.value},1);$('pt').onchange=e=>send({state:'ON',pattern:e.target.value},1);$('nl').onchange=e=>send({leds:+e.target.value},1);get();setInterval(()=>{if(!busy)get()},3000);</script></body></html>)rawliteral";
 
@@ -2098,7 +2114,7 @@ void ledStripStateJson(JsonVariant &root)
     }
 
     root["leds"] = st.count;
-    root["knx"] = knxAddr[0] > 0;
+    root["knx"] = knxOn();
     root["transition"] = st.transition;
     root["limit"] = st.limitMA;
     root["maPerLed"] = st.mAperLED;
