@@ -66,23 +66,21 @@ namespace ltr303
   /** The gain factor of an ALS_CONTR gain code, 0 for a reserved code. */
   inline float gainFactor(uint8_t gain)
   {
-    switch (gain)
-    {
-    case GAIN_1X:
+    // Ifs, not a switch: with six dense cases GCC built this switch as a
+    // 32-byte lookup table in .rodata, which is RAM on the ESP8266.
+    if (gain == GAIN_1X)
       return 1.0f;
-    case GAIN_2X:
+    if (gain == GAIN_2X)
       return 2.0f;
-    case GAIN_4X:
+    if (gain == GAIN_4X)
       return 4.0f;
-    case GAIN_8X:
+    if (gain == GAIN_8X)
       return 8.0f;
-    case GAIN_48X:
+    if (gain == GAIN_48X)
       return 48.0f;
-    case GAIN_96X:
+    if (gain == GAIN_96X)
       return 96.0f;
-    default:
-      return 0.0f;
-    }
+    return 0.0f;
   }
 
   /** The integration time of an ALS_MEAS_RATE code, in units of 100 ms. */

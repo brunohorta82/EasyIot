@@ -7,6 +7,7 @@
 #include "DeviceLog.h"
 #include "CoreWiFi.h"
 #include "Mqtt.h"
+#include "MqttBrokerDiscovery.h"
 #include "Persistence.h"
 #include "LedStrip.h"
 #ifdef ESP8266
@@ -510,6 +511,7 @@ void loop()
   {
     webserverServicesLoop();
     loopMqtt();
+    mqttDiscoveryLoop();
     config.loopActuators();
     ledStripLoop();
 #if defined(ESP32) && defined(BOILER_SUPPORT)

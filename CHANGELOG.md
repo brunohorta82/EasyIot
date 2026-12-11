@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- Local panel, MQTT card: «Procurar servidores» finds the MQTT brokers on the device's network. `POST /mqtt/discover` starts a search (`?sweep=1` adds a sweep) and `GET /mqtt/discover` reads its state (`state` idle/searching/done/offline, `step`, `progress`, `canSweep`, `sweep`, `brokers[]` with `host`, `port`, `name`, `via` and `auth` anonymous/password); both authorized like every other panel route. The search asks mDNS for `_mqtt._tcp`, then for `_home-assistant._tcp` and tries port 1883 on every Home Assistant found (where Mosquitto usually runs), and on request (ESP32 family only) tries port 1883 on every address of the device's own /24 (a wider subnet is cut to the device's /24), eight connections at a time, about ten seconds. Every candidate must answer an MQTT 3.1.1 CONNECT (client id `onofre-find`, no credentials) with a CONNACK to be listed; CONNACK 0 is shown as «sem palavra-passe», a refusal as «pede utilizador». Picking a broker fills the server and port; nothing is saved by the search. ESP32 family: its own task (`MQTT-Find`, 6 KB stack, ended with the search); ESP8266: one bounded step per `loop()` pass (an mDNS query up to 1 s, a probe under 1.6 s), no sweep, and the result list (240 B) is allocated only on the first search. Pure logic in `include/MqttBrokerProbe.h`, host test `tools/test_mqtt_broker_probe.cpp` (+ `.py` with the source contracts).
+
+### Para testers
+
+- No painel da placa, no cartão «MQTT local», há um botão «Procurar servidores»: encontra o servidor MQTT da casa sem teres de escrever o endereço.
+- Encontra os servidores que se anunciam na rede e o MQTT que corre na mesma máquina do Home Assistant. Se não encontrar nada, nas placas ESP32 aparece «Procurar em toda a rede», que experimenta todos os endereços e demora uns dez segundos.
+- Tocar num servidor da lista só preenche o endereço e a porta: falta meter o utilizador e a palavra-passe (quando pede) e carregar em Guardar.
+
 ## [9.257] - 2026-12-11
 
 ### Changed
