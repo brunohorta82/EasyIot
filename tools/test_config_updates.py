@@ -2268,11 +2268,11 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
     def test_irrigation_reaches_the_apps_over_its_own_topic(self) -> None:
         # Irrigation is device-wide: the cycle spans valves and the schedule
         # belongs to none of them, so it cannot travel on a feature topic.
-        self.assertIn('"%s/%s/irrigation/status"', self.cloud)
-        self.assertIn('"%s/%s/irrigation/set"', self.cloud)
+        self.assertIn('PSTR("%s/%s/irrigation/status")', self.config)
+        self.assertIn('PSTR("%s/%s/irrigation/set"), cloudIOUsername', self.config)
         publish = block_after(self.cloud, r"void notifyIrrigationToCloudIO\(\)")
         # Retained: an app opening after the cycle started must still see it.
-        self.assertIn("mqttClient.publish(config.cloudIOIrrigationStatusTopic, 0, true", publish)
+        self.assertIn("mqttClient.publish(config.cloudIOIrrigationStatusTopic(), 0, true", publish)
         # One payload for both audiences, so the cloud and Home Assistant cannot
         # describe the same garden differently.
         self.assertIn("irrigation.statusJson(root)", publish)
@@ -2322,7 +2322,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         self.assertIn('object["has_entity_name"] = true;', naming)
         # And the local broker is where Home Assistant listens, so the command
         # topic has to be subscribed there.
-        self.assertIn("subscribeOnMqtt(config.irrigationWriteTopic)", self.mqtt)
+        self.assertIn("subscribeOnMqtt(config.irrigationWriteTopic())", self.mqtt)
         self.assertIn("irrigation.command(payload_as_string)", self.mqtt)
         # A valve moving republishes; so does a schedule save, which moves none.
         self.assertIn("if (isGardenValve())\n        notifyIrrigation();", self.actuator)

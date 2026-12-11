@@ -1036,7 +1036,7 @@ void createHaIrrigation()
     const String uniqueId = String(sw.uniqueId) + F("_closes");
     object[F("name")] = String(sw.name) + F(" fecha a");
     object[F("uniq_id")] = uniqueId;
-    object[F("stat_t")] = config.irrigationStateTopic;
+    object[F("stat_t")] = config.irrigationStateTopic().c_str();
     object[F("val_tpl")] = String("{{ (value_json.clocks | selectattr('zone','eq','") +
                         sw.uniqueId + F("') | map(attribute='closesAt') | first | default('') }}");
     object[F("dev_cla")] = F("timestamp");
@@ -1081,7 +1081,7 @@ void createHaIrrigation()
     const String uniqueId = chip + "_irrigation_running";
     object["name"] = "A regar";
     object["uniq_id"] = uniqueId;
-    object["stat_t"] = config.irrigationStateTopic;
+    object["stat_t"] = config.irrigationStateTopic().c_str();
     object["val_tpl"] = "{{ 'ON' if value_json.running else 'OFF' }}";
     object["dev_cla"] = "running";
     object["avty_t"] = config.healthTopic;
@@ -1096,7 +1096,7 @@ void createHaIrrigation()
     const String uniqueId = chip + "_irrigation_stop";
     object["name"] = "Parar rega";
     object["uniq_id"] = uniqueId;
-    object["cmd_t"] = config.irrigationWriteTopic;
+    object["cmd_t"] = config.irrigationWriteTopic().c_str();
     object["pl_prs"] = "STOP";
     object["ic"] = "mdi:water-off";
     object["avty_t"] = config.healthTopic;
@@ -1111,9 +1111,9 @@ void createHaIrrigation()
     const String uniqueId = chip + "_irrigation_max_zones";
     object["name"] = "Setores em simultâneo";
     object["uniq_id"] = uniqueId;
-    object["cmd_t"] = config.irrigationWriteTopic;
+    object["cmd_t"] = config.irrigationWriteTopic().c_str();
     object["cmd_tpl"] = "MAX:{{ value | int }}";
-    object["stat_t"] = config.irrigationStateTopic;
+    object["stat_t"] = config.irrigationStateTopic().c_str();
     object["val_tpl"] = "{{ value_json.maxConcurrentZones }}";
     object["min"] = 1;
     object["max"] = kMaxConcurrentZones;
@@ -1150,7 +1150,7 @@ void createHaIrrigation()
     JsonObject object = doc.to<JsonObject>();
     object["name"] = "Regar programa " + String(id);
     object["uniq_id"] = uniqueId;
-    object["cmd_t"] = config.irrigationWriteTopic;
+    object["cmd_t"] = config.irrigationWriteTopic().c_str();
     object["pl_prs"] = "RUN:" + String(id);
     object["ic"] = "mdi:sprinkler-variant";
     object["avty_t"] = config.healthTopic;
@@ -1170,7 +1170,7 @@ void publishIrrigationHomeAssistantState()
   irrigation.statusJson(root);
   String payload;
   serializeJson(doc, payload);
-  publishOnMqtt(config.irrigationStateTopic, payload.c_str(), true);
+  publishOnMqtt(config.irrigationStateTopic(), payload.c_str(), true);
 
   // The per-zone availability that decides whether a closing time exists at all.
   for (auto &sw : config.actuatores)

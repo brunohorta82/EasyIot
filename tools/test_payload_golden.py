@@ -10,6 +10,7 @@ configuration with one feature of every kind the image supports, and prints:
   - the backup (GET /backup);
   - the configuration file persist() writes;
   - a backup staged for restore (the transaction stageRestore() writes);
+  - the device-wide MQTT topics (local and CloudIO);
   - every Home Assistant discovery message, topic and payload.
 
 tools/payload_golden/expected.txt is that output captured on master before the
@@ -92,7 +93,7 @@ class PayloadGolden(unittest.TestCase):
         expected = EXPECTED.read_text(encoding="utf-8")
         sections = re.findall(r"^=== (.+)$", expected, re.MULTILINE)
         self.assertEqual(sections, ["GET /config (panel)", "GET /config (cloud)", "backup",
-                                    "stored configuration", "Home Assistant discovery",
+                                    "stored configuration", "Home Assistant discovery", "device topics",
                                     "staged restore (result 0)"])
         # One discovery message per feature and entity, all under homeassistant/.
         configs = re.findall(r"^PUBLISH (homeassistant/\S+/config)$", expected, re.MULTILINE)

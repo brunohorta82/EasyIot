@@ -45,7 +45,7 @@ void callbackMqtt(char *topic, byte *payload, unsigned int length)
     {
         initHomeAssistantDiscovery();
     }
-    else if (strcmp(topic, config.irrigationWriteTopic) == 0)
+    else if (strcmp(topic, config.irrigationWriteTopic()) == 0)
     {
         // A Home Assistant button or number lands here. Republish either way: a
         // refused payload still leaves the entities showing the truth.
@@ -103,7 +103,7 @@ boolean reconnect()
             sw.notifyState(StateOrigin::MQTT);
         }
         // Where the Home Assistant buttons and the zone-count number send to.
-        subscribeOnMqtt(config.irrigationWriteTopic);
+        subscribeOnMqtt(config.irrigationWriteTopic());
         ledStripSubscribe();
 #if defined(ESP32) && defined(BOILER_SUPPORT)
         boilerSubscribe();

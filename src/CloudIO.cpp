@@ -335,7 +335,7 @@ void stageCloudMqttRuntimeLocked()
   strlcpy(runtime.clientId, config.chipId, sizeof(runtime.clientId));
   strlcpy(runtime.username, config.cloudIOUsername, sizeof(runtime.username));
   strlcpy(runtime.password, config.cloudIOPassword, sizeof(runtime.password));
-  strlcpy(runtime.healthTopic, config.cloudIOhealthTopic, sizeof(runtime.healthTopic));
+  strlcpy(runtime.healthTopic, config.cloudIOhealthTopic(), sizeof(runtime.healthTopic));
   stagedCloudMqttRuntime = target;
   stagedCloudMqttRuntimePending = true;
 }
@@ -457,14 +457,14 @@ QueueCloudCommandResult queueCloudIOCommand(const char *topic, const char *paylo
 
 void notifyIrrigationToCloudIO()
 {
-  if (!cloudIOConnected() || config.cloudIOIrrigationStatusTopic[0] == '\0')
+  if (!cloudIOConnected() || config.cloudIOIrrigationStatusTopic()[0] == '\0')
     return;
   JsonDocument doc;
   JsonVariant root = doc.to<JsonObject>();
   irrigation.statusJson(root);
   String payload;
   serializeJson(doc, payload);
-  mqttClient.publish(config.cloudIOIrrigationStatusTopic, 0, true, payload.c_str());
+  mqttClient.publish(config.cloudIOIrrigationStatusTopic(), 0, true, payload.c_str());
 }
 
 void notifyIrrigation()
@@ -599,13 +599,13 @@ void serviceCloudMqttSubscriptions()
 
   // publish() returns 0 when the message did not leave — connection down, out of memory —
   // and 1 at QoS 0 when it did.
-  if (mqttClient.publish(config.cloudIOhealthTopic, 0, true, "1") != 0)
+  if (mqttClient.publish(config.cloudIOhealthTopic(), 0, true, "1") != 0)
     deviceLogP(PSTR("cloud presenca enviada"));
   else
     deviceLogP(PSTR("cloud presenca NAO enviada (publish falhou)"));
-  subscribeOnMqttCloudIO(config.cloudIOwriteTopic);
-  if (config.cloudIOIrrigationWriteTopic[0] != '\0')
-    subscribeOnMqttCloudIO(config.cloudIOIrrigationWriteTopic);
+  subscribeOnMqttCloudIO(config.cloudIOwriteTopic());
+  if (config.cloudIOIrrigationWriteTopic()[0] != '\0')
+    subscribeOnMqttCloudIO(config.cloudIOIrrigationWriteTopic());
   for (auto &sw : config.actuatores)
   {
     if (sw.isVirtual())
@@ -769,7 +769,7 @@ void drainCloudIOCommands()
   Log.info("----------------------------------------------" CR);
   Log.info("%s Message from MQTT. %s %s" CR, tags::cloudIO, command.topic, command.payload);
 #endif
-  if (strcmp(command.topic, config.cloudIOwriteTopic) == 0)
+  if (strcmp(command.topic, config.cloudIOwriteTopic()) == 0)
   {
     if (strcmp(command.payload, "REBOOT") == 0)
     {
@@ -788,7 +788,7 @@ void drainCloudIOCommands()
         config.reportControlPersistenceFailure(StateOrigin::CLOUDIO, command.payload);
     }
   }
-  else if (strcmp(command.topic, config.cloudIOIrrigationWriteTopic) == 0)
+  else if (strcmp(command.topic, config.cloudIOIrrigationWriteTopic()) == 0)
   {
     // RUN:<programId> forces a cycle, STOP ends it. Deliberately not the schedule:
     // editing programs over a retained-message channel would make a lost message
@@ -866,10 +866,10 @@ void serviceCloudIOWatchdog()
     // the device offline until it reconnects, even with the connection up. Renew it every
     // five minutes (1 tick = 60 s): it is one small message.
     static uint8_t presenceTicks = 0;
-    if (++presenceTicks >= 5 && config.cloudIOhealthTopic[0] != '\0')
+    if (++presenceTicks >= 5 && config.cloudIOhealthTopic()[0] != '\0')
     {
       presenceTicks = 0;
-      if (mqttClient.publish(config.cloudIOhealthTopic, 0, true, "1") == 0)
+      if (mqttClient.publish(config.cloudIOhealthTopic(), 0, true, "1") == 0)
         deviceLogP(PSTR("cloud presenca NAO renovada (publish falhou)"));
     }
 #ifdef DEBUG_ONOFRE
@@ -1220,12 +1220,6 @@ void connectToCloudIO()
     strlcpy(config.cloudIOUsername, doc[F("username")] | "", sizeof(config.cloudIOUsername));
     strlcpy(config.cloudIOPassword, doc[F("password")] | "", sizeof(config.cloudIOPassword));
     config.cloudIOReady = true;
-    snprintf_P(config.cloudIOhealthTopic, sizeof(config.cloudIOhealthTopic), PSTR("%s/%s/available"), config.cloudIOUsername, config.chipId);
-    snprintf_P(config.cloudIOwriteTopic, sizeof(config.cloudIOwriteTopic), PSTR("%s/%s/config/set"), config.cloudIOUsername, config.chipId);
-    snprintf_P(config.cloudIOIrrigationStatusTopic, sizeof(config.cloudIOIrrigationStatusTopic),
-             PSTR("%s/%s/irrigation/status"), config.cloudIOUsername, config.chipId);
-    snprintf_P(config.cloudIOIrrigationWriteTopic, sizeof(config.cloudIOIrrigationWriteTopic),
-             PSTR("%s/%s/irrigation/set"), config.cloudIOUsername, config.chipId);
     // Feature topics follow cloudIOUsername on their own (FeatureTopic.h).
     // The strip is not in config.actuatores, so it needs its topics built here too.
     ledStripCloudTopics(config.cloudIOUsername, config.chipId);

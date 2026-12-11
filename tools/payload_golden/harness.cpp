@@ -135,6 +135,39 @@ Sensor sensor(const char *id, const char *name, SensorDriver driver, std::vector
   return s;
 }
 
+// load() used to write the local irrigation topics into 128-byte fields;
+// they are now built when read. Fill the fields where they still exist, so
+// both generations of the firmware print what a loaded device prints.
+template <typename C>
+auto setLoadedTopics(C &c, int) -> decltype(c.irrigationStateTopic[0], void())
+{
+  snprintf(c.irrigationStateTopic, sizeof(c.irrigationStateTopic), "onofre/%s/irrigation/state", c.chipId);
+  snprintf(c.irrigationWriteTopic, sizeof(c.irrigationWriteTopic), "onofre/%s/irrigation/set", c.chipId);
+  snprintf(c.cloudIOhealthTopic, sizeof(c.cloudIOhealthTopic), "%s/%s/available", c.cloudIOUsername, c.chipId);
+}
+template <typename C>
+void setLoadedTopics(C &, long) {}
+
+// The CloudIO topics, as connectToCloudIO() wrote them into the fields once
+// the cloud answered (master), or as the methods build them (now).
+template <typename C>
+auto deviceTopics(C &c, int) -> decltype(c.cloudIOwriteTopic[0], std::string())
+{
+  snprintf(c.cloudIOhealthTopic, sizeof(c.cloudIOhealthTopic), "%s/%s/available", c.cloudIOUsername, c.chipId);
+  snprintf(c.cloudIOwriteTopic, sizeof(c.cloudIOwriteTopic), "%s/%s/config/set", c.cloudIOUsername, c.chipId);
+  snprintf(c.cloudIOIrrigationStatusTopic, sizeof(c.cloudIOIrrigationStatusTopic), "%s/%s/irrigation/status", c.cloudIOUsername, c.chipId);
+  snprintf(c.cloudIOIrrigationWriteTopic, sizeof(c.cloudIOIrrigationWriteTopic), "%s/%s/irrigation/set", c.cloudIOUsername, c.chipId);
+  return std::string(c.cloudIOhealthTopic) + "\n" + c.cloudIOwriteTopic + "\n" + c.cloudIOIrrigationStatusTopic + "\n" +
+         c.cloudIOIrrigationWriteTopic + "\n" + c.irrigationStateTopic + "\n" + c.irrigationWriteTopic;
+}
+template <typename C>
+std::string deviceTopics(C &c, long)
+{
+  return std::string(c.cloudIOhealthTopic().c_str()) + "\n" + c.cloudIOwriteTopic().c_str() + "\n" +
+         c.cloudIOIrrigationStatusTopic().c_str() + "\n" + c.cloudIOIrrigationWriteTopic().c_str() + "\n" +
+         c.irrigationStateTopic().c_str() + "\n" + c.irrigationWriteTopic().c_str();
+}
+
 void fixture()
 {
   config.templateId = 0;
@@ -146,6 +179,7 @@ void fixture()
   strlcpy(config.mqttPassword, "secret", sizeof(config.mqttPassword));
   snprintf(config.healthTopic, sizeof(config.healthTopic), "onofre/%s/available", config.chipId);
   strlcpy(config.cloudIOUsername, "user1", sizeof(config.cloudIOUsername));
+  setLoadedTopics(config, 0);
   strlcpy(config.wifiSSID, "casa", sizeof(config.wifiSSID));
   config.dhcp = true;
   strlcpy(config.wifiIp, "", sizeof(config.wifiIp));
@@ -226,6 +260,7 @@ int main()
   }
   initHomeAssistantDiscovery();
   section("Home Assistant discovery", published);
+  section("device topics", deviceTopics(config, 0));
 
   // A restore: the backup of a configuration whose pins do not clash (the one
   // above shares pins on purpose, to list every kind), staged as POST /config

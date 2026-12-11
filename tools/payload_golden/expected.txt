@@ -132,7 +132,7 @@ PUBLISH homeassistant/sensor/tf1/config
 PUBLISH homeassistant/sensor/strengthtf1/config
 {"name":"Cisterna sinal","uniq_id":"strengthtf1","stat_t":"onofre/1193046/level_meter/tf1/metrics","avty_t":"onofre/1193046/available","dev":{"ids":"OnOfre-1193046","name":"Quadro Geral","mdl":"V5 - 1193046","mf":"OnOfre Portugal","sw":"golden"},"stat_cla":"measurement","val_tpl":"{{ value_json.strength }}","ic":"mdi:signal","ent_cat":"diagnostic"}
 PUBLISH homeassistant/sensor/vl1_closes/config
-{"name":"Relva fecha a","uniq_id":"vl1_closes","stat_t":"","val_tpl":"{{ (value_json.clocks | selectattr('zone','eq','vl1') | map(attribute='closesAt') | first | default('') }}","dev_cla":"timestamp","ic":"mdi:timer-sand","avty":[{"t":"onofre/1193046/available"},{"t":"onofre/1193046/irrigation/vl1/clock"}],"avty_mode":"all","has_entity_name":true,"dev":{"ids":"OnOfre-1193046","name":"Quadro Geral","mdl":"V5 - 1193046","mf":"OnOfre Portugal","sw":"golden"}}
+{"name":"Relva fecha a","uniq_id":"vl1_closes","stat_t":"onofre/1193046/irrigation/state","val_tpl":"{{ (value_json.clocks | selectattr('zone','eq','vl1') | map(attribute='closesAt') | first | default('') }}","dev_cla":"timestamp","ic":"mdi:timer-sand","avty":[{"t":"onofre/1193046/available"},{"t":"onofre/1193046/irrigation/vl1/clock"}],"avty_mode":"all","has_entity_name":true,"dev":{"ids":"OnOfre-1193046","name":"Quadro Geral","mdl":"V5 - 1193046","mf":"OnOfre Portugal","sw":"golden"}}
 PUBLISH homeassistant/binary_sensor/1193046_irrigation_running/config
 
 PUBLISH homeassistant/button/1193046_irrigation_stop/config
@@ -155,10 +155,17 @@ PUBLISH homeassistant/button/1193046_irrigation_run_7/config
 
 PUBLISH homeassistant/button/1193046_irrigation_run_8/config
 
-PUBLISH  retained
+PUBLISH onofre/1193046/irrigation/state retained
 {"enabled":true,"skipOnRain":true,"maxConcurrentZones":1,"running":null,"programs":[],"clocks":[]}
 PUBLISH onofre/1193046/irrigation/vl1/clock retained
 offline
 
+=== device topics
+user1/1193046/available
+user1/1193046/config/set
+user1/1193046/irrigation/status
+user1/1193046/irrigation/set
+onofre/1193046/irrigation/state
+onofre/1193046/irrigation/set
 === staged restore (result 0)
 {"format":"easyiot-restore-transaction","version":1,"committed":false,"hadConfig":false,"hadIrrigation":false,"config":{"templateId":0,"nodeId":"Quadro Geral","mqttIpDns":"192.168.1.10","mqttPort":1883,"mqttUsername":"ha","mqttPassword":"secret","cloudIOUsername":"user1","wifiSSID":"casa","dhcp":true,"wifiAntenna":0,"wifiIp":"","wifiMask":"","wifiGw":"","accessPointPassword":"","apiUser":"admin","apiPassword":"","features":[{"group":"ACTUATOR","id":"sw1","name":"Luz Sala","driver":7,"typeControl":1,"upCourseTime":25,"downCourseTime":25,"area":1,"line":1,"member":1,"autoOff":0,"state":100,"inputs":[12],"outputs":[4]},{"group":"ACTUATOR","id":"cv1","name":"Estore","driver":4,"typeControl":1,"upCourseTime":25,"downCourseTime":25,"area":1,"line":2,"member":3,"autoOff":0,"state":40,"inputs":[13,0],"outputs":[5,14]},{"group":"ACTUATOR","id":"vl1","name":"Relva","driver":10,"typeControl":1,"upCourseTime":25,"downCourseTime":25,"area":0,"line":0,"member":0,"autoOff":0,"state":0,"inputs":[],"outputs":[16]},{"group":"ACTUATOR","id":"vt1","name":"Virtual","driver":1,"typeControl":2,"upCourseTime":25,"downCourseTime":25,"area":3,"line":1,"member":7,"autoOff":0,"state":0,"inputs":[1],"outputs":[]},{"group":"SENSOR","id":"dh1","name":"Sala","driver":122,"hwAddress":16,"delayRead":5000,"inputs":[2]},{"group":"SENSOR","id":"pr1","name":"Movimento","driver":82,"hwAddress":16,"delayRead":5000,"motionOffDelay":0,"motionOutputs":["sw1"],"inputs":[3]}]},"irrigation":{"enabled":true,"skipOnRain":true,"maxConcurrentZones":1,"programs":[]}}

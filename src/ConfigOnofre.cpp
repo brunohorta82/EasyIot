@@ -814,7 +814,6 @@ ConfigOnofre &ConfigOnofre::load()
   // CLOUDIO
   strlcpy(cloudIOUsername, doc[F("cloudIOUsername")] | "", sizeof(cloudIOUsername));
   strlcpy(cloudIOPassword, doc[F("cloudIOPassword")] | "", sizeof(cloudIOPassword));
-  sprintf(cloudIOhealthTopic, "%s/%s/available", cloudIOUsername, chipId);
 
   // MQTT
   strlcpy(mqttIpDns, doc[F("mqttIpDns")] | "", sizeof(mqttIpDns));
@@ -822,8 +821,6 @@ ConfigOnofre &ConfigOnofre::load()
   strlcpy(mqttUsername, doc[F("mqttUsername")] | "", sizeof(mqttUsername));
   strlcpy(mqttPassword, doc[F("mqttPassword")] | "", sizeof(mqttPassword));
   sprintf(healthTopic, "onofre/%s/available", chipId);
-  sprintf(irrigationStateTopic, "onofre/%s/irrigation/state", chipId);
-  sprintf(irrigationWriteTopic, "onofre/%s/irrigation/set", chipId);
 
   // WIFI
   strlcpy(wifiSSID, doc[F("wifiSSID")] | "", sizeof(wifiSSID));
@@ -992,6 +989,31 @@ bool ConfigOnofre::loadTemplate(int templateId)
   this->templateId = templateId;
   return true;
 }
+DeviceTopic ConfigOnofre::cloudIOhealthTopic() const
+{
+  return DeviceTopic(PSTR("%s/%s/available"), cloudIOUsername, chipId);
+}
+DeviceTopic ConfigOnofre::cloudIOwriteTopic() const
+{
+  return DeviceTopic(PSTR("%s/%s/config/set"), cloudIOUsername, chipId);
+}
+DeviceTopic ConfigOnofre::cloudIOIrrigationStatusTopic() const
+{
+  return DeviceTopic(PSTR("%s/%s/irrigation/status"), cloudIOUsername, chipId);
+}
+DeviceTopic ConfigOnofre::cloudIOIrrigationWriteTopic() const
+{
+  return DeviceTopic(PSTR("%s/%s/irrigation/set"), cloudIOUsername, chipId);
+}
+DeviceTopic ConfigOnofre::irrigationStateTopic() const
+{
+  return DeviceTopic(PSTR("%s/%s/irrigation/state"), "onofre", chipId);
+}
+DeviceTopic ConfigOnofre::irrigationWriteTopic() const
+{
+  return DeviceTopic(PSTR("%s/%s/irrigation/set"), "onofre", chipId);
+}
+
 bool ConfigOnofre::persist(const std::vector<String> *forget)
 {
   JsonDocument doc;
