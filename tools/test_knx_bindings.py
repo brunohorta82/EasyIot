@@ -120,6 +120,16 @@ class KnxBindingContracts(unittest.TestCase):
         default_flags = ini[ini.index("default_flags="):ini.index("\n\n\n", ini.index("default_flags="))]
         self.assertIn("-D MAX_CALLBACK_ASSIGNMENTS=", default_flags)
 
+    def test_unused_library_tables_are_at_their_minimum(self) -> None:
+        # One callback, no configs, no feedbacks: the firmware never registers
+        # more, so the library's default tables (2,288 B on ESP8266) stay empty.
+        ini = _read("platformio.ini")
+        for flag in ("-D MAX_CALLBACKS=1", "-D MAX_CONFIGS=1", "-D MAX_FEEDBACKS=1", "-D MAX_CONFIG_SPACE=0x10"):
+            self.assertEqual(ini.count(flag), 1, flag)
+        sources = "".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "src").glob("*.cpp")))
+        self.assertEqual(len(re.findall(r"\bknx\.callback_register\(", sources)), 1)
+        self.assertIsNone(re.search(r"\bknx\.(config|feedback)_\w+\(", sources))
+
     def test_every_binding_goes_through_knx_bind_feature(self) -> None:
         for name in ("Actuatores.cpp", "LedStrip.cpp", "ConfigOnofre.cpp", "CoreWiFi.cpp", "main.cpp"):
             source = _read("src", name)
