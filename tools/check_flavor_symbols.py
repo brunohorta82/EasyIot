@@ -29,7 +29,7 @@ MODULE_SYMBOLS: dict[str, str] = {
     "irrigation": r"\bIrrigationProgram\b|Irrigation::(startPendingZones|raining|closeActiveZones|zoneCountdown)\b",
     "oled": r"Adafruit_SSD1306|Adafruit_GFX",
     "sensors_basic": r"\bDHT::|DallasTemperature|\bOneWire\b|\bNewPing\b",
-    "sensors_i2c": r"\bLTR303\b",
+    "sensors_i2c": r"\bLTR303\b|\bltr303::",
     "water_meter": r"Sensor::ldcWater",
     "presence_ld": r"\bld2412::",
     "ld2410": r"\bld2410\b",

@@ -26,7 +26,7 @@
 #include <SensirionI2cSht4x.h>
 #endif
 #ifdef WITH_SENSORS_I2C
-#include <LTR303.h>
+#include "Ltr303Lux.h"
 #endif
 #ifdef WITH_SENSORS_BASIC
 #include "DHT.h"
@@ -50,6 +50,52 @@
 #endif
 // OpenTherm ot(1, 2);
 extern ConfigOnofre config;
+
+#ifdef WITH_SENSORS_I2C
+// LTR-303 register access. The lux formula and the gain choice are in
+// include/Ltr303Lux.h; the LTR303 library is no longer used (see there why).
+namespace ltr303
+{
+  bool writeRegister(uint8_t address, uint8_t reg, uint8_t value)
+  {
+    Wire.beginTransmission(address);
+    Wire.write(reg);
+    Wire.write(value);
+    return Wire.endTransmission() == 0;
+  }
+
+  bool readRegister(uint8_t address, uint8_t reg, uint8_t &value)
+  {
+    Wire.beginTransmission(address);
+    Wire.write(reg);
+    if (Wire.endTransmission(false) != 0)
+      return false;
+    if (Wire.requestFrom(address, static_cast<uint8_t>(1)) != 1)
+      return false;
+    value = static_cast<uint8_t>(Wire.read());
+    return true;
+  }
+
+  // Both channels in one read from 0x88 to 0x8B, the order the datasheet asks
+  // for: the sensor holds the four data registers from the first byte to the
+  // last, so CH0 and CH1 come from the same measurement.
+  bool readChannels(uint8_t address, uint16_t &ch0, uint16_t &ch1)
+  {
+    Wire.beginTransmission(address);
+    Wire.write(REG_DATA_CH1_0);
+    if (Wire.endTransmission(false) != 0)
+      return false;
+    if (Wire.requestFrom(address, static_cast<uint8_t>(4)) != 4)
+      return false;
+    uint8_t b[4];
+    for (uint8_t i = 0; i < 4; i++)
+      b[i] = static_cast<uint8_t>(Wire.read());
+    ch1 = static_cast<uint16_t>(b[0] | (b[1] << 8));
+    ch0 = static_cast<uint16_t>(b[2] | (b[3] << 8));
+    return true;
+  }
+} // namespace ltr303
+#endif
 
 namespace
 {
@@ -1076,45 +1122,68 @@ void Sensor::loop()
     if (lastRead + delayRead < millis())
     {
       lastRead = millis();
-      static int gain = 6;
-      static LTR303 light;
+      // The gain the sensor is set to, chosen from the last sample (one sensor
+      // per board, at its fixed address). Integration time stays at 100 ms.
+      static uint8_t ltrGain = ltr303::START_GAIN;
+      const uint8_t address = static_cast<uint8_t>(hwAddress);
       if (!isInitialized())
       {
-        light.begin();
-        light.setControl(gain, false, false);
-        light.setMeasurementRate(1, 3);
-        light.setPowerUp();
+        ltrGain = ltr303::START_GAIN;
+        ltr303::writeRegister(address, ltr303::REG_MEAS_RATE, ltr303::measRateByte(ltr303::INTEGRATION, ltr303::REPEAT_RATE));
+        // Gain and active mode in one write: a separate power-up write of 0x01
+        // would set the gain back to 1X.
+        ltr303::writeRegister(address, ltr303::REG_CONTR, ltr303::controlByte(ltrGain));
         return;
       }
-
-      unsigned int data0, data1;
-      double lux;
-      if (light.getData(data0, data1))
+      // A sensor that lost power is back in standby at 1X: set it again.
+      uint8_t control = 0;
+      if (!ltr303::readRegister(address, ltr303::REG_CONTR, control))
+        return;
+      if (control != ltr303::controlByte(ltrGain))
       {
-        if (light.getLux(gain, 0, data0, data1, lux))
-        {
-          if (millis() < 25000)
-          {
-#ifdef DEBUG_ONOFRE
-            Log.notice("%s LTR303 Calibration " CR, tags::sensors);
-#endif
-            return;
-          }
-          JsonDocument doc;
-          JsonObject obj = doc.to<JsonObject>();
-          state.clear();
-          obj["gain"] = gain;
-          obj["ch0"] = data0;
-          obj["ch1"] = data1;
-          obj["lux"] = lux;
-          serializeJson(doc, state);
-          doc.clear();
-          notifyState();
-#ifdef DEBUG_ONOFRE
-          Log.notice("%s %s " CR, tags::sensors, state.c_str());
-#endif
-        }
+        ltr303::writeRegister(address, ltr303::REG_CONTR, ltr303::controlByte(ltrGain));
+        return;
       }
+      // Only data measured with the gain the lux is divided by.
+      uint8_t status = 0;
+      if (!ltr303::readRegister(address, ltr303::REG_STATUS, status) ||
+          !ltr303::statusValid(status) || ltr303::statusGain(status) != ltrGain)
+        return;
+      uint16_t ch0 = 0, ch1 = 0;
+      if (!ltr303::readChannels(address, ch0, ch1))
+        return;
+      const uint8_t gain = ltrGain;
+      float lux = 0.0f;
+      const bool measured = ltr303::computeLux(ch0, ch1, gain, ltr303::INTEGRATION, lux);
+      // Automatic gain: at most one step per sample, the new gain applies from
+      // the next one. A saturated sample is not published.
+      const uint8_t next = ltr303::nextGain(ch0, ch1, gain);
+      if (next != gain && ltr303::writeRegister(address, ltr303::REG_CONTR, ltr303::controlByte(next)))
+        ltrGain = next;
+      if (!measured)
+        return;
+      if (millis() < 25000)
+      {
+#ifdef DEBUG_ONOFRE
+        Log.notice("%s LTR303 Calibration " CR, tags::sensors);
+#endif
+        return;
+      }
+      JsonDocument doc;
+      JsonObject obj = doc.to<JsonObject>();
+      state.clear();
+      // Raw values: gain is the ALS_CONTR gain code (0..3 = 1X..8X, 6 = 48X,
+      // 7 = 96X), ch0 and ch1 the counts at that gain and 100 ms.
+      obj["gain"] = gain;
+      obj["ch0"] = ch0;
+      obj["ch1"] = ch1;
+      obj["lux"] = roundf(lux * 100.0f) / 100.0f;
+      serializeJson(doc, state);
+      doc.clear();
+      notifyState();
+#ifdef DEBUG_ONOFRE
+      Log.notice("%s %s " CR, tags::sensors, state.c_str());
+#endif
     }
   }
   break;
