@@ -1,6 +1,6 @@
 // Prints, for a fixed configuration, every payload the ESP8266 image builds
-// from it: GET /config (panel and cloud), the backup, and the Home Assistant
-// discovery messages. Built on the host by tools/payload_golden.py from the
+// from it: GET /config (panel and cloud), the backup, the stored configuration
+// file, a staged restore, and the Home Assistant discovery messages. Built on the host by tools/payload_golden.py from the
 // real sources; tools/payload_golden/expected.txt is its output on master.
 // Moving strings to flash (F(), PSTR, FPSTR) must leave it byte-identical.
 #include "Features.h"
@@ -9,6 +9,8 @@
 #include "Irrigation.h"
 #include "WebServer.h"
 #include "Mqtt.h"
+#include "Persistence.h"
+#include <map>
 #include <ArduinoJson.h>
 #include <ArduinoLog.h>
 #include <ESP8266WiFi.h>
@@ -56,6 +58,47 @@ bool publishOnMqtt(const char *topic, const char *payload, bool retain)
 void subscribeOnMqtt(const char *) {}
 void unsubscribeOnMqtt(const char *) {}
 bool cloudIOConnected() { return false; }
+
+// The flash: what the configuration code writes, by path, as written.
+namespace
+{
+std::map<std::string, std::string> files;
+}
+AtomicJsonWriter::AtomicJsonWriter(const char *targetPath, const char *temporaryPath)
+    : target(targetPath), temporary(temporaryPath) {}
+AtomicJsonWriter::~AtomicJsonWriter() {}
+bool AtomicJsonWriter::begin()
+{
+  files[target].clear();
+  return ok = true;
+}
+bool AtomicJsonWriter::text(const char *json)
+{
+  files[target] += json;
+  return ok;
+}
+bool AtomicJsonWriter::value(JsonDocument &document)
+{
+  std::string out;
+  serializeJson(document, out);
+  files[target] += out;
+  return ok;
+}
+bool AtomicJsonWriter::value(JsonVariantConst value)
+{
+  std::string out;
+  serializeJson(value, out);
+  files[target] += out;
+  return ok;
+}
+bool AtomicJsonWriter::commit() { return committed = ok; }
+bool persistJsonAtomically(const char *targetPath, const char *, JsonDocument &document)
+{
+  std::string out;
+  serializeJson(document, out);
+  files[targetPath] = out;
+  return true;
+}
 bool clockSynced() { return true; }
 String clockNowIso() { return String("2026-12-11T10:00:00"); }
 
@@ -177,7 +220,41 @@ int main()
     serializeJson(doc, out);
     section(complete ? "backup" : "backup (incomplete)", out);
   }
+  {
+    const bool stored = config.persist();
+    section(stored ? "stored configuration" : "stored configuration (failed)", files[configFilenames::config]);
+  }
   initHomeAssistantDiscovery();
   section("Home Assistant discovery", published);
+
+  // A restore: the backup of a configuration whose pins do not clash (the one
+  // above shares pins on purpose, to list every kind), staged as POST /config
+  // with backup:true would stage it.
+  {
+    std::vector<Actuator> keep = config.actuatores;
+    config.actuatores.clear();
+    config.sensors.clear();
+    using C = ActuatorControlType;
+    config.actuatores.push_back(actuator("sw1", "Luz Sala", LIGHT_PUSH, C::GPIO_OUTPUT, {4}, {12}, 1, 1, 1, 100));
+    config.actuatores.push_back(actuator("cv1", "Estore", COVER_DUAL_PUSH, C::GPIO_OUTPUT, {5, 14}, {13, 0}, 1, 2, 3, 40));
+    config.actuatores.push_back(actuator("vl1", "Relva", GARDEN_VALVE, C::GPIO_OUTPUT, {16}, {}, 0, 0, 0, 0));
+    config.actuatores.push_back(actuator("vt1", "Virtual", SWITCH_PUSH, C::VIRTUAL, {}, {1}, 3, 1, 7, 0));
+    config.sensors.push_back(sensor("dh1", "Sala", DHT_22, {2}, ""));
+    config.sensors.push_back(sensor("pr1", "Movimento", PIR, {3}, ""));
+    strlcpy(config.sensors[1].motionOutputs[0], "sw1", sizeof(config.sensors[1].motionOutputs[0]));
+    JsonDocument backup;
+    JsonVariant root = backup.to<JsonVariant>();
+    config.backup(root);
+    std::string text;
+    serializeJson(backup, text);
+    JsonDocument request;
+    deserializeJson(request, text);
+    JsonObject object = request.as<JsonObject>();
+    const ConfigUpdateResult result = config.stageRestore(object);
+    char title[64];
+    snprintf(title, sizeof(title), "staged restore (result %d)", static_cast<int>(result));
+    section(title, files[configFilenames::restore]);
+    config.actuatores = keep;
+  }
   return 0;
 }
