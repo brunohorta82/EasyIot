@@ -2,6 +2,25 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- LD2410 and LD2412 presence radars: their own tuning from the device's local panel. At start-up (and after every write) the firmware reads the radar's configuration (LD2410 0x61; LD2412 0x11/0x12/0x13/0x14) and `GET /config` shows it read-only to the panel as `radarReported` (`read`, `gates`, `gateCm`, `maxMovingGate`, `maxStillGate`, `idle`, `move[]`, `still[]`). New optional feature fields, all additive and all «leave the radar alone» when absent: `radarMaxGate` (maximum range as a gate; 0.75 m per gate on the LD2410, 2-8; the LD2412's own resolution, 3-14), `radarIdle` (seconds without presence, 0-65535), `radarPreset` (LD2410 only: `normal` = factory thresholds, `sensitive` = −5, `outdoor` = +10 on gates 6-8) and `radarAdvanced` with `radarMove[]`/`radarStill[]` (per-gate thresholds). The radar is written only when it could be read and only where it differs (LD2410: one 0x60 and one 0x64 per changed gate; LD2412: 0x02/0x03/0x04), each exchange between enable-config and end-config, so its flash is not rewritten on every boot; a save applies at once. A configuration without the fields leaves the radar exactly as before. Panel and backup only: the cloud payload does not carry the fields. ESP32 only; the ESP8266 image does not change. Pure logic in `include/Ld24Config.h`, host test `tools/test_ld24_config.cpp`. Static RAM unchanged on every image; flash +6.1 KB (`ESP32_RELEASE`), +7.1 KB (`ESP32_4M_RELEASE`), +7.7 KB (`ESP32C3_LED_RELEASE`), +10.0 KB (`ESP32C6_WATER`), +1.2 KB (`ESP8266_RELEASE`, panel only).
+
+### Fixed
+
+- LD2410: `radar.begin()` was read the wrong way round, logging «Ld2410 error» when the radar answered (and skipping that pass) and nothing when it did not.
+
+### Para testers
+
+- No painel local, os radares LD2410 e LD2412 passam a ter «Alcance máximo», «Tempo sem presença» e, no LD2410, «Sensibilidade» (Normal, Sensível, Exterior).
+- Por omissão fica tudo em «Não mexer» e o radar continua exatamente como estava.
+- A placa lê a configuração do radar ao arrancar e mostra-a por baixo dos campos.
+- Só é escrito no radar o que for diferente do que ele já tem, e a alteração aplica-se logo ao gravar.
+- O preset «Exterior» serve para radares ao ar livre que ligam e desligam sozinhos ao fundo do alcance.
+- Em «Avançado» dá para afinar o limiar de cada zona de distância.
+
 ## [9.255] - 2026-12-11
 
 ### Fixed
