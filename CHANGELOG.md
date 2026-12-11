@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [9.251] - 2026-12-11
 
 ### Added
 
@@ -72,9 +72,13 @@ All notable changes to this project are documented in this file.
 
 ### Para testers
 
-- Nova placa EasyHAN (do nikito7) para ler o contador da E-Redes, com Wi-Fi configurado pela app por Bluetooth e as três fases nos contadores trifásicos.
-- Uma função que esta versão do firmware não suporta fica guardada e aparece a cinzento («Não disponível nesta versão do firmware»), e já não impede de guardar as outras alterações.
-- A cópia de segurança da configuração passa a incluir essas funções guardadas, e a recuperação devolve-as tal como estavam: numa versão do firmware que as suporte voltam a funcionar, numa que não as suporte ficam guardadas a cinzento.
+- Nova placa EasyHAN B5 (do nikito7, easyhan.pt) para ler o contador da E-Redes: instala-se pela página /flash/ e, nos contadores trifásicos, mostra os valores de cada fase.
+- Num ESP8266 com muitas funções (por exemplo dez interruptores virtuais), guardar a configuração completa no painel volta a funcionar; antes dava erro.
+- Recuperar uma cópia de segurança nesse ESP8266 também volta a funcionar; antes dava erro ou a placa reiniciava sem recuperar nada.
+- Uma função que esta versão do firmware não suporta fica guardada e aparece a cinzento («Não disponível nesta versão do firmware»); já não impede de guardar as outras alterações.
+- A cópia de segurança passa a incluir essas funções guardadas e a recuperação devolve-as tal como estavam; numa versão que as suporte voltam a funcionar, numa que não as suporte ficam a cinzento.
+- Com uma dessas funções guardadas, o painel de um ESP8266 volta a carregar a configuração sem erros.
+- Se uma gravação falhar, a placa reinicia sozinha com a configuração anterior; já não fica «ocupada» até alguém a desligar.
 
 ## [9.250] - 2026-12-11
 
