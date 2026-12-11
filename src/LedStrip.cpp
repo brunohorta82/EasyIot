@@ -6,7 +6,8 @@
 #include "Mqtt.h"
 #include "Persistence.h"
 #include "LittleFS.h"
-#include <Adafruit_NeoPixel.h>
+#include "LedBus.h"
+#include "LedStripTypes.h"
 #include <ArduinoJson.h>
 #ifdef LED_STRIP_BUTTON_PIN
 #include <Button2.h>
@@ -79,9 +80,14 @@ namespace
         uint8_t gamma = 10;
         uint8_t cal[3] = {100, 100, 100};
         uint8_t bootPreset = 0;
+        // Added for the strip types (see LedStripTypes.h); a strip saved before them
+        // loads as WS2812B, no white channel, exactly as it drove before.
+        uint8_t type = ledtype::WS2812B;
+        uint8_t whiteMode = ledtype::W_NONE;
+        uint8_t white = 0;
     } st;
 
-    const neoPixelType kOrders[6] = {NEO_GRB, NEO_RGB, NEO_BRG, NEO_RBG, NEO_GBR, NEO_BGR};
+    bool rgbw() { return ledtype::isRgbw(st.type); }
 
     uint8_t gammaLut[256];
     uint8_t gammaBuilt = 0;
@@ -123,6 +129,7 @@ namespace
     int segCount = 1;
     led::Engine engines[kMaxSeg];
     std::vector<led::RGB> frame;
+    std::vector<uint8_t> frameW; // white channel per LED; only sized for RGBW strips
     bool frameDirty = true;
 
     struct PatternStep
@@ -239,7 +246,7 @@ namespace
         segCount = keep;
     }
 
-    Adafruit_NeoPixel *strip = nullptr;
+    LedBus *strip = nullptr;
     unsigned long initAfter = 0;
     bool needsSave = false, wasOn = false, needsPublish = false;
     bool saveNow = false;
@@ -251,6 +258,29 @@ namespace
     char tPalette[64], tPaletteSet[64], tPattern[64], tPatternSet[64];
     char tPreset[64], tPresetSet[64], tNl[64], tNlSet[64];
     char tCloudCmd[160] = {0}, tCloudState[160] = {0};
+
+    /** Replace the output after the type or the number of LEDs changed: the old one goes
+     *  dark first. Out of memory, the strip is set up again from scratch a moment later. */
+    void rebuildBus()
+    {
+        if (!strip) return;
+        strip->clear();
+        strip->show();
+        delete strip;
+        strip = ledbus::create(st.type, st.count, (uint8_t)fpin);
+        if (strip)
+        {
+            strip->begin();
+            strip->clear();
+            strip->show();
+        }
+        else
+        {
+            initAfter = millis() + kInitDelayMs;
+        }
+        frameW.assign(rgbw() ? st.count : 0, 0);
+        frameDirty = true;
+    }
 
     void topics()
     {
@@ -526,7 +556,13 @@ namespace
             st.transition = constrain((int)(doc["tr"] | 400), 0, 3000);
             st.limitMA = constrain((int)(doc["lm"] | 0), 0, 20000);
             st.mAperLED = constrain((int)(doc["lp"] | 60), 10, 100);
-            st.colorOrder = constrain((int)(doc["co"] | 0), 0, 5);
+            {
+                const ledtype::Hardware hw = ledtype::readHardware(doc);
+                st.type = hw.type;
+                st.colorOrder = hw.order;
+                st.whiteMode = hw.whiteMode;
+                st.white = hw.white;
+            }
             st.gamma = constrain((int)(doc["gm"] | 10), 10, 40);
             st.cal[0] = constrain((int)(doc["cr"] | 100), 10, 100);
             st.cal[1] = constrain((int)(doc["cg"] | 100), 10, 100);
@@ -619,6 +655,9 @@ namespace
         doc["lm"] = st.limitMA;
         doc["lp"] = st.mAperLED;
         doc["co"] = st.colorOrder;
+        doc["ty"] = st.type;
+        doc["wm"] = st.whiteMode;
+        doc["wh"] = st.white;
         doc["gm"] = st.gamma;
         doc["cr"] = st.cal[0];
         doc["cg"] = st.cal[1];
@@ -678,11 +717,18 @@ namespace
         JsonDocument doc;
         doc["state"] = st.on ? "ON" : "OFF";
         doc["brightness"] = st.brightness;
-        doc["color_mode"] = "rgb";
+        doc["color_mode"] = rgbw() ? "rgbw" : "rgb";
         JsonObject c = doc["color"].to<JsonObject>();
         c["r"] = segs[0].color.r;
         c["g"] = segs[0].color.g;
         c["b"] = segs[0].color.b;
+        // RGBW strips only: Home Assistant's rgbw mode reads color.w, and "white" is the
+        // same value as a plain optional field for everyone else. RGB strips send neither.
+        if (rgbw())
+        {
+            c["w"] = st.white;
+            doc["white"] = st.white;
+        }
         doc["effect"] = led::kEffectNames[segs[0].effect];
         doc["palette"] = led::kPaletteNames[segs[0].palette];
         doc["pattern"] = activePatternIdx >= 0 ? kPatterns[activePatternIdx].name : "Nenhum";
@@ -766,12 +812,7 @@ namespace
     {
         if (n < 1 || n > LED_STRIP_MAX || n == st.count) return;
         st.count = n;
-        if (strip)
-        {
-            strip->clear();
-            strip->show();
-            strip->updateLength(n);
-        }
+        rebuildBus();
         if (segCount == 1)
         {
             segs[0].start = 0;
@@ -852,7 +893,8 @@ namespace
         if (deserializeJson(doc, payload) != DeserializationError::Ok) return;
 
         if (doc["leds"].is<int>() || doc["segments"].is<JsonArray>() ||
-            doc["colorOrder"].is<int>() || doc["gamma"].is<int>() ||
+            !doc["colorOrder"].isNull() || doc["gamma"].is<int>() ||
+            !doc["stripType"].isNull() || !doc["whiteMode"].isNull() ||
             (doc["transition"].is<int>() && !doc["state"].is<const char *>()) ||
             doc["limit"].is<int>() || doc["maPerLed"].is<int>() || doc["knx"].is<JsonObject>() ||
             doc["customPalette"].is<JsonObject>() || doc["bootPreset"].is<int>())
@@ -957,6 +999,8 @@ namespace
         {
             if (doc["color"].is<JsonObject>())
             {
+                // Home Assistant's rgbw mode sends the white channel inside the colour.
+                if (doc["color"]["w"].is<int>()) st.white = constrain((int)doc["color"]["w"], 0, 255);
                 segs[i].color = led::RGB(doc["color"]["r"] | 0, doc["color"]["g"] | 0, doc["color"]["b"] | 0);
                 activePatternIdx = -1;
                 activePresetSlot = 0;
@@ -1002,12 +1046,36 @@ namespace
             st.transition = constrain((int)doc["transition"], 0, 3000);
         if (doc["limit"].is<int>()) st.limitMA = constrain((int)doc["limit"], 0, 20000);
         if (doc["maPerLed"].is<int>()) st.mAperLED = constrain((int)doc["maPerLed"], 10, 100);
-        if (doc["colorOrder"].is<int>())
+        if (!doc["colorOrder"].isNull())
         {
-            st.colorOrder = constrain((int)doc["colorOrder"], 0, 5);
-            if (strip) strip->updateType(kOrders[st.colorOrder] + NEO_KHZ800);
+            // Index (as since 9.225) or name ("BRG"); the order is applied in software,
+            // so the output is not rebuilt.
+            const int o = doc["colorOrder"].is<const char *>() ? ledtype::parseOrder(doc["colorOrder"])
+                                                               : (doc["colorOrder"].is<int>() ? (int)doc["colorOrder"] : -1);
+            if (o >= 0 && o < ledtype::ORDER_COUNT) st.colorOrder = (uint8_t)o;
             frameDirty = true;
         }
+        if (!doc["stripType"].isNull())
+        {
+            const int ty = doc["stripType"].is<const char *>() ? ledtype::parseType(doc["stripType"])
+                                                               : (doc["stripType"].is<int>() ? (int)doc["stripType"] : -1);
+            if (ledtype::validType(ty) && ty != st.type)
+            {
+                const bool wasRgbw = rgbw();
+                st.type = (uint8_t)ty;
+                rebuildBus();
+                // Home Assistant learns rgb or rgbw from the discovery message.
+                if (wasRgbw != rgbw()) needsDiscovery = true;
+            }
+        }
+        if (!doc["whiteMode"].isNull())
+        {
+            const int wm = doc["whiteMode"].is<const char *>() ? ledtype::parseWhiteMode(doc["whiteMode"])
+                                                               : (doc["whiteMode"].is<int>() ? (int)doc["whiteMode"] : -1);
+            if (wm >= 0 && wm < ledtype::WHITE_MODE_COUNT) st.whiteMode = (uint8_t)wm;
+            frameDirty = true;
+        }
+        if (doc["white"].is<int>()) st.white = constrain((int)doc["white"], 0, 255);
         if (doc["gamma"].is<int>()) st.gamma = constrain((int)doc["gamma"], 10, 40);
         if (doc["cal"].is<JsonArray>() && doc["cal"].size() == 3)
             for (int i = 0; i < 3; i++) st.cal[i] = constrain((int)doc["cal"][i], 10, 100);
@@ -1048,10 +1116,16 @@ namespace
 
     void initStrip()
     {
-        strip = new Adafruit_NeoPixel(st.count, fpin, kOrders[st.colorOrder] + NEO_KHZ800);
+        strip = ledbus::create(st.type, st.count, (uint8_t)fpin);
+        if (!strip)
+        {
+            initAfter = millis() + kInitDelayMs; // out of memory: try again later
+            return;
+        }
         strip->begin();
         strip->clear();
         strip->show();
+        frameW.assign(rgbw() ? st.count : 0, 0);
         if (!cmdAppliedBeforeInit && st.bootPreset > 0 && st.bootPreset <= kPresetCount && kPresets[st.bootPreset - 1].occupied)
             applyPresetSlot(st.bootPreset);
         rebuildEngines();
@@ -1068,10 +1142,14 @@ namespace
     void selfTest()
     {
         if (!strip) return;
-        const uint32_t cores[3] = {strip->Color(40, 0, 0), strip->Color(0, 40, 0), strip->Color(0, 0, 40)};
-        for (int i = 0; i < 3; i++)
+        // Red, green, blue, and white on RGBW strips: a wrong colour order or type shows
+        // up here as the wrong colour, or as no white.
+        const uint8_t cores[4][4] = {{40, 0, 0, 0}, {0, 40, 0, 0}, {0, 0, 40, 0}, {0, 0, 0, 40}};
+        for (int k = 0; k < (rgbw() ? 4 : 3); k++)
         {
-            strip->fill(cores[i], 0, st.count);
+            uint8_t wire[3];
+            ledtype::toWire(st.colorOrder, cores[k][0], cores[k][1], cores[k][2], wire);
+            for (uint16_t i = 0; i < st.count; i++) strip->set(i, wire, cores[k][3]);
             strip->show();
             delay(350);
         }
@@ -1371,20 +1449,26 @@ void ledStripLoop()
     if (!changed) return;
 
     frameDirty = false;
+    const bool hasW = rgbw();
     if (frame.size() != st.count) frame.assign(st.count, led::RGB());
     for (auto &p : frame) p = led::RGB();
+    if (frameW.size() != (hasW ? st.count : 0)) frameW.assign(hasW ? st.count : 0, 0);
+    for (auto &w : frameW) w = 0;
 
     for (int i = 0; i < segCount; i++)
     {
         if (segLvl[i] <= 0.f) continue;
         const int sb = (int)(segs[i].bri * segLvl[i]);
+        const uint8_t manualW = (uint8_t)((st.white * sb) / 255);
         const std::vector<led::RGB> &px = engines[i].pixels();
         for (size_t k = 0; k < px.size(); k++)
         {
             const size_t idx = segs[i].start + k;
             if (idx >= frame.size()) break;
-            frame[idx] = led::RGB((uint8_t)((px[k].r * sb) / 255), (uint8_t)((px[k].g * sb) / 255),
-                                  (uint8_t)((px[k].b * sb) / 255));
+            uint8_t r = (uint8_t)((px[k].r * sb) / 255), g = (uint8_t)((px[k].g * sb) / 255),
+                    b = (uint8_t)((px[k].b * sb) / 255);
+            if (hasW) ledtype::applyWhite(st.whiteMode, r, g, b, manualW, frameW[idx]);
+            frame[idx] = led::RGB(r, g, b);
         }
     }
 
@@ -1398,6 +1482,11 @@ void ledStripLoop()
         p.g = (uint8_t)(gammaLut[(p.g * B) / 255] * st.cal[1] / 100);
         p.b = (uint8_t)(gammaLut[(p.b * B) / 255] * st.cal[2] / 100);
         sum += p.r + p.g + p.b;
+        if (hasW)
+        {
+            frameW[i] = gammaLut[(frameW[i] * B) / 255];
+            sum += frameW[i];
+        }
     }
 
     estMA = led::estimateMA(sum, st.count, st.mAperLED);
@@ -1408,9 +1497,11 @@ void ledStripLoop()
     for (uint16_t i = 0; i < st.count; i++)
     {
         const led::RGB &p = frame[i];
-        strip->setPixelColor(i, (uint8_t)(((uint32_t)p.r * fq) >> 8),
-                             (uint8_t)(((uint32_t)p.g * fq) >> 8),
-                             (uint8_t)(((uint32_t)p.b * fq) >> 8));
+        uint8_t wire[3];
+        ledtype::toWire(st.colorOrder, (uint8_t)(((uint32_t)p.r * fq) >> 8),
+                        (uint8_t)(((uint32_t)p.g * fq) >> 8),
+                        (uint8_t)(((uint32_t)p.b * fq) >> 8), wire);
+        strip->set(i, wire, hasW ? (uint8_t)(((uint32_t)frameW[i] * fq) >> 8) : 0);
     }
     strip->show();
 }
@@ -1502,7 +1593,7 @@ void ledStripDiscovery()
         o["effect"] = true;
         o["ic"] = "mdi:led-strip-variant";
         JsonArray modes = o["supported_color_modes"].to<JsonArray>();
-        modes.add("rgb");
+        modes.add(rgbw() ? "rgbw" : "rgb");
         JsonArray fx = o["effect_list"].to<JsonArray>();
         for (int i = 0; i < led::FX_COUNT; i++) fx.add(led::kEffectNames[i]);
         haDevice(o);
@@ -1815,6 +1906,21 @@ void ledStripStateJson(JsonVariant &root)
     root["ma"] = estMA;
     root["limited"] = limiting;
     root["colorOrder"] = st.colorOrder;
+    root["stripType"] = st.type;
+    root["rgbw"] = rgbw();
+    root["whiteMode"] = st.whiteMode;
+    root["white"] = st.white;
+    // The panel's labels for these lists live here, not in the panel's script, which every
+    // board embeds (the ESP8266 too, which has no strip).
+    JsonArray types = root["types"].to<JsonArray>();
+    for (int i = 0; i < ledtype::TYPE_COUNT; i++) types.add(ledtype::kTypes[i].label);
+    JsonArray orders = root["orders"].to<JsonArray>();
+    orders.add("GRB (normal)");
+    for (int i = 1; i < ledtype::ORDER_COUNT; i++) orders.add(ledtype::kOrderNames[i]);
+    static const char *const kWhiteLabels[ledtype::WHITE_MODE_COUNT] = {
+        "Nenhum (só o branco manual)", "Mais brilho", "Preciso", "Duplo", "Máximo"};
+    JsonArray wms = root["whiteModes"].to<JsonArray>();
+    for (int i = 0; i < ledtype::WHITE_MODE_COUNT; i++) wms.add(kWhiteLabels[i]);
     root["gamma"] = st.gamma;
     JsonArray cal = root["cal"].to<JsonArray>();
     for (int i = 0; i < 3; i++) cal.add(st.cal[i]);

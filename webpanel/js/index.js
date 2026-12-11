@@ -1038,7 +1038,6 @@ const LED_EFFECTS = [
   ["Sinelon", "Sinelon"], ["Bouncing Balls", "Bolas Saltitantes"], ["Fireworks", "Fogo de Artifício"],
   ["Pacifica", "Pacifica"], ["Colorwaves", "Ondas de Cor"], ["TwinkleFox", "TwinkleFox"], ["TwinkleCat", "TwinkleCat"],
 ];
-const LED_PALETTES = ["Default (Cor Única)","Rainbow","Party","Ocean","Forest","Lava","Cloud","Heat","Sunset","Aurora","Cyberpunk","Pastel","Sakura","Fire & Ice","Breeze","Ice","Autumn","Sherbet","Riviera","Beach","Splash","Analogous","Red & Blue","Yelblu","Orangery","C9","Candy","Tiamat","April","Jul","Grintage","Rewhi","Tertiary","Matrix","Synthwave","Gold","Magenta","Emerald","Volcano","Deep Space","Halloween","Christmas","Custom 1","Custom 2","Custom 3","Custom 4","Duo (Cor 1+2)","Tri (Cor 1+2+3)","Gradiente Cor 1"];
 const LED_PALETTE_GRADIENTS = ["#ffa03c 0%, #ffa03c 100%","#ff0000 0%, #ffff00 16%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 84%, #ff0000 100%","#5500ab 0%, #b5006e 20%, #ff5500 40%, #ffd000 60%, #ff006a 80%, #5500ab 100%","#001233 0%, #0353a4 29%, #00b4d8 61%, #90e0ef 84%, #caf0f8 100%","#081c15 0%, #1b4332 29%, #2d6a4f 61%, #52b788 84%, #b7e4c7 100%","#000000 0%, #7f0000 25%, #e62400 55%, #ff7700 82%, #ffff88 100%","#4a90e2 0%, #a3cef1 33%, #ffffff 67%, #70a9e6 100%","#000000 0%, #b30000 33%, #ff8800 69%, #ffff40 92%, #ffffff 100%","#2b0b3f 0%, #901f5b 27%, #e85d04 57%, #faa307 84%, #ffdf7a 100%","#041f2b 0%, #00875a 25%, #38ef7d 55%, #00d2ff 80%, #7b2cbf 100%","#00f5d4 0%, #00bbf9 33%, #9b5de5 67%, #f15bb5 100%","#ffadad 0%, #ffd6a5 25%, #caffbf 50%, #9bf6ff 75%, #bdb2ff 100%","#590d22 0%, #c9184a 31%, #ff758f 67%, #fff0f3 100%","#ff3800 0%, #ffaa00 33%, #ffffff 50%, #00d4ff 69%, #0033cc 100%","#064e3b 0%, #10b981 37%, #97d700 73%, #ecfccb 100%","#0f172a 0%, #1d4ed8 33%, #38bdf8 69%, #f0f9ff 100%","#451a03 0%, #b45309 33%, #ea580c 67%, #facc15 100%","#ff595e 0%, #ffca3a 33%, #8ac926 67%, #1982c4 100%","#003865 0%, #0081a7 25%, #00afb9 55%, #fdfcdc 80%, #fed9b7 100%","#fff8dc 0%, #fde68a 25%, #38bdf8 53%, #0284c7 78%, #1d4ed8 100%","#075985 0%, #0ea5e9 27%, #38bdf8 57%, #bae6fd 82%, #ffffff 100%","#1d4ed8 0%, #7c3aed 25%, #db2777 50%, #e11d48 75%, #1d4ed8 100%","#ff0000 0%, #7f007f 25%, #0000ff 50%, #7f007f 75%, #ff0000 100%","#ffff00 0%, #88cc44 25%, #0088cc 50%, #001f7f 75%, #ffff00 100%","#7c2d12 0%, #ea580c 27%, #f97316 55%, #fbbf24 80%, #fef08a 100%","#ef4444 0%, #22c55e 25%, #3b82f6 50%, #f59e0b 75%, #ef4444 100%","#ff4d6d 0%, #ff8fa3 25%, #fff0f3 50%, #a5f3fc 75%, #38bdf8 100%","#220044 0%, #0066cc 25%, #00e5ff 50%, #ff66aa 75%, #ffd54f 100%","#0a0e27 0%, #1e3a8a 25%, #4f46e5 50%, #a855f7 75%, #38bdf8 100%","#7f1d1d 0%, #dc2626 25%, #15803d 50%, #16a34a 75%, #facc15 100%","#264653 0%, #2a9d8f 25%, #e9c46a 50%, #f4a261 75%, #e76f51 100%","#dc2626 0%, #ffffff 25%, #dc2626 50%, #ffffff 75%, #dc2626 100%","#ff0000 0%, #00ff00 33%, #0000ff 67%, #ff0000 100%","#001a00 0%, #006600 29%, #00cc33 59%, #66ff66 84%, #ccffcc 100%","#10002b 0%, #7b2cbf 25%, #ff007f 50%, #ff9e00 75%, #00f5d4 100%","#422006 0%, #a16207 27%, #eab308 57%, #fde047 82%, #fef9c3 100%","#2e0249 0%, #7b1fa2 27%, #d500f9 55%, #ff4081 80%, #ffc1e3 100%","#022c22 0%, #065f46 27%, #10b981 57%, #6ee7b7 82%, #d1fae5 100%","#111827 0%, #7f1d1d 25%, #ef4444 55%, #f97316 80%, #fde047 100%","#030712 0%, #1e1b4b 25%, #4338ca 53%, #7e22ce 78%, #ec4899 100%","#1f092d 0%, #6b21a8 27%, #ea580c 57%, #f97316 82%, #84cc16 100%","#991b1b 0%, #ef4444 25%, #ffffff 50%, #22c55e 75%, #166534 100%","#97d700 0%, #00d2ff 50%, #1e293b 100%","#ff6b35 0%, #f7c59f 50%, #2ec4b6 100%","#ec4899 0%, #8b5cf6 50%, #06b6d4 100%","#f59e0b 0%, #ef4444 50%, #450a0a 100%","#ffa03c 0%, #1e3a8a 50%, #ffa03c 100%","#ffa03c 0%, #1e3a8a 50%, #ffffff 100%","#ffa03c 0%, #33200c 50%, #ffa03c 100%"];
 const LED_CUSTOM_START = 42;
 const LED_CUSTOM_COUNT = 4;
@@ -1354,6 +1353,7 @@ function ledFill(s) {
       (s.segs.length > 1 ? '<button type="button" class="modal-x" data-led-segdel="' + i + '" aria-label="Remover segmento ' + (i + 1) + '">×</button>' : "<span></span>") +
       "</div>").join("");
   }
+  ledHw(s);
   const v = ledView();
   $("led-co").value = ledHex(v.color);
   if ($("led-c2")) $("led-c2").value = ledHex(v.color2);
@@ -1422,6 +1422,19 @@ function ledFill(s) {
   $("led-info").textContent = "GPIO" + s.pin + " · " + s.leds + " LEDs · " + s.segs.length + (s.segs.length === 1 ? " segmento" : " segmentos");
   $("led-msg").textContent = "";
 }
+// Strip type, colour order, white channel and the palette list. The labels come from /ledstate,
+// so the boards without a strip (ESP8266) do not carry them in the panel's script. The white slider only acts with white mode
+// 0 (none) or 3 (dual), as in WLED, so it is shown only then and only on RGBW strips.
+function ledHw(s) {
+  const fill = (id, l) => { if (l && !$(id).options.length) $(id).innerHTML = l.map((n, i) => '<option value="' + i + '">' + esc(n) + "</option>").join(""); };
+  fill("led-type", s.types); fill("led-wm", s.whiteModes); fill("led-ord", s.orders);
+  fill("led-pal", s.palettes && ["Default (Cor Única)"].concat(s.palettes.slice(1)));
+  $("led-type").value = s.stripType; $("led-wm").value = s.whiteMode;
+  $("led-wm-box").classList.toggle("hide", !s.rgbw);
+  $("led-w-box").classList.toggle("hide", !s.rgbw || s.whiteMode % 3 > 0);
+  if (document.activeElement !== $("led-w")) $("led-w").value = s.white;
+  $("led-wv").textContent = s.white;
+}
 function ledApplyOptimistic(o) {
   if (o.state !== undefined && o.seg === undefined) ledPower(o.state === "ON");
   if (!ledState) return;
@@ -1433,7 +1446,7 @@ function ledApplyOptimistic(o) {
   if (o.transition !== undefined) ledState.transition = o.transition;
   if (o.limit !== undefined) ledState.limit = o.limit;
   if (o.maPerLed !== undefined) ledState.maPerLed = o.maPerLed;
-  if (o.colorOrder !== undefined) ledState.colorOrder = o.colorOrder;
+  ["colorOrder", "stripType", "whiteMode", "white"].forEach((k) => { if (o[k] !== undefined) ledState[k] = o[k]; });
   if (o.gamma !== undefined) ledState.gamma = o.gamma;
   if (o.cal !== undefined) ledState.cal = o.cal;
   if (Array.isArray(ledState.segs)) {
@@ -1545,11 +1558,11 @@ function ledOpenModal() {
     '<div class="field"><label>COR 1</label><input type="color" id="led-co" value="#ffa03c"></div>' +
     '<div class="field"><label>COR 2 (FUNDO)</label><input type="color" id="led-c2" value="#000000"></div>' +
     '<div class="field"><label>COR 3 (REALCE)</label><input type="color" id="led-c3" value="#ffffff"></div></div>' +
-    '<div class="field"><label>PALETE DE CORES (WLED)</label><select id="led-pal">' +
-    LED_PALETTES.map((p, idx) => '<option value="' + idx + '">' + esc(p) + "</option>").join("") + "</select>" +
+    '<div class="field"><label>PALETE DE CORES (WLED)</label><select id="led-pal"></select>' +
     '<div id="led-pal-preview" style="height:8px;border-radius:4px;margin-top:6px;border:1px solid rgba(128,128,128,.25)"></div></div>' +
     '<div class="field"><label>PADRÃO DINÂMICO</label><select id="led-pat"><option value="Nenhum">Nenhum (Manual)</option></select></div>' +
     '<div class="field"><label>BRILHO <span id="led-bv"></span></label><input type="range" id="led-br" min="1" max="255"></div>' +
+    '<div class="field hide" id="led-w-box"><label>BRANCO <span id="led-wv"></span></label><input type="range" id="led-w" min="0" max="255"></div>' +
     '<div class="field"><label>EFEITO (31 WLED)</label><select id="led-fx">' +
     LED_EFFECTS.map((e) => '<option value="' + e[0] + '">' + e[1] + "</option>").join("") + "</select></div>" +
     '<div class="row2"><div class="field"><label>VELOCIDADE</label><input type="range" id="led-sp" min="0" max="255"></div>' +
@@ -1579,8 +1592,9 @@ function ledOpenModal() {
     '<div class="note" id="led-ma"></div>' +
     '<div class="field"><label>AJUSTE DE CORES</label>' +
     '<p class="note" style="margin:0 0 8px">Se o vermelho sair rosado ou a cor não coincidir: liga a correção gama (2,2) e baixa um pouco o verde e o azul. Se o vermelho sair verde ou azul, muda a ordem das cores.</p>' +
-    '<div class="row2"><div class="field"><label>ORDEM DAS CORES</label><select id="led-ord">' +
-    ["GRB (normal)", "RGB", "BRG", "RBG", "GBR", "BGR"].map((n, i) => '<option value="' + i + '">' + n + "</option>").join("") + "</select></div>" +
+    '<div class="field"><label>TIPO DE FITA</label><select id="led-type"></select></div>' +
+    '<div class="field hide" id="led-wm-box"><label>CANAL BRANCO</label><select id="led-wm"></select></div>' +
+    '<div class="row2"><div class="field"><label>ORDEM DAS CORES</label><select id="led-ord"></select></div>' +
     '<div class="field"><label>CORREÇÃO GAMA</label><select id="led-gm"><option value="10">Sem correção</option><option value="22">2,2</option><option value="28">2,8</option></select></div></div>' +
     '<div class="field"><label>VERMELHO <span id="led-crv"></span></label><input type="range" id="led-cr" min="10" max="100"></div>' +
     '<div class="field"><label>VERDE <span id="led-cgv"></span></label><input type="range" id="led-cg" min="10" max="100"></div>' +
@@ -1665,6 +1679,7 @@ document.addEventListener("input", (ev) => {
   else if (id === "led-c2") ledSendT({ color2: ledRgb(ev.target.value) });
   else if (id === "led-c3") ledSendT({ color3: ledRgb(ev.target.value) });
   else if (id === "led-br") { $("led-bv").textContent = ev.target.value; ledSendT({ brightness: +ev.target.value }); }
+  else if (id === "led-w") { $("led-wv").textContent = ev.target.value; ledSend({ white: +ev.target.value }); }
   else if (id === "led-sp") ledSendT({ speed: +ev.target.value });
   else if (id === "led-it") ledSendT({ intensity: +ev.target.value });
   else if (id === "led-cr" || id === "led-cg" || id === "led-cb") {
@@ -1699,6 +1714,8 @@ document.addEventListener("change", (ev) => {
   else if (id === "led-off") ledSendT({ offset: Math.max(-300, Math.min(300, +ev.target.value || 0)) }, true);
   else if (id === "led-nl") ledSend({ leds: +ev.target.value }, true);
   else if (id === "led-ord") ledSend({ colorOrder: +ev.target.value }, true);
+  else if (id === "led-type") ledSend({ stripType: +ev.target.value }, true);
+  else if (id === "led-wm") ledSend({ whiteMode: +ev.target.value }, true);
   else if (id === "led-gm") ledSend({ gamma: +ev.target.value }, true);
   else if (id === "led-tr") ledSend({ transition: Math.max(0, Math.min(3000, parseInt(ev.target.value, 10) || 0)) }, true);
   else if (id === "led-lm") ledSend({ limit: Math.round((parseFloat(String(ev.target.value).replace(",", ".")) || 0) * 1000) }, true);
