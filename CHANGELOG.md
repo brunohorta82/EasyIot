@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [9.250] - 2026-12-11
 
 ### Added
 
@@ -109,20 +109,25 @@ All notable changes to this project are documented in this file.
   new strip types the image would have kept only ~9 KB of OTA headroom; without
   the strip it has ~128 KB.
 
+### Changed
+
+- Build tools: `terser` 5.51.4 (GHSA-6jpm-p5cq-9q44), used only to minify the
+  web panel at build time.
+
 ### Para testers
 
-- A fita LED passa a usar a mesma biblioteca do WLED e aceita os mesmos tipos de fita de um fio: WS2812B, WS2813, WS2815, WS2811 a 400 kHz, SK6812, GS8208 e TM1914.
-- As fitas RGBW também funcionam: SK6812 RGBW, WS2814, TM1814 e UCS8904, com um controlo de branco no painel da placa.
-- Nas definições da fita há agora o tipo de fita, a ordem das cores e, nas RGBW, a forma como o branco é calculado a partir da cor.
-- Uma fita que já estava configurada continua igual depois de atualizar, sem precisar de mexer em nada.
-- O botão «Testar fita» mostra vermelho, verde e azul pela ordem certa e, nas fitas RGBW, também branco.
-- A fita LED aceita também fitas com relógio: APA102, SK9822, WS2801, LPD8806, LPD6803 e P9813.
-- Nas fitas com relógio escolhes o pino de dados, o pino do relógio e a velocidade do relógio.
-- Há também fitas analógicas por PWM, de 1 a 5 canais: uma cor, branco quente e frio, RGB, RGBW e RGB com branco quente e frio.
-- Nas fitas PWM escolhes um pino por canal e a frequência, e na placa SP803E os GPIO25, 26 e 27 já vêm escolhidos.
+- Nova placa suportada: BTF-Lighting SP803E (o controlador de fitas que vem com WLED), com atualização própria pela cloud.
+- Na SP803E, o botão da placa: toque curto liga e desliga a fita; carregar 1 s e largar passa à cor ou ao preset seguinte; carregar entre 10 e 30 s e largar repõe as definições de fábrica.
+- A fita LED passa a usar a biblioteca do WLED e aceita fitas RGB de um fio (WS2812B, WS2813, WS2815, WS2811 a 400 kHz, SK6812, GS8208 e TM1914), com escolha da ordem das cores.
+- Fitas RGBW: SK6812 RGBW, WS2814, TM1814 e UCS8904, com um controlo de branco no painel da placa e a escolha de como o branco é calculado a partir da cor.
+- Fitas com relógio: APA102, SK9822, WS2801, LPD8806, LPD6803 e P9813; escolhes o pino de dados, o pino do relógio e a velocidade.
+- Fitas analógicas por PWM, de 1 a 5 canais (uma cor, branco quente e frio, RGB, RGBW e RGB com branco quente e frio); um pino por canal e, na SP803E, os GPIO25, 26 e 27 já vêm escolhidos.
 - Numa fita PWM a fita toda é um só ponto de luz, por isso os efeitos mudam a cor da fita inteira.
-- As fitas de branco quente e frio têm um controlo de temperatura de cor, em Kelvin, também no Home Assistant.
+- As fitas de branco quente e frio têm controlo de temperatura de cor, em Kelvin, também no Home Assistant.
 - O painel só muda o tipo e os pinos quando carregas em «Aplicar» e avisa se um pino for inválido, estiver ocupado ou repetido.
+- Uma fita que já estava configurada continua igual depois de atualizar, sem precisar de mexer em nada.
+- A Rega deixa de levar o código da fita LED, que nenhuma Rega usa, e ganha espaço para as próximas atualizações.
+- Ainda falta: as apps OnOfre e a cloud não mostram o branco nem a temperatura de cor das fitas; por agora usem o painel da placa ou o Home Assistant.
 
 ## [9.249] - 2026-12-06
 
