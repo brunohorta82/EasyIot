@@ -168,7 +168,7 @@ class EasyHanBuildContracts(unittest.TestCase):
         self.assertEqual(pace.count("hanlink::nextStopBits"), 1)
         self.assertIn("pass.threePhase = autodetect && phases == hanlink::Phases::THREE;", pace)
         # The fixed 8N1 open and the old label are still there for everyone else.
-        self.assertIn('obj["comm"] = "SWSERIAL_8N1";', cpp)
+        self.assertIn('obj["comm"] = F("SWSERIAL_8N1");', cpp)
         self.assertIn("Serial1.begin(9600, SERIAL_8N1,", cpp)
 
     def test_phase_entities_only_for_three_phase_meters(self) -> None:

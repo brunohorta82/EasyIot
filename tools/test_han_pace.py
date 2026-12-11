@@ -7,6 +7,11 @@ E-Redes asks for a second of silence between Modbus requests to the meter
 a pass's nine to twelve requests back to back; it now sends one per loop call,
 at least hanpace::MIN_REQUEST_GAP_MS after the previous one completed, on every
 HAN board, without holding the loop in between.
+
+Follow-up, from nikito7's answers: the second comes from E-Redes' «Requisitos
+dos módulos HAN»; a Janz GPRS meter, known by register 0x0003 (asked once per
+boot), is left alone for 35 s after an error; and the EasyHAN LED stays lit
+after any error.
 """
 
 from __future__ import annotations
@@ -125,13 +130,70 @@ class HanReaderContracts(unittest.TestCase):
         case = _han_case()
         # Per request, inside `if (han.sent)`, not at the end of the pass.
         sent = case[case.index("if (han.sent)"):case.index("if (han.finished)")]
-        self.assertIn("digitalWrite(ONOFRE_HAN_LED, hanLed.answer(han.result, millis()) ? HIGH : LOW);", sent)
+        self.assertIn("digitalWrite(ONOFRE_HAN_LED, hanLed.answer(han.step, han.result, millis()) ? HIGH : LOW);", sent)
         self.assertNotIn("ONOFRE_HAN_LED", case[case.index("if (han.finished)"):])
         # The blink is ended from the top of Sensor::loop(), ahead of its early returns.
         loop = cpp[cpp.index("void Sensor::loop()"):]
         self.assertLess(loop.index("hanLed.tick(millis())"), loop.index("hasRuntimeInputTopology()"))
         # EasyHAN only: no other build has the pin.
         self.assertIn("#if defined(ESP32) && !defined(NO_HAN) && defined(ONOFRE_HAN_LED)", loop[:loop.index("hanLed.tick")])
+
+    def test_led_stays_lit_after_any_error(self) -> None:
+        pace = _read("include", "HanPace.h")
+        rule = pace[pace.index("constexpr bool ledStaysOn("):]
+        rule = rule[:rule.index("\n  }\n")]
+        # Any result other than success, with the probe's expected refusal on
+        # a single-phase meter as the only exception. 0x81 is no special case.
+        self.assertIn("result != 0x00", rule)
+        self.assertIn("step == Step::PHASE_PROBE", rule)
+        self.assertNotIn("ACCESS_DENIED", rule)
+        self.assertNotIn("meterAnswered", rule)
+
+    def test_the_second_cites_its_source(self) -> None:
+        pace = _read("include", "HanPace.h")
+        constant = pace.index("constexpr uint32_t MIN_REQUEST_GAP_MS = 1000;")
+        self.assertIn("«Requisitos dos\n   *  módulos HAN» (E-Redes, 2021)", pace[constant - 400:constant])
+        self.assertIn("e-redes.pt/sites/eredes/files/2021-04/Requisitos", pace)
+        self.assertIn("Requisitos dos módulos HAN", _read("CHANGELOG.md"))
+
+    def test_janz_gprs_wait_is_a_named_constant(self) -> None:
+        pace = _read("include", "HanPace.h")
+        self.assertIn("constexpr uint32_t JANZ_GPRS_ERROR_GAP_MS = 35000;", pace)
+        self.assertIn("constexpr uint32_t ERROR_REQUEST_GAP_MS = 5000;", pace)
+        self.assertEqual(len(re.findall(r"\b35000\b", pace)), 1)
+        # The two codes of nikito7's driver: 6619395 and 6623491.
+        codes = dict(re.findall(r"constexpr uint32_t (JANZ_GPRS_\w+_PHASE) = (0x[0-9A-F]+);", pace))
+        self.assertEqual({name: int(value, 16) for name, value in codes.items()},
+                         {"JANZ_GPRS_SINGLE_PHASE": 6619395, "JANZ_GPRS_THREE_PHASE": 6623491})
+
+    def test_the_meter_is_asked_who_it_is_through_the_sequencer_only(self) -> None:
+        # One place asks for register 0x0003, and it is a step of the pass:
+        # paced like every other request, and gated on MeterId::pending().
+        pace = _read("include", "HanPace.h")
+        self.assertEqual(pace.count("readInputRegisters(MANUFACTURER_MODEL_CODES_AND_YEAR"), 1)
+        self.assertIn("pass.has(Step::CLOCK) && pacer.meter.pending()", pace)
+        self.assertNotIn("MANUFACTURER_MODEL_CODES_AND_YEAR", _read("src", "Sensors.cpp"))
+
+    def test_meter_is_an_additive_field(self) -> None:
+        case = _han_case()
+        finished = case[case.index("if (han.finished)"):]
+        self.assertIn('if (hanPacer.meter.known())\n        obj[F("meter")] = hanMeterName(hanPacer.meter.code);', finished)
+        # After the keys that were already there, outside every per-board #if.
+        self.assertLess(finished.index('obj["signal"]'), finished.index('obj[F("meter")]'))
+        self.assertLess(finished.index('obj["comm"] = F("SWSERIAL_8N1");'), finished.index('obj[F("meter")]'))
+        for key in ("status", "errorCount", "signal", "comm", "phases", "temperature", "humidity"):
+            self.assertIn(f'obj["{key}"]', finished)
+        # Its texts are in flash, like the clock errors.
+        cpp = _read("src", "Sensors.cpp")
+        names = cpp[cpp.index("String hanMeterName(uint32_t code)"):]
+        names = names[:names.index("\n  }\n")]
+        self.assertNotRegex(names, r'return "')
+        self.assertIn('return F("Janz GPRS");', names)
+
+    def test_request_timeout_stays_two_seconds(self) -> None:
+        header = _read("include", "ModbusMaster.h")
+        self.assertIn("static const uint16_t ku16MBResponseTimeout = 2000;", header)
+        self.assertIn("1.5 s is too short for some E-Redes meters", header)
 
 
 if __name__ == "__main__":

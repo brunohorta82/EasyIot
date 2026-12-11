@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- HAN reader (E-Redes meter), follow-up to 9.252 with nikito7's answers. The 1 s between requests is now sourced: E-Redes, «Requisitos dos módulos HAN» (2021), "A frequência de pedidos ao EMI não deve ser superior a 1 por segundo" (cited next to `hanpace::MIN_REQUEST_GAP_MS`). Every HAN build now asks the meter who it is, register 0x0003 (manufacturer and model code), once per boot on the first pass that reads the clock, as one more paced request, never one per pass; a meter that refuses it is not asked again and one that stays silent is asked on three passes at most. A Janz GPRS (codes 0x00650103 and 0x00651103, as in nikito7's Tasmota driver) is then left alone for `hanpace::JANZ_GPRS_ERROR_GAP_MS` (35 000 ms) after any failed request, because its HAN port goes away several times a day; every other meter, and one that could not be identified, keeps the 5000 ms. The payload gains one optional field, `meter` (the model name, or the code in hexadecimal when it is not a listed one), absent until the meter has answered; no existing key changes. The request timeout stays at 2 s (1.5 s is too short for some meters).
+- EasyHAN LED: any error now leaves it lit until the next correct answer, a timeout, a bad CRC or any Modbus exception (0x81 and 0x02 included); it used to blink for an exception other than 0x81. The one exception that is not an error is the once-per-boot phase probe on a single-phase meter, which refuses the L2 voltage register by design: that answer blinks.
+- ESP8266-HAN static RAM does not grow: the meter's identity is 4 B, paid for by moving the `comm` text to flash.
+
+### Para testers
+
+- Placas HAN: quem tem um contador Janz GPRS deve ver menos falhas de leitura, porque a placa passa a esperar 35 segundos depois de um erro antes de voltar a perguntar ao contador.
+- Placas HAN: os dados do contador passam a trazer o campo «meter» com o modelo do contador, e convém confirmar que o modelo indicado é mesmo o vosso.
+- Na EasyHAN, o LED fica agora aceso depois de qualquer erro e só apaga quando o contador volta a responder bem.
+- Na EasyHAN com contador monofásico, o LED não deve ficar aceso de forma permanente quando as leituras estão a chegar.
+- Quem tem uma placa HAN deve confirmar que as leituras continuam a chegar ao mesmo ritmo de antes.
+
 ## [9.252] - 2026-12-11
 
 ### Fixed
