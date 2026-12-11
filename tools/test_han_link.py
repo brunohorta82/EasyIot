@@ -149,12 +149,24 @@ class EasyHanBuildContracts(unittest.TestCase):
 
     def test_other_han_boards_keep_their_reading(self) -> None:
         cpp = _read("src", "Sensors.cpp")
-        # Everything new in the reader is behind the board's flags.
-        for needle in ("hanlink::nextStopBits", "hanlink::phasesFromVoltageL2",
-                       "INSTANTANEOUS_ACTIVE_POWER_PLUS_L1", "INSTANTANEOUS_POWER_FACTOR_L1",
-                       '"SERIAL_8N2"', "hanBeginSerial();"):
+        pace = _read("include", "HanPace.h")
+        # Everything the board adds to the reader is behind its flag...
+        for needle in ("const bool hanAutodetect = true;", "hanpace::WithPhases()",
+                       '"SERIAL_8N2"', "hanBeginSerial();", "han.reopenSerial", "han.threePhaseFound"):
             for stack in _conditions_at(cpp, needle):
                 self.assertTrue(any(c.startswith("#if") and "HAN_METER_AUTODETECT" in c for c in stack), needle)
+        # ...and the others say so to the sequencer, which then neither swaps
+        # the stop bits nor probes for a three-phase meter (tools/test_han_pace.cpp
+        # runs both ways).
+        for needle in ("const bool hanAutodetect = false;", "hanpace::SinglePhaseOnly()"):
+            for stack in _conditions_at(cpp, needle):
+                self.assertTrue(any(c.startswith("!#if") and "HAN_METER_AUTODETECT" in c for c in stack), needle)
+        self.assertIn("hanAutodetect, stopBits, phases);", cpp)
+        guarded = pace[pace.index("if (autodetect)"):pace.index("case Step::PHASE_PROBE:")]
+        self.assertIn("hanlink::nextStopBits", guarded)
+        self.assertIn("probe = result == 0x00 && phases == hanlink::Phases::UNKNOWN;", guarded)
+        self.assertEqual(pace.count("hanlink::nextStopBits"), 1)
+        self.assertIn("pass.threePhase = autodetect && phases == hanlink::Phases::THREE;", pace)
         # The fixed 8N1 open and the old label are still there for everyone else.
         self.assertIn('obj["comm"] = "SWSERIAL_8N1";', cpp)
         self.assertIn("Serial1.begin(9600, SERIAL_8N1,", cpp)

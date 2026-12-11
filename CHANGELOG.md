@@ -2,6 +2,45 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- HAN reader (E-Redes meter), every HAN build (ESP8266-HAN, ESP32-C3-HAN and
+  the EasyHAN): at least 1 s of silence between consecutive Modbus requests to
+  the meter, as E-Redes asks (feedback from nikito7, author of the EasyHAN
+  board). A pass used to send its 9 to 12 requests back to back, 50-100 ms
+  apart. It is now a non-blocking sequence (`include/HanPace.h`): one request
+  per loop call, never sooner than `hanpace::MIN_REQUEST_GAP_MS` (1000 ms)
+  after the previous one completed, 5000 ms after one that failed, the pacing
+  of nikito7's Tasmota driver. The loop runs free in between (it used to be
+  held for the whole pass), the values are published once when the pass ends,
+  and the payload is the same: same keys, order and arithmetic, checked against
+  the previous reader on the host (`tools/test_han_pace.cpp`). The request
+  timeout, the "two misses in a row end the pass" rule, the 8N1/8N2 fallback
+  and the EB1/EB3 detection are unchanged, each still one request per step. An
+  error is now raised when the pass ends rather than in the middle of it.
+
+### Changed
+
+- A HAN pass now takes about 9 s on a single-phase meter (9 requests) and about
+  11 s on a three-phase one (11 requests); it took about 1 s. With the default
+  `delayRead` of 5 s a new reading is therefore published about every 10 s
+  (single-phase) or 12.5 s (three-phase) instead of every 5 s. A `delayRead`
+  longer than a pass is honoured as before.
+- EasyHAN LED: a 50 ms blink for every answer received from the meter (per
+  request, it was once per pass), lit and left lit when the meter does not
+  answer or answers 0x81 (access denied), off again with the next good answer.
+- ESP8266-HAN static RAM: 49,736 B (was 49,840). What outlives a pass is 8 B;
+  the pass in hand is about 140 B of heap, and the clock error texts moved to flash.
+
+### Para testers
+
+- Placas HAN (contador da E-Redes): a placa passa a esperar 1 segundo entre cada pedido ao contador, como a E-Redes exige; obrigado ao nikito7 pelo aviso.
+- Por isso as leituras do contador chegam agora de 10 em 10 segundos, mais ou menos (12 num contador trifásico), em vez de 5 em 5.
+- Na EasyHAN, o LED pisca a cada resposta do contador e fica aceso quando o contador não responde ou recusa o acesso.
+- Quem tem uma placa HAN deve confirmar que as leituras continuam a chegar e que os valores batem certo com os do contador.
+
 ## [9.251] - 2026-12-11
 
 ### Added
