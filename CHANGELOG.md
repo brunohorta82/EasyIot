@@ -104,6 +104,10 @@ All notable changes to this project are documented in this file.
     no strip, does not grow.
   - Tests: type parsing, pin validation, old-config defaults for the new
     fields, PWM channel mapping, speeds and CCT conversions.
+- Irrigation C6 (`ESP32C6_IRRIGATION`, and its debug env): no longer built with
+  `LED_STRIP` (nor NeoPixelBus). No irrigation board has a strip, and with the
+  new strip types the image would have kept only ~9 KB of OTA headroom; without
+  the strip it has ~128 KB.
 
 ### Para testers
 

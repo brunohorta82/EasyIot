@@ -180,12 +180,12 @@ class LedTypesWiringTest(unittest.TestCase):
         ini = _read("platformio.ini")
         self.assertNotIn("Adafruit NeoPixel", ini)
         self.assertEqual(ini.count("makuna/NeoPixelBus@2.8.4"), 2)
-        self.assertIn(
-            "NeoPixelBus=https://github.com/Makuna/NeoPixelBus.git#76afe832f74b0738a3fa1bba0caf389ade9e7693", ini)
         parser = configparser.ConfigParser(interpolation=None, strict=False)
         parser.read(ROOT / "platformio.ini")
         for section in parser.sections():
-            if not section.startswith("env:ESP8266"):
+            # The ESP8266 has no memory for the strip; the irrigation C6 has no strip
+            # and needs its OTA headroom.
+            if not (section.startswith("env:ESP8266") or section.startswith("env:ESP32C6_IRRIGATION")):
                 continue
             deps = parser[section].get("lib_deps", "")
             flags = parser[section].get("build_flags", "")

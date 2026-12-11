@@ -3,10 +3,10 @@
 Módulo opcional: só entra no firmware com `-D LED_STRIP`. Sem essa flag o código fica igual ao original.
 
 ## Como se usa
-O módulo vem incluído nos firmwares ESP32, ESP32-C3 e ESP32-C6 e só liga quando crias a função. Os ESP8266 não o trazem (não têm memória para ele) e o painel nem o oferece.
+O módulo vem incluído nos firmwares ESP32 e ESP32-C3 e só liga quando crias a função. A Rega C6 (`ESP32C6_IRRIGATION`) deixou de o trazer: os controladores de rega não têm fita e precisam do espaço. Os ESP8266 não o trazem (não têm memória para ele) e o painel nem o oferece.
 
 1. Grava um ambiente ESP32 (placas de 4 MB, como o ESP32-PICO: `ESP32_4M_DEBUG` ou `ESP32_4M_RELEASE`;
-   placas de 8 MB: `ESP32_DEBUG` ou `ESP32_RELEASE`; ESP32-C3: `ESP32C3_LED_DEBUG` ou `ESP32C3_LED_RELEASE`; ESP32-C6: `ESP32C6_IRRIGATION` (ou `_DEBUG`); controlador BTF SP803E: `ESP32_SP803E_RELEASE`, ver abaixo; o `ESP32C3_HAN` é para o contador de energia e
+   placas de 8 MB: `ESP32_DEBUG` ou `ESP32_RELEASE`; ESP32-C3: `ESP32C3_LED_DEBUG` ou `ESP32C3_LED_RELEASE`; controlador BTF SP803E: `ESP32_SP803E_RELEASE`, ver abaixo; o `ESP32C3_HAN` é para o contador de energia e
    configura o Wi-Fi por Bluetooth, sem access point).
 2. No painel, em **Funções → Nova função**, escolhe o tipo **Fita LED**, dá-lhe um nome, escolhe o **GPIO**
    de dados e o **número de LEDs**, e carrega em **Adicionar função**.
@@ -114,7 +114,7 @@ estava e a janela diz porquê. Ao mudar para um tipo com relógio, a ordem das c
 degraus do WLED: 1, 2, 5, 10 e 20 MHz (1 MHz por omissão). Se a fita tremer ou falhar no fim, baixa a velocidade.
 
 **Fitas PWM (analógicas):** uma saída LEDC por canal. A **frequência PWM** tem os cinco degraus do WLED à volta da
-base dele (19 531 Hz no ESP32; 9 765 Hz no C3 e no C6): metade, 2/3, a base (por omissão), o dobro e 10/3. A resolução
+base dele (19 531 Hz no ESP32; 9 765 Hz no C3): metade, 2/3, a base (por omissão), o dobro e 10/3. A resolução
 é de 12 bits nas frequências baixas e desce nas altas. A correção gama aplica-se com a resolução toda. Como no WLED, a
 fita inteira é **um só píxel**: os efeitos que precisam de LEDs individuais (arco-íris, perseguição...) passam a mudar a
 cor da fita toda. O número de LEDs fica guardado para quando voltares a uma fita digital. A ordem das cores não se usa
