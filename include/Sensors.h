@@ -1,6 +1,9 @@
 #pragma once
 #include "Features.h"
 #include "MotionOutputs.h"
+#ifdef ESP32
+#include "Ld24Config.h"
+#endif
 #include <Arduino.h>
 #include <vector>
 #include "Constants.h"
@@ -299,6 +302,29 @@ public:
   bool hasMotionOutputs() const { return motionOutputs[0][0] != '\0'; }
   /** Called on every pass with what the sensor sees now. */
   void driveMotionOutputs(bool detected);
+
+#ifdef ESP32
+  /**
+   * LD2410 / LD2412 only: the radar's own tuning (include/Ld24Config.h).
+   * radarSettings is what the user chose in the panel, each field "leave alone"
+   * by default; radarReported is what the radar said it has, read at start-up
+   * and after every write. A sync reads the radar and writes only what differs.
+   */
+  ld24::Settings radarSettings;
+  ld24::Reported radarReported;
+  bool radarSyncPending = false;
+  uint8_t radarSyncTries = 0;
+  unsigned long radarSyncAt = 0ul;
+  bool isTunableRadar() const { return driver == LD2410 || driver == LD2412; }
+  ld24::Model radarModel() const { return driver == LD2412 ? ld24::Model::LD2412 : ld24::Model::LD2410; }
+  /** Asks the loop to read the radar again and apply radarSettings. */
+  void requestRadarSync(unsigned long afterMs = 0ul)
+  {
+    radarSyncPending = true;
+    radarSyncTries = 0;
+    radarSyncAt = millis() + afterMs;
+  }
+#endif
 
   /**
    * Water-meter pickup state (LDC1612 only).

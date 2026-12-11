@@ -507,6 +507,120 @@ void Sensor::publishWaterState()
   notifyState();
 }
 
+#if defined(ESP32) && (defined(WITH_LD2410) || defined(WITH_PRESENCE_LD))
+namespace
+{
+// One command and its answer. Anything else on the line meanwhile (the radar's
+// own reports) is dropped: the exchange is a few milliseconds, the reports come
+// every 100 ms, and the caller resets its report parser afterwards.
+bool radarExchange(Stream &port, ld24::Model model, const ld24::Command &command,
+                   ld24::Reported *into, uint32_t timeoutMs)
+{
+  uint8_t frame[ld24::MAX_FRAME];
+  const size_t length = ld24::encode(command, frame);
+  port.write(frame, length);
+  ld24::AckParser parser;
+  const unsigned long started = millis();
+  while (millis() - started < timeoutMs)
+  {
+    while (port.available())
+    {
+      if (!parser.feed(static_cast<uint8_t>(port.read())) || parser.ack().code != command.code)
+        continue;
+      if (into != nullptr)
+        return ld24::absorb(model, parser.ack(), *into);
+      return parser.ack().ok;
+    }
+    delay(1);
+  }
+  return false;
+}
+
+bool radarRead(Stream &port, ld24::Model model, ld24::Reported &reported)
+{
+  uint8_t codes[4];
+  const size_t count = ld24::readCommands(model, codes);
+  for (size_t i = 0; i < count; i++)
+    if (!radarExchange(port, model, ld24::simple(codes[i]), &reported, 150))
+      return false;
+  return true;
+}
+
+/**
+ * Reads the radar's configuration into sensor.radarReported and, when the user
+ * chose something else, writes only what differs and reads it back. Writes go
+ * to the radar's flash, so nothing is sent when it already has the values, and
+ * nothing at all when the radar could not be read first.
+ *
+ * Blocking, but short: an answer takes a few milliseconds at these baud rates,
+ * and a radar that does not answer costs the two 150 ms tries of the first
+ * command. A full LD2410 write is 13 exchanges.
+ */
+bool syncRadar(Sensor &sensor, Stream &port)
+{
+  const ld24::Model model = sensor.radarModel();
+  while (port.available())
+    port.read();
+  bool enabled = radarExchange(port, model, ld24::enableConfig(), nullptr, 150);
+  if (!enabled)
+    enabled = radarExchange(port, model, ld24::enableConfig(), nullptr, 150);
+  if (!enabled)
+  {
+    radarExchange(port, model, ld24::simple(ld24::CMD_END_CONFIG), nullptr, 100);
+    return false;
+  }
+  ld24::Reported reported;
+  reported.read = radarRead(port, model, reported);
+  if (reported.read && sensor.radarSettings.touchesAnything())
+  {
+    ld24::sanitize(model, sensor.radarSettings);
+    const ld24::Reported target = ld24::desired(model, reported, sensor.radarSettings);
+    const ld24::Plan plan = ld24::plan(model, reported, target);
+    if (plan.any())
+    {
+      ld24::Command commands[10];
+      const size_t count = ld24::commandsFor(model, plan, target, commands, 10);
+      bool written = true;
+      for (size_t i = 0; i < count; i++)
+        written = radarExchange(port, model, commands[i], nullptr, 300) && written;
+      // Rare and worth a line hours later: it changed the radar's own flash.
+      deviceLog("%s: radar, %d escrita(s) %s", sensor.name, static_cast<int>(count),
+                written ? "aplicadas" : "com falhas");
+      ld24::Reported after;
+      after.read = radarRead(port, model, after);
+      reported = after;
+    }
+  }
+  radarExchange(port, model, ld24::simple(ld24::CMD_END_CONFIG), nullptr, 100);
+  sensor.radarReported = reported;
+  return reported.read;
+}
+
+/** Runs a pending sync when it is due. True when it touched the line, so the
+ *  caller resets whatever was parsing the radar's reports. */
+bool runRadarSync(Sensor &sensor, Stream &port)
+{
+  if (!sensor.radarSyncPending || static_cast<long>(millis() - sensor.radarSyncAt) < 0)
+    return false;
+  if (syncRadar(sensor, port))
+  {
+    sensor.radarSyncPending = false;
+  }
+  else if (++sensor.radarSyncTries >= 3)
+  {
+    // A radar that never answers keeps working as before, untuned.
+    sensor.radarSyncPending = false;
+    deviceLog("%s: radar sem resposta a leitura da configuracao", sensor.name);
+  }
+  else
+  {
+    sensor.radarSyncAt = millis() + 15000ul;
+  }
+  return true;
+}
+} // namespace
+#endif
+
 void Sensor::driveMotionOutputs(bool detected)
 {
   if (!hasMotionOutputs())
@@ -1405,13 +1519,20 @@ void Sensor::loop()
 
         Serial1.begin(256000, SERIAL_8N1, inputs[0], inputs[1]);
         delay(500);
-        if (radar.begin(Serial1))
+        // begin() asks for the firmware version and is true when the radar
+        // answered. A radar that did not may still report, so reading goes on.
+        if (!radar.begin(Serial1))
         {
-#ifdef DEBUG_ONOFRE
-          Log.error("Ld2410 error " CR, tags::sensors);
-#endif
-          return;
+          deviceLog("%s: LD2410 nao respondeu ao arranque", name);
         }
+        requestRadarSync();
+      }
+      if (runRadarSync(*this, Serial1))
+      {
+        // The exchange took bytes off the line under the library's parser:
+        // start it afresh rather than let it finish a frame with them.
+        radar = ld2410();
+        radar.begin(Serial1, false);
       }
       lastRead = millis();
 
@@ -1596,8 +1717,13 @@ void Sensor::loop()
       seen = ld2412::Report();
       lastFrame = 0;
       lastRead = millis();
+      // Give the radar a second after power-up before asking for its settings.
+      requestRadarSync(1000ul);
       return;
     }
+
+    if (runRadarSync(*this, Serial1))
+      parser = ld2412::Parser();
 
     while (Serial1.available())
     {
