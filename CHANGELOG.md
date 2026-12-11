@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [9.252] - 2026-12-11
 
 ### Fixed
 
@@ -37,7 +37,7 @@ All notable changes to this project are documented in this file.
 ### Para testers
 
 - Placas HAN (contador da E-Redes): a placa passa a esperar 1 segundo entre cada pedido ao contador, como a E-Redes exige; obrigado ao nikito7 pelo aviso.
-- Por isso as leituras do contador chegam agora de 10 em 10 segundos, mais ou menos (12 num contador trifásico), em vez de 5 em 5.
+- Por isso as leituras do contador chegam agora de 10 em 10 segundos, mais ou menos (12,5 num contador trifásico), em vez de 5 em 5.
 - Na EasyHAN, o LED pisca a cada resposta do contador e fica aceso quando o contador não responde ou recusa o acesso.
 - Quem tem uma placa HAN deve confirmar que as leituras continuam a chegar e que os valores batem certo com os do contador.
 
