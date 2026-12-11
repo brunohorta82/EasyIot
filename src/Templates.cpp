@@ -1,3 +1,4 @@
+#include "Features.h"
 #include <Arduino.h>
 #include "Templates.h"
 #include "Actuatores.h"
@@ -18,6 +19,7 @@ extern ConfigOnofre config;
 
 namespace
 {
+#ifdef WITH_ACTUATORS
 bool isSupportedActuatorDriverCode(int driverCode)
 {
     switch (driverCode)
@@ -47,6 +49,7 @@ bool setActuatorName(Actuator &actuator, const String &name)
     strlcpy(actuator.name, name.c_str(), sizeof(actuator.name));
     return true;
 }
+#endif
 
 void clearLiveFeatureGraphSafely()
 {
@@ -87,7 +90,7 @@ void clearLiveFeatureGraphSafely()
 }
 } // namespace
 
-#ifndef NO_HAN
+#ifdef WITH_HAN
 void prepareHAN()
 {
     Sensor sensor;
@@ -310,6 +313,7 @@ void preparePzem(String name, unsigned int tx, unsigned int rx, int hwAddress, S
     strlcpy(sensor.uniqueId, idStr.c_str(), sizeof(sensor.uniqueId));
     config.sensors.push_back(sensor);
 }
+#ifdef WITH_ACTUATORS
 void prepareActuator(String name, unsigned int output, unsigned int input, ActuatorDriver driver, ActuatorControlType type)
 {
     Actuator actuator;
@@ -326,14 +330,17 @@ void prepareActuator(String name, unsigned int output, unsigned int input, Actua
     strlcpy(actuator.uniqueId, idStr.c_str(), sizeof(actuator.uniqueId));
     config.actuatores.push_back(actuator);
 }
+#endif
 int prepareNewFeature(String name, unsigned int input1, unsigned int input2, int driverCode)
 {
     // Reject negative, unknown and inert values before converting an integer
     // supplied by HTTP into an enum used by the actuator runtime.
+#ifdef WITH_ACTUATORS
     if (isSupportedActuatorDriverCode(driverCode))
     {
         return prepareVirtualSwitch(name, input1, input2, static_cast<ActuatorDriver>(driverCode));
     }
+#endif
     if (driverCode < 60)
         return 3;
 
@@ -384,8 +391,10 @@ int prepareNewFeature(String name, unsigned int input1, unsigned int input2, int
             if (input1 == input2 || config.pinInUse(input2))
                 return 5;
         }
+        // Only the drivers this image has (Features.h); the rest were refused above.
         switch (driverCode)
         {
+#ifdef WITH_SENSORS_BASIC
         case SensorDriver::DHT_11:
         case SensorDriver::DHT_21:
         case SensorDriver::DHT_22:
@@ -407,19 +416,26 @@ int prepareNewFeature(String name, unsigned int input1, unsigned int input2, int
         case SensorDriver::RAIN:
             prepareRain(name, input1);
             break;
+#endif
+#ifdef WITH_LD2410
         case SensorDriver::LD2410:
             prepareLD2410(name, input1, input2);
             break;
+#endif
+#ifdef WITH_PRESENCE_LD
         case SensorDriver::LD2420:
             prepareLD2420(name, input1, input2);
             break;
         case SensorDriver::LD2412:
             prepareLD2412(name, input1, input2);
             break;
+#endif
+#ifdef WITH_PZEM
         case SensorDriver::PZEM_004T_V03:
         case SensorDriver::PZEM_004T_V01:
             preparePzem(name, input1, input2, Discovery::MODBUS_PZEM_ADDRESS_DEFAULT, (SensorDriver)driverCode);
             break;
+#endif
         default:
             return 3;
         }
@@ -506,6 +522,7 @@ int prepareDeyeBle(JsonVariantConst json)
     return 0;
 }
 #endif
+#ifdef WITH_ACTUATORS
 int prepareVirtualSwitch(String name, unsigned int input1, unsigned int input2, ActuatorDriver driver)
 {
     Actuator actuator;
@@ -565,6 +582,7 @@ void prepareGarage(String name, unsigned int gateOne, unsigned int gateTwo, unsi
     strlcpy(garage.uniqueId, idStr.c_str(), sizeof(garage.uniqueId));
     config.actuatores.push_back(garage);
 }
+#endif
 bool templateSelect(enum Template _template)
 {
     if (config.templateId != Template::NO_TEMPLATE)
@@ -588,6 +606,9 @@ bool templateSelect(enum Template _template)
     {
     case Template::NO_TEMPLATE:
         break;
+    // A template only where its modules are in the image (Features.h); any
+    // other is refused by default below.
+#ifdef WITH_ACTUATORS
     case Template::DUAL_LIGHT:
     {
         prepareActuator(I18N::SWICTH_ONE, DefaultPins::OUTPUT_ONE, DefaultPins::INPUT_ONE, ActuatorDriver::LIGHT_PUSH, ActuatorControlType::GPIO_OUTPUT);
@@ -606,17 +627,21 @@ bool templateSelect(enum Template _template)
     case Template::GARAGE:
         prepareGarage(I18N::GARAGE, DefaultPins::OUTPUT_ONE, DefaultPins::OUTPUT_TWO, DefaultPins::INPUT_TWO, DefaultPins::INPUT_ONE, GARAGE_PUSH, ActuatorControlType::GPIO_OUTPUT);
         break;
-#ifndef NO_HAN
+#endif
+#ifdef WITH_HAN
     case HAN_MODULE:
         prepareHAN();
         break;
 #endif
+#ifdef WITH_TOFSENSE
     case TOF_DISTANCE:
         // Only the rangefinder, for the same reason the water meter is alone:
         // this board measures, it does not switch anything, and an invented
         // actuator would claim the very pins the sensor talks over.
         prepareTofSense();
         break;
+#endif
+#ifdef WITH_WATER_METER
     case WATER_METER:
         // Nothing but the meter. A board reading a water meter has no relays to
         // drive, and any actuator the template invented would claim pins the I2C
@@ -624,6 +649,8 @@ bool templateSelect(enum Template _template)
         // the same GPIOs as I2C on some boards, made a water meter unconfigurable.
         prepareWaterMeter();
         break;
+#endif
+#ifdef WITH_ACTUATORS
     case GARDEN:
 #ifdef ESP32C6
         // Five zones, each with its own wall button, plus a rain sensor. Mirrors
@@ -645,6 +672,7 @@ bool templateSelect(enum Template _template)
 #endif
 #endif
         break;
+#endif
 #if defined(ESP32) && defined(BOILER_SUPPORT)
     case Template::BOILER:
         boilerCreateDefault();

@@ -1,17 +1,20 @@
+#include "Features.h"
 #include "ConfigOnofre.h"
 #include "CoreWiFi.h"
 #include "Mqtt.h"
-#ifndef NO_KNX
+#ifdef WITH_KNX
 #include <esp-knx-ip.h>
 #endif
 #include "WebServer.h"
 #include "Templates.h"
 #include "LittleFS.h"
 #include "Wire.h"
-#ifndef NO_OLED_DISPLAY
+#ifdef WITH_OLED
 #include "Images.hpp"
 #endif
+#ifdef WITH_PZEM
 #include <PZEM004Tv30.h>
+#endif
 #include "HomeAssistantMqttDiscovery.h"
 #include "CloudIO.h"
 #include "DeviceClock.h"
@@ -124,7 +127,7 @@ static bool featureAccessYieldActive(uint32_t deadline)
          static_cast<int32_t>(deadline - millis()) > 0;
 }
 
-#ifndef NO_KNX
+#ifdef WITH_KNX
 void actuatoresCallback(message_t const &msg, void *arg);
 #endif
 
@@ -221,7 +224,7 @@ bool ConfigOnofre::isSensorExists(int hwAddress)
   }
   return false;
 }
-#ifdef ESP32
+#if defined(ESP32) && defined(WITH_PZEM)
 void ConfigOnofre::pzemDiscovery()
 {
 
@@ -288,7 +291,12 @@ void ConfigOnofre::i2cDiscovery()
 #ifdef DEBUG_ONOFRE
       Log.notice("%s Device Found. 0x%x" CR, tags::config, address);
 #endif
-      if (address == Discovery::I2C_SHT4X_ADDRESS)
+      // Each branch only where its module is in the image (Features.h).
+      if (false)
+      {
+      }
+#ifdef WITH_SENSORS_I2C
+      else if (address == Discovery::I2C_SHT4X_ADDRESS)
       {
         if (!isSensorExists(address))
         {
@@ -296,7 +304,8 @@ void ConfigOnofre::i2cDiscovery()
           needsSave = true;
         }
       }
-#ifndef NO_OLED_DISPLAY
+#endif
+#ifdef WITH_OLED
       else if (address == Discovery::I2C_SSD1306_ADDRESS)
       {
         // Discovery can be requested again by more than one PZEM sensor. Keep
@@ -328,6 +337,7 @@ void ConfigOnofre::i2cDiscovery()
         }
       }
 #endif
+#ifdef WITH_SENSORS_I2C
       else if (address == Discovery::I2C_LTR303_ADDRESS)
       {
         if (!isSensorExists(address))
@@ -336,7 +346,8 @@ void ConfigOnofre::i2cDiscovery()
           needsSave = true;
         }
       }
-#ifndef NO_TMF882X
+#endif
+#ifdef WITH_TMF882X
       else if (address == Discovery::I2C_TMF880X_ADDRESS)
       {
         if (!isSensorExists(address))
@@ -554,6 +565,12 @@ namespace
 {
 bool supportedActuatorDriver(ActuatorDriver driver)
 {
+#ifndef WITH_ACTUATORS
+  // An image without actuators (Features.h): a stored one is kept as it was
+  // and never run, and a new one is refused.
+  (void)driver;
+  return false;
+#else
   switch (driver)
   {
   case ActuatorDriver::SWITCH_PUSH:
@@ -570,6 +587,7 @@ bool supportedActuatorDriver(ActuatorDriver driver)
   default:
     return false;
   }
+#endif
 }
 
 // Whether this build can run a stored feature. load() leaves out every feature
@@ -646,7 +664,7 @@ ConfigOnofre &ConfigOnofre::load()
 #ifdef ESP32
   pinMode(DefaultPins::OUTPUT_TWO, OUTPUT);
 #endif
-#ifndef NO_KNX
+#ifdef WITH_KNX
   knxIdRegister = knx.callback_register("Actuatores", actuatoresCallback);
 #endif
   if (!LittleFS.exists(configFilenames::config))
@@ -732,6 +750,7 @@ ConfigOnofre &ConfigOnofre::load()
 #endif
       continue;
     }
+#ifdef WITH_ACTUATORS
     if (strcmp(d["group"] | "", "ACTUATOR") == 0)
     {
       Actuator actuator;
@@ -761,7 +780,9 @@ ConfigOnofre &ConfigOnofre::load()
       actuator.setup();
       actuatores.push_back(actuator);
     }
-    else if (strcmp(d["group"] | "", "SENSOR") == 0)
+    else
+#endif
+        if (strcmp(d["group"] | "", "SENSOR") == 0)
     {
       Sensor sensor;
       strlcpy(sensor.uniqueId, d["id"] | "", sizeof(sensor.uniqueId));
@@ -1320,6 +1341,7 @@ bool restoreClaimsMayShare(const PinClaim &left, const PinClaim &right)
          left.slot == right.slot;
 }
 
+#ifdef WITH_ACTUATORS
 bool isInputModeSupported(Actuator &actuator, unsigned int mode)
 {
   if (actuator.isLight() || actuator.isSwitch())
@@ -1355,6 +1377,7 @@ ConfigUpdateResult validateActuatorTopology(const Actuator &actuator,
   }
   return ConfigUpdateResult::OK;
 }
+#endif
 
 PinArrayRead readPinArrayStrict(JsonVariantConst feature, const char *key,
                                 std::vector<unsigned int> &out)
@@ -1633,6 +1656,10 @@ ConfigUpdateResult preparePinUpdate(ConfigOnofre &cfg, JsonObject &root,
 #endif
       if (kind == FeatureKind::ACTUATOR)
       {
+#ifndef WITH_ACTUATORS
+        // No actuators in this image (Features.h): none to edit.
+        return ConfigUpdateResult::INVALID_REQUEST;
+#else
         auto actuator = std::find_if(cfg.actuatores.begin(), cfg.actuatores.end(),
                                      [id](const Actuator &item)
                                      { return id.equals(item.uniqueId); });
@@ -1681,6 +1708,7 @@ ConfigUpdateResult preparePinUpdate(ConfigOnofre &cfg, JsonObject &root,
                                 actuator->knxAddress[0] != nextKnxArea ||
                                 actuator->knxAddress[1] != nextKnxLine ||
                                 actuator->knxAddress[2] != nextKnxMember;
+#endif
       }
     }
 
@@ -2302,6 +2330,7 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
     // covers synchronously halt both relays before any GPIO ownership changes.
     if (deactivateActuators && irrigation.isRunning())
       irrigation.stop();
+#ifdef WITH_ACTUATORS
     for (const auto &plan : pinPlans)
     {
       if (plan.kind != FeatureKind::ACTUATOR ||
@@ -2313,6 +2342,7 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
       if (actuator != actuatores.end())
         actuator->deactivateForConfigUpdate();
     }
+#endif
     for (const auto &plan : pinPlans)
     {
       if (plan.kind != FeatureKind::SENSOR || plan.removed ||
@@ -2423,6 +2453,7 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
   for (String id : featuresToRemove)
   {
     forget.push_back(id);
+#ifdef WITH_ACTUATORS
     auto match = std::find_if(actuatores.begin(), actuatores.end(), [id](const Actuator &item)
                               { return id.equals(item.uniqueId); });
     if (match != actuatores.end())
@@ -2433,6 +2464,7 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
       actuatores.erase(match);
     }
     else
+#endif
     {
       auto match = std::find_if(sensors.begin(), sensors.end(), [id](const Sensor &item)
                                 { return id.equals(item.uniqueId); });
@@ -2463,6 +2495,7 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
     {
       if (restore)
       {
+#ifdef WITH_ACTUATORS
         Actuator actuator;
         if (strlen(feature["name"] | I18N::NO_NAME) > 0)
           strlcpy(actuator.name, feature["name"] | I18N::NO_NAME, sizeof(actuator.name));
@@ -2491,9 +2524,11 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
         }
         actuator.setup();
         actuatores.push_back(actuator);
+#endif
       }
       else
       {
+#ifdef WITH_ACTUATORS
         auto match = std::find_if(actuatores.begin(), actuatores.end(), [id](const Actuator &item)
                                   { return id.equals(item.uniqueId); });
         if (match != actuatores.end())
@@ -2553,6 +2588,7 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
               actuator.notifyState(StateOrigin::INTERNAL);
           }
         }
+#endif
       }
     }
     if (String("SENSOR").equals(feature["group"] | ""))
@@ -2778,6 +2814,49 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
 #ifdef DEYE_BLE_SUPPORT
     // Only the builds that carry the Bluetooth stack offer the BLE reader.
     root["deyeBleSupport"] = true;
+#endif
+    // The optional modules this image carries (include/Features.h), so the
+    // panel offers only their features and templates. A firmware without the
+    // key carries them all. Flash strings: no static RAM on the ESP8266.
+    JsonArray modules = root[F("modules")].to<JsonArray>();
+#ifdef WITH_ACTUATORS
+    modules.add(F("actuators"));
+#endif
+#ifdef WITH_KNX
+    modules.add(F("knx"));
+#endif
+#ifdef WITH_HAN
+    modules.add(F("han"));
+#endif
+#ifdef WITH_IRRIGATION
+    modules.add(F("irrigation"));
+#endif
+#ifdef WITH_OLED
+    modules.add(F("oled"));
+#endif
+#ifdef WITH_PZEM
+    modules.add(F("pzem"));
+#endif
+#ifdef WITH_SENSORS_BASIC
+    modules.add(F("sensors_basic"));
+#endif
+#ifdef WITH_SENSORS_I2C
+    modules.add(F("sensors_i2c"));
+#endif
+#ifdef WITH_PRESENCE_LD
+    modules.add(F("presence_ld"));
+#endif
+#ifdef WITH_LD2410
+    modules.add(F("ld2410"));
+#endif
+#ifdef WITH_TMF882X
+    modules.add(F("tmf882x"));
+#endif
+#ifdef WITH_WATER_METER
+    modules.add(F("water_meter"));
+#endif
+#ifdef WITH_TOFSENSE
+    modules.add(F("tofsense"));
 #endif
 #ifdef ESP32
     JsonArray inputOnly = root["inputOnlyPins"].to<JsonArray>();
@@ -3049,7 +3128,7 @@ void ConfigOnofre::loopActuators()
     {
       button.loop();
     }
-#ifndef NO_KNX
+#ifdef WITH_KNX
     if (wifiConnected() && sw.isKnxSupport())
     {
       knx.loop();

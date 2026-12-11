@@ -1,4 +1,5 @@
 #pragma once
+#include "Features.h"
 #include "MotionOutputs.h"
 #include <Arduino.h>
 #include <vector>
@@ -7,10 +8,6 @@
 #include <ModbusMaster.h>
 #include <Wire.h>
 
-// HAN_MODE makes the meter the first-boot template; a build without the reader cannot do that.
-#if defined(HAN_MODE) && defined(NO_HAN)
-#error "HAN_MODE needs the HAN reader: do not combine it with NO_HAN"
-#endif
 // LD2412 (100) is the Hi-Link LD2412: the LD2410's frames at 115200 baud, read
 // by include/Ld2412.h. Its number comes after 99; it sits before DEYE_BLE below
 // only because a comment may follow nothing but the last member.
@@ -111,16 +108,16 @@ public:
       return 1;
     case PZEM_004T_V03:
     case PZEM_004T_V01:
-#ifndef NO_HAN
+#ifdef WITH_HAN
     case HAN:
 #endif
     case LTR303X:
     case SHT4X:
-#ifndef NO_TMF882X
+#ifdef WITH_TMF882X
     case TMF882X:
 #endif
     case HCSR04:
-#ifndef NO_LD2410
+#ifdef WITH_LD2410
     case LD2410:
 #endif
     case LD2420:
@@ -152,33 +149,52 @@ public:
   {
     switch (sensorDriver)
     {
+    // Drivers left out of a build (Features.h) fall through to default and are
+    // refused: a stored one is kept as it was, and greyed out in the panel.
+#ifdef WITH_SENSORS_BASIC
     case DHT_11:
     case DHT_21:
     case DHT_22:
+#endif
+#ifdef WITH_PZEM
     case PZEM_004T_V03:
     case PZEM_004T_V01:
-#ifndef NO_HAN
+#endif
+#ifdef WITH_HAN
     case HAN:
 #endif
+#ifdef WITH_SENSORS_I2C
     case LTR303X:
+#endif
+#ifdef WITH_SENSORS_BASIC
     case PIR:
     case RAIN:
     case DOOR:
     case WINDOW:
     case DS18B20:
+#endif
+#ifdef WITH_SENSORS_I2C
     case SHT4X:
-    // Drivers left out of a build (NO_*) fall through to default and are refused.
-#ifndef NO_TMF882X
+#endif
+#ifdef WITH_TMF882X
     case TMF882X:
 #endif
+#ifdef WITH_SENSORS_BASIC
     case HCSR04:
-#ifndef NO_LD2410
+#endif
+#ifdef WITH_LD2410
     case LD2410:
 #endif
+#ifdef WITH_PRESENCE_LD
     case LD2420:
     case LD2412:
+#endif
+#ifdef WITH_WATER_METER
     case LDC1612:
+#endif
+#ifdef WITH_TOFSENSE
     case TOFSENSE:
+#endif
     // DEYE_BLE only in the builds that carry the Bluetooth stack (platformio.ini).
 #ifdef DEYE_BLE_SUPPORT
     case DEYE_BLE:

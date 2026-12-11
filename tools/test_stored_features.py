@@ -3,11 +3,14 @@
 
 Two parts:
 
-* tools/test_stored_features.cpp, built twice with the host compiler against the
-  real support switch lifted out of include/Sensors.h: once as an ESP8266 with
-  the HAN reader and once without it (-DNO_HAN). The build without HAN loads,
-  edits and saves a configuration that has a HAN meter; the build with HAN then
-  reads that saved file back and must run the meter again, unchanged.
+* tools/test_stored_features.cpp, built three times with the host compiler
+  against the real support switches lifted out of include/Sensors.h and
+  src/ConfigOnofre.cpp, under include/Features.h: as the ESP8266 image with
+  every module, as one without the HAN reader (-DNO_HAN), and as the
+  ESP8266-HAN image (FEATURES_EXPLICIT + WITH_HAN: no relays, no DHT). A build
+  without a module loads, edits and saves a configuration that uses it; the
+  build with every module then reads that saved file back and must run it
+  again, unchanged.
 * Source contracts for the firmware wiring the C++ test cannot run: load(),
   persist(), POST /config, GET /config, the cloud sync, Home Assistant and the
   web panel.
@@ -61,18 +64,32 @@ def _block(source: str, signature: str) -> str:
 
 
 def support_header() -> str:
-    """enum SensorDriver and Sensor::isSupportedOnCurrentTarget(), as in Sensors.h."""
+    """The support switches as the firmware has them, under include/Features.h:
+    enum SensorDriver and Sensor::isSupportedOnCurrentTarget() from Sensors.h,
+    enum ActuatorDriver from Actuatores.h and supportedActuatorDriver() from
+    ConfigOnofre.cpp."""
     sensors = _read("include", "Sensors.h")
     enum_start = sensors.index("enum SensorDriver")
     enum_end = sensors.index("};", enum_start) + 2
     start = sensors.index("static bool isSupportedOnCurrentTarget(")
     function = sensors[start:_balanced(sensors, start)]
+    actuators = _read("include", "Actuatores.h")
+    act_start = actuators.index("enum ActuatorDriver")
+    act_end = actuators.index("};", act_start) + 2
+    config = _read("src", "ConfigOnofre.cpp")
+    sup_start = config.index("bool supportedActuatorDriver(")
+    supported = config[sup_start:_balanced(config, sup_start)]
     return (
         "#pragma once\n"
+        + '#include "Features.h"\n'
         + sensors[enum_start:enum_end]
         + "\nstruct Sensor\n{\n"
         + function
         + "\n};\n"
+        + actuators[act_start:act_end]
+        + "\nstatic "
+        + supported
+        + "\n"
     )
 
 
@@ -86,7 +103,8 @@ class StoredFeaturesHostTest(unittest.TestCase):
             saved = Path(tmp) / "saved.json"
             binaries = {}
             for name, defines in (("with_han", ["-DESP8266"]),
-                                  ("without_han", ["-DESP8266", "-DNO_HAN"])):
+                                  ("without_han", ["-DESP8266", "-DNO_HAN"]),
+                                  ("han_image", ["-DESP8266", "-DFEATURES_EXPLICIT", "-DWITH_HAN"])):
                 binary = Path(tmp) / name
                 base = [
                     compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror", "-O1",
@@ -133,6 +151,56 @@ class StoredFeaturesHostTest(unittest.TestCase):
                                  capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             self.assertIn("restore: HAN kept", run.stdout)
+
+    def test_the_han_image_keeps_relays_and_sensors_and_the_esp8266_image_runs_them(self) -> None:
+        """A board that used the HAN image as a relay board (177910/177911:
+        lights, KNX and a DHT22) updates to the HAN-only image: its relays and
+        DHT are kept, not run; moved to the ESP8266 image they run again."""
+        compiler = _compiler()
+        if compiler is None:
+            self.skipTest("no host C++ compiler")
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "sensor_support.h").write_text(support_header(), encoding="utf-8")
+            binaries = {}
+            for name, defines in (("esp8266", ["-DESP8266"]),
+                                  ("han_image", ["-DESP8266", "-DFEATURES_EXPLICIT", "-DWITH_HAN"])):
+                binary = Path(tmp) / name
+                build = subprocess.run(
+                    [compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror", "-O1", *defines,
+                     "-I", tmp, "-I", str(ROOT / "include"), str(TEST_SOURCE), "-o", str(binary)],
+                    capture_output=True, text=True)
+                self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+                binaries[name] = binary
+
+            # On the HAN image the meter runs; the light and the DHT are kept.
+            saved = Path(tmp) / "saved.json"
+            run = subprocess.run([str(binaries["han_image"]), "--write-saved", str(saved)],
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("HAN built, actuators not built", run.stdout)
+            text = saved.read_text(encoding="utf-8")
+            self.assertIn('"id":"123luz7"', text)
+            self.assertIn('"id":"123dht122"', text)
+
+            # Moved to the ESP8266 image («Atualizar por ficheiro»): all run.
+            run = subprocess.run([str(binaries["esp8266"]), "--read-back", str(saved)],
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("moving back: meter, light and DHT run", run.stdout)
+
+            # A backup taken on the HAN image restores on either.
+            copy = Path(tmp) / "backup.json"
+            run = subprocess.run([str(binaries["han_image"]), "--write-backup", str(copy)],
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            run = subprocess.run([str(binaries["han_image"]), "--restore", str(copy)],
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("restore: relay kept", run.stdout)
+            run = subprocess.run([str(binaries["esp8266"]), "--restore", str(copy)],
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertIn("restore: relay runs", run.stdout)
 
 
 class StoredFeaturesFirmwareContracts(unittest.TestCase):

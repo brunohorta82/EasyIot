@@ -1,16 +1,21 @@
 // Host test for include/StoredFeatures.h: a stored feature whose module is not
 // in the build is kept, byte for byte, and comes back on a build that has it.
 //
-// tools/test_stored_features.py builds this file twice, as an ESP8266 with the
-// HAN reader and as one without it (-DNO_HAN), against the real
-// Sensor::isSupportedOnCurrentTarget() lifted out of include/Sensors.h. The
-// build without HAN writes the configuration it would save; the build with HAN
-// then reads that file back ("moving back").
+// tools/test_stored_features.py builds this file three times, against the real
+// Sensor::isSupportedOnCurrentTarget() lifted out of include/Sensors.h and the
+// real supportedActuatorDriver() lifted out of src/ConfigOnofre.cpp, both under
+// include/Features.h:
+//   * as the ESP8266 image, with every module;
+//   * as one without the HAN reader (-DNO_HAN);
+//   * as the ESP8266-HAN image (-DFEATURES_EXPLICIT -DWITH_HAN): the HAN reader
+//     and nothing else, so no relays and no DHT.
+// A build without a module writes the configuration it would save; the build
+// with every module then reads that file back ("moving back").
 //
 // What the firmware does with ArduinoJson is done here with a few naive field
 // readers: they only have to understand the fixed test configuration below.
 
-#include "sensor_support.h" // generated: enum SensorDriver + the support switch
+#include "sensor_support.h" // generated: the sensor and actuator support switches
 #include "StoredFeatures.h"
 
 #include <cstdio>
@@ -31,10 +36,20 @@ static int failures = 0;
     }                                                                     \
   } while (0)
 
-#ifdef NO_HAN
-static const bool kHanBuilt = false;
-#else
+#ifdef WITH_HAN
 static const bool kHanBuilt = true;
+#else
+static const bool kHanBuilt = false;
+#endif
+#ifdef WITH_ACTUATORS
+static const bool kActuatorsBuilt = true;
+#else
+static const bool kActuatorsBuilt = false;
+#endif
+#ifdef WITH_SENSORS_BASIC
+static const bool kDhtBuilt = true;
+#else
+static const bool kDhtBuilt = false;
 #endif
 
 // A configuration as persist() writes it: compact, features last. The HAN
@@ -101,14 +116,18 @@ static std::vector<unsigned> pinsField(const std::string &raw, const std::string
 }
 
 // The firmware's storedFeatureRuns(), minus the pin checks the fixture never
-// trips: sensors by the build's own support switch, unknown groups never.
+// trips: sensors and actuators by the build's own support switches, unknown
+// groups never.
 static bool runsHere(const std::string &raw)
 {
   const std::string group = stringField(raw, "group");
   if (group == "SENSOR")
     return Sensor::isSupportedOnCurrentTarget(
         static_cast<SensorDriver>(numberField(raw, "driver", INVALID_SENSOR)));
-  return group == "ACTUATOR";
+  if (group == "ACTUATOR")
+    return supportedActuatorDriver(
+        static_cast<ActuatorDriver>(numberField(raw, "driver", ActuatorDriver::INVALID)));
+  return false;
 }
 
 // --- the device, as far as this test needs it --------------------------------
@@ -258,6 +277,14 @@ static bool hasId(const std::vector<std::string> &raws, const std::string &id)
   return false;
 }
 
+static bool hasRaw(const std::vector<std::string> &raws, const std::string &text)
+{
+  for (const auto &raw : raws)
+    if (raw == text)
+      return true;
+  return false;
+}
+
 // --- tests --------------------------------------------------------------------
 
 static void scannerReturnsEveryElementVerbatim()
@@ -323,17 +350,24 @@ static void scannerFollowsWhitespaceAndRejectsATruncatedFile()
 static void loadKeepsTheFeatureOutOfTheLiveGraph()
 {
   const Loaded loaded = load(original());
-  CHECK(hasId(loaded.running, "123luz7"));
-  CHECK(hasId(loaded.running, "123dht122"));
+  CHECK(hasId(loaded.running, "123luz7") == kActuatorsBuilt);
+  CHECK(hasId(loaded.running, "123dht122") == kDhtBuilt);
   CHECK(!hasId(loaded.running, "123future")); // unknown group: kept, never run
   CHECK(hasId(loaded.running, "123hanmeter80") == kHanBuilt);
   CHECK(loaded.keptFeatures); // at least the unknown group
 
-  // Its pins are not claimed: nothing running holds GPIO 3 or 1.
-  if (!kHanBuilt)
-    for (const auto &raw : loaded.running)
-      for (unsigned pin : pinsField(raw, "inputs"))
+  // Their pins are not claimed: nothing running holds the meter's GPIO 3 or 1,
+  // the relay's 12 and 13 or the DHT's 14.
+  for (const auto &raw : loaded.running)
+    for (unsigned pin : pinsField(raw, "inputs"))
+    {
+      if (!kHanBuilt)
         CHECK(pin != 3 && pin != 1);
+      if (!kActuatorsBuilt)
+        CHECK(pin != 13);
+      if (!kDhtBuilt)
+        CHECK(pin != 14);
+    }
 }
 
 static void anEditKeepsItByteForByte()
@@ -347,8 +381,13 @@ static void anEditKeepsItByteForByte()
   bool stillKept = false;
   const std::string saved = persist(file, loaded, {}, stillKept);
   CHECK(stillKept);
-  CHECK(saved.find("\"name\":\"Luz da sala\"") != std::string::npos);
+  // A running light takes the new name; a kept one is written as it was.
+  if (kActuatorsBuilt)
+    CHECK(saved.find("\"name\":\"Luz da sala\"") != std::string::npos);
+  else
+    CHECK(saved.find(kRelay) != std::string::npos);
   CHECK(saved.find(kHan) != std::string::npos); // the HAN, either way, exactly
+  CHECK(saved.find(kDht) != std::string::npos);
   CHECK(saved.find(kFuture) != std::string::npos);
   // Saving again changes nothing more.
   Loaded again = load(saved);
@@ -391,8 +430,8 @@ static void restoring(const char *path)
   CHECK(copy.find(kHan) != std::string::npos);
   const std::string restored = restore(copy);
   const Loaded loaded = load(restored);
-  CHECK(hasId(loaded.running, "123luz7"));
-  CHECK(hasId(loaded.running, "123dht122"));
+  CHECK(hasId(loaded.running, "123luz7") == kActuatorsBuilt);
+  CHECK(hasId(loaded.running, "123dht122") == kDhtBuilt);
   CHECK(!hasId(loaded.running, "123future"));
   CHECK(loaded.keptFeatures);
   bool running = false;
@@ -405,9 +444,12 @@ static void restoring(const char *path)
   bool stillKept = false;
   const std::string saved = persist(restored, loaded, {}, stillKept);
   CHECK(saved.find(kHan) != std::string::npos);
+  CHECK(saved.find(kRelay) != std::string::npos);
+  CHECK(saved.find(kDht) != std::string::npos);
   CHECK(saved.find(kFuture) != std::string::npos);
   CHECK(stillKept);
   std::printf("restore: HAN %s\n", running ? "runs" : "kept");
+  std::printf("restore: relay %s\n", hasRaw(loaded.running, kRelay) ? "runs" : "kept");
 }
 
 static void movingBack(const char *path)
@@ -416,11 +458,13 @@ static void movingBack(const char *path)
   const std::string saved = readFile(path);
   CHECK(!saved.empty());
   const Loaded loaded = load(saved);
-  bool found = false;
-  for (const auto &raw : loaded.running)
-    if (raw == kHan)
-      found = true;
-  CHECK(found);
+  CHECK(hasRaw(loaded.running, kHan));
+  CHECK(hasRaw(loaded.running, kDht));
+  CHECK(hasId(loaded.running, "123luz7"));
+  // A light the other build could not run comes back exactly as it was stored.
+  if (saved.find("Luz da sala") == std::string::npos)
+    CHECK(hasRaw(loaded.running, kRelay));
+  std::printf("moving back: meter, light and DHT run\n");
 }
 
 int main(int argc, char **argv)
@@ -461,6 +505,7 @@ int main(int argc, char **argv)
     std::fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;
   }
-  std::printf("stored features: all checks passed (HAN %s)\n", kHanBuilt ? "built" : "not built");
+  std::printf("stored features: all checks passed (HAN %s, actuators %s)\n",
+              kHanBuilt ? "built" : "not built", kActuatorsBuilt ? "built" : "not built");
   return 0;
 }

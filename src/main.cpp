@@ -1,3 +1,4 @@
+#include "Features.h"
 #include "RestartReport.h"
 #include <Arduino.h>
 #include "ConfigOnofre.h"
@@ -16,7 +17,7 @@
 #include "Boiler.h"
 #include "RoomThermostat.h"
 #endif
-#ifndef NO_KNX
+#ifdef WITH_KNX
 #include <esp-knx-ip.h>
 #endif
 #include "LittleFS.h"

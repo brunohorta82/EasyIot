@@ -1,3 +1,4 @@
+#include "Features.h"
 #include "Irrigation.h"
 #include "ConfigOnofre.h"
 #include "DeviceClock.h"
@@ -27,7 +28,7 @@ namespace
   }
 }
 
-#ifndef NO_IRRIGATION
+#ifdef WITH_IRRIGATION
 void Irrigation::load()
 {
   if (!LittleFS.exists(configFilenames::irrigation))
@@ -268,7 +269,7 @@ void Irrigation::statusJson(JsonVariant &root)
   }
 }
 
-#ifndef NO_IRRIGATION
+#ifdef WITH_IRRIGATION
 bool Irrigation::command(const char *payload)
 {
   if (payload == nullptr)
@@ -308,7 +309,7 @@ const IrrigationProgram *Irrigation::running() const
   return &programs[runningProgram];
 }
 
-#ifndef NO_IRRIGATION
+#ifdef WITH_IRRIGATION
 bool Irrigation::raining() const
 {
   for (auto &s : config.sensors)
@@ -378,7 +379,7 @@ void Irrigation::clearRuntime()
   nextZone = 0;
 }
 
-#ifndef NO_IRRIGATION
+#ifdef WITH_IRRIGATION
 void Irrigation::startPendingZones()
 {
   const IrrigationProgram *p = running();
@@ -433,7 +434,7 @@ void Irrigation::stop()
   clearRuntime();
 }
 
-#ifndef NO_IRRIGATION
+#ifdef WITH_IRRIGATION
 bool Irrigation::runProgram(uint8_t programId)
 {
   for (size_t i = 0; i < programs.size(); i++)
@@ -546,7 +547,7 @@ void Irrigation::loop()
 }
 #else
 
-// NO_IRRIGATION leaves the scheduler out of single-purpose firmware (the Deye
+// Without WITH_IRRIGATION the scheduler is left out of single-purpose firmware (the Deye
 // bridge) that has no flash to spare. The class keeps its interface, so the
 // panel, the cloud and Home Assistant code build unchanged: the device reports an
 // empty, idle schedule and refuses every edit and command.

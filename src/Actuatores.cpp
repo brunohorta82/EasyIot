@@ -1,3 +1,4 @@
+#include "Features.h"
 #include "Actuatores.h"
 #include "Irrigation.h"
 #include "HomeAssistantMqttDiscovery.h"
@@ -6,7 +7,7 @@
 #include "ConfigOnofre.h"
 #include "Mqtt.h"
 #include "CoreWiFi.h"
-#ifndef NO_KNX
+#ifdef WITH_KNX
 #include <esp-knx-ip.h>
 #endif
 #include "LedStrip.h"
@@ -82,7 +83,7 @@ void onShuttersLevelReached(Shutters *shutters, uint8_t level)
     }
   }
 }
-#ifndef NO_KNX
+#ifdef WITH_KNX
 void actuatoresCallback(message_t const &msg, void *arg)
 {
 #ifdef DEBUG_ONOFRE
@@ -367,7 +368,7 @@ void Actuator::setup()
 
   rebuildInputHandlers();
 
-#ifndef NO_KNX
+#ifdef WITH_KNX
   if (isKnxSupport())
   {
     knx.callback_assign(config.knxIdRegister, knx.GA_to_address(knxAddress[0], knxAddress[1], knxAddress[2]));
@@ -432,7 +433,7 @@ void Actuator::notifyState(StateOrigin origin)
     // Notify by SSW Webpanel
     sendToServerEvents(uniqueId, stateStr.c_str());
   }
-#ifndef NO_KNX
+#ifdef WITH_KNX
   // Notify by KNX
   if (StateOrigin::INTERNAL != origin && StateOrigin::KNX != origin && isKnxSupport())
   {
