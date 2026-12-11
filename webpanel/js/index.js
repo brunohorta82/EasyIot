@@ -560,8 +560,8 @@ async function stopIrrigation() {
 /* The device answers first and performs the update in its main loop. The safe
    updater temporarily stops the web server, so a missed poll means only "still
    unavailable" — never success. Success is confirmed only after the restarted
-   firmware answers; ESP8266 failures are shown after its controlled recovery
-   reboot restores the journaled error. */
+   firmware answers; a failure is shown after the controlled recovery reboot
+   restores the journaled error, on every target. */
 function followUpdate() {
   const bar = $("ota-bar");
   const fill = bar.querySelector("i");

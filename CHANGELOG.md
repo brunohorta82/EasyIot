@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- ESP32 family, over-the-air update (local panel «Procurar atualização» / «Atualizar para a …», `/auto-update`, and the cloud's `UPDATE`): a board could stall after writing the new image and stay unreachable until its power was cut (a thermostat with `DEYE_SOLARMAN`, SHT4x, LTR303 and the ESP-NOW boiler link did so on 9.249 → 9.255 and again on 9.255 → 9.256). Before the download the firmware now also closes the local and cloud MQTT connections, holds the Deye Solarman and Deye BLE readers (new polls refused, one in flight given up to 8 s) and takes ESP-NOW down; `loop()` runs under the task watchdog with a panic for the whole update (90 s between progress callbacks, `include/OtaWatchdog.h`), the TLS handshake is capped at 30 s, and `HTTPUpdate` no longer restarts by itself: the firmware restarts with a restart report («atualizacao concluida» / «atualizacao falhou») under a 10 s watchdog deadline. Every outcome ends in a restart, a failure with its reason journaled for the panel as on the ESP8266; a reset in the middle comes back as «Atualização interrompida: o equipamento reiniciou a meio». ESP8266 path unchanged. Host test `tools/test_ota_esp32_recovery.py`.
+- Local panel, Sistema › Firmware: removed the note saying «Procurar atualização» installs an official firmware without the LED strip. It was shown to every board, strip or not, and the official ESP32 images carry the strip.
+
+### Para testers
+
+- Num ESP32, depois de «Atualizar para a…» a placa reinicia sozinha na versão nova, mesmo com Deye, sensores e termostato ESP-NOW; já não deve ser preciso desligá-la da corrente.
+- Se a atualização falhar, a placa reinicia na versão que tinha e o painel mostra o motivo; se encravar a meio, reinicia sozinha ao fim de um minuto e meio.
+- Desapareceu o aviso de que «Procurar atualização» instala um firmware sem a fita LED, que aparecia em todas as placas e não era verdade.
+
 ## [9.256] - 2026-12-11
 
 ### Added

@@ -94,5 +94,13 @@ StartResult startPoll(const char *owner, const PollRequest &request);
 bool pollInFlight(const char *owner);
 /** Hands over the finished poll for `owner`, exactly once. */
 bool takeResult(const char *owner, PollResult &result);
+/**
+ * Before an over-the-air update: refuse every new poll from now on (the board
+ * restarts after an update whatever its result) and wait up to `waitMs` for
+ * one already queued or running to finish, so no logger socket is open while
+ * the image downloads or while the board restarts. Returns true when none is
+ * left in flight.
+ */
+bool holdForUpdate(uint32_t waitMs);
 } // namespace deye
 #endif

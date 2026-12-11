@@ -521,6 +521,12 @@ void disconnectCloudIOForUpdate()
   cloudMqttSubscriptionsPending = false;
   cloudMqttReconnectPending = false;
   storeCloudMqttConnectedState(false);
+#ifdef ESP32
+  // As in serviceCloudIOMqtt(): a connection still resolving or opening cannot
+  // be cancelled safely. Leave it; the board restarts after the update anyway.
+  if (cloudMqttTransportState == CloudMqttTransportState::CONNECTING)
+    return;
+#endif
   mqttClient.disconnect(true);
   // A clean session should leave no QoS state behind. Explicitly release any
   // queued packet now rather than carry its heap across the OTA handshake.
