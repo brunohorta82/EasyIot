@@ -33,7 +33,8 @@ firmware (`-D LED_STRIP_PIN=16`, `-D LED_STRIP_BUTTON_PIN=0`).
 
 - **Fita:** no painel, em Nova função → **Fita LED**, o GPIO16 aparece à cabeça da lista (só para a fita) e vem escolhido.
   É o único pino que a fita aceita além dos da lista geral; relés, estores e sensores continuam sem o poder usar.
-  Fitas de um fio, RGB ou RGBW (ver **Tipos de fita**). Ainda não há saídas PWM (GPIO25/26/27) nem microfone (GPIO36).
+  Fitas de um fio, RGB ou RGBW, fitas com relógio e fitas analógicas por PWM (ver **Tipos de fita**). Para uma fita
+  analógica, os **GPIO25, 26 e 27** (as saídas PWM da placa) vêm escolhidos como canais. Ainda não há microfone (GPIO36).
 - **Tecla (GPIO0):** toque curto liga/desliga a fita; carregar cerca de 1 s e largar passa ao preset seguinte (ou, sem
   presets guardados, à cor seguinte); carregar **10 s** e largar (antes dos 30 s) repõe o dispositivo de fábrica, o mesmo que o botão do painel
   (apaga a configuração e reinicia, também sem fita criada). A reposição só acontece ao largar: carregar mais de 30 s não
@@ -93,6 +94,37 @@ Os mesmos tipos de um fio que o WLED, com a biblioteca NeoPixelBus (a do WLED). 
 | WS2814 RGBW / RGBWW | RGBW | |
 | TM1814 RGBW | RGBW | sinal invertido; corrente de 22,5 mA por canal, como no WLED |
 | UCS8904 RGBW | RGBW | 16 bits por canal |
+| APA102 / SK9822 | RGB | dados + relógio; costuma ser BGR |
+| WS2801 | RGB | dados + relógio; costuma ser RGB |
+| LPD8806 | RGB | dados + relógio; 7 bits por canal |
+| LPD6803 | RGB | dados + relógio; 5 bits por canal |
+| P9813 | RGB | dados + relógio; costuma ser BGR |
+| PWM 1 canal | branco ou uma cor | um pino |
+| PWM 2 canais | branco quente + frio (CCT) | um pino por canal: quente, frio |
+| PWM 3 canais | RGB | R, G, B |
+| PWM 4 canais | RGBW | R, G, B, W |
+| PWM 5 canais | RGB + quente + frio | R, G, B, quente, frio |
+
+Ao escolher o tipo aparecem os pinos que ele precisa: **dados**, **dados + relógio**, ou um pino por canal PWM. Nada muda
+até carregares em **Aplicar tipo e pinos**: o firmware confirma primeiro que os pinos são saídas válidas, que nenhuma
+outra função os usa e que nenhum se repete (o relógio tem de ser diferente dos dados). Se algo falhar, a fita fica como
+estava e a janela diz porquê. Ao mudar para um tipo com relógio, a ordem das cores passa à habitual desse chip.
+
+**Fitas com relógio:** saem pelo periférico SPI, em quaisquer dois pinos. A **velocidade do relógio** tem os cinco
+degraus do WLED: 1, 2, 5, 10 e 20 MHz (1 MHz por omissão). Se a fita tremer ou falhar no fim, baixa a velocidade.
+
+**Fitas PWM (analógicas):** uma saída LEDC por canal. A **frequência PWM** tem os cinco degraus do WLED à volta da
+base dele (19 531 Hz no ESP32; 9 765 Hz no C3 e no C6): metade, 2/3, a base (por omissão), o dobro e 10/3. A resolução
+é de 12 bits nas frequências baixas e desce nas altas. A correção gama aplica-se com a resolução toda. Como no WLED, a
+fita inteira é **um só píxel**: os efeitos que precisam de LEDs individuais (arco-íris, perseguição...) passam a mudar a
+cor da fita toda. O número de LEDs fica guardado para quando voltares a uma fita digital. A ordem das cores não se usa
+(a ordem é a dos pinos) e o limite de corrente também não. Nas fitas de 1 e 2 canais, o nível vem do canal mais forte
+da cor, por isso os efeitos continuam a piscar e a respirar.
+
+**Temperatura de cor (CCT, PWM de 2 e 5 canais):** guarda-se e publica-se em **Kelvin**, entre 2700 K (só quente) e
+6500 K (só frio), com o slider **Temperatura de cor**. Escolhemos Kelvin por ser o que o Home Assistant usa
+(`color_temp_kelvin`) e o que se lê nas caixas das fitas. Por MQTT aceita-se `"cct"` como no WLED (0-255 relativo, ou
+Kelvin a partir de 1000) e `"color_temp"` como no Home Assistant (Kelvin, ou mireds abaixo de 1000).
 
 Uma fita configurada antes desta versão continua como WS2812B, com a ordem de cores que tinha.
 
@@ -101,9 +133,16 @@ o menor dos três canais, a cor fica igual), *Preciso* (o mesmo branco, tirado �
 está acima de 0, senão como *Mais brilho*) e *Máximo* (branco = o maior dos três canais). O slider **Branco** só
 aparece onde atua, em *Nenhum* e *Duplo*; nos outros modos o branco vem da cor.
 
-Por MQTT: `"stripType": 0..8` (ou o nome, p. ex. `"SK6812_RGBW"`), `"whiteMode": 0..4` (ou `"accurate"`),
-`"white": 0..255`, e o Home Assistant pode mandar `"color": {"r":..,"g":..,"b":..,"w":..}`. O estado das fitas RGBW
-leva `"white"` e `color.w`, com `"color_mode": "rgbw"`; o das fitas RGB fica igual ao que era.
+Por MQTT: `"stripType": 0..18` (ou o nome, p. ex. `"SK6812_RGBW"`, `"APA102"`, `"PWM_RGBWW"`), `"whiteMode": 0..4` (ou `"accurate"`),
+`"white": 0..255`, e o Home Assistant pode mandar `"color": {"r":..,"g":..,"b":..,"w":..}` (RGBW) ou
+`{"r":..,"g":..,"b":..,"c":..,"w":..}` (RGBWW: branco frio e quente). Pinos e velocidade vão com o tipo:
+`{"stripType": "APA102", "pins": [16, 18], "busSpeed": 2}` (dados, relógio) ou
+`{"stripType": "PWM_RGB", "pins": [25, 26, 27]}`; `busSpeed` é o degrau 0..4. O estado das fitas RGBW leva `"white"`
+e `color.w`, com `"color_mode": "rgbw"`; o das fitas RGB fica igual ao que era. As PWM publicam `"color_mode"`
+`"brightness"` (1 canal), `"color_temp"` (2 canais, com `"color_temp"` em Kelvin), `"rgb"`, `"rgbw"` ou `"rgbww"`
+(com `color.c`, `color.w` e `"color_temp"`); a descoberta do Home Assistant anuncia o mesmo modo e volta a ser enviada
+quando o modo muda. O `/ledstate` diz `"pins"`, `"busSpeed"`, `"cct"` e, se o último pedido foi recusado, `"hwError"`
+(2 pino inválido, 5 ocupado, 8 faltam pinos, 9 pino repetido).
 
 ## Ajuste de cores
 Na janela da rodinha, em **Ajuste de cores**:

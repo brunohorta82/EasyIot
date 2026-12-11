@@ -1038,14 +1038,16 @@ const LED_EFFECTS = [
   ["Sinelon", "Sinelon"], ["Bouncing Balls", "Bolas Saltitantes"], ["Fireworks", "Fogo de Artifício"],
   ["Pacifica", "Pacifica"], ["Colorwaves", "Ondas de Cor"], ["TwinkleFox", "TwinkleFox"], ["TwinkleCat", "TwinkleCat"],
 ];
-const LED_PALETTE_GRADIENTS = ["#ffa03c 0%, #ffa03c 100%","#ff0000 0%, #ffff00 16%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 84%, #ff0000 100%","#5500ab 0%, #b5006e 20%, #ff5500 40%, #ffd000 60%, #ff006a 80%, #5500ab 100%","#001233 0%, #0353a4 29%, #00b4d8 61%, #90e0ef 84%, #caf0f8 100%","#081c15 0%, #1b4332 29%, #2d6a4f 61%, #52b788 84%, #b7e4c7 100%","#000000 0%, #7f0000 25%, #e62400 55%, #ff7700 82%, #ffff88 100%","#4a90e2 0%, #a3cef1 33%, #ffffff 67%, #70a9e6 100%","#000000 0%, #b30000 33%, #ff8800 69%, #ffff40 92%, #ffffff 100%","#2b0b3f 0%, #901f5b 27%, #e85d04 57%, #faa307 84%, #ffdf7a 100%","#041f2b 0%, #00875a 25%, #38ef7d 55%, #00d2ff 80%, #7b2cbf 100%","#00f5d4 0%, #00bbf9 33%, #9b5de5 67%, #f15bb5 100%","#ffadad 0%, #ffd6a5 25%, #caffbf 50%, #9bf6ff 75%, #bdb2ff 100%","#590d22 0%, #c9184a 31%, #ff758f 67%, #fff0f3 100%","#ff3800 0%, #ffaa00 33%, #ffffff 50%, #00d4ff 69%, #0033cc 100%","#064e3b 0%, #10b981 37%, #97d700 73%, #ecfccb 100%","#0f172a 0%, #1d4ed8 33%, #38bdf8 69%, #f0f9ff 100%","#451a03 0%, #b45309 33%, #ea580c 67%, #facc15 100%","#ff595e 0%, #ffca3a 33%, #8ac926 67%, #1982c4 100%","#003865 0%, #0081a7 25%, #00afb9 55%, #fdfcdc 80%, #fed9b7 100%","#fff8dc 0%, #fde68a 25%, #38bdf8 53%, #0284c7 78%, #1d4ed8 100%","#075985 0%, #0ea5e9 27%, #38bdf8 57%, #bae6fd 82%, #ffffff 100%","#1d4ed8 0%, #7c3aed 25%, #db2777 50%, #e11d48 75%, #1d4ed8 100%","#ff0000 0%, #7f007f 25%, #0000ff 50%, #7f007f 75%, #ff0000 100%","#ffff00 0%, #88cc44 25%, #0088cc 50%, #001f7f 75%, #ffff00 100%","#7c2d12 0%, #ea580c 27%, #f97316 55%, #fbbf24 80%, #fef08a 100%","#ef4444 0%, #22c55e 25%, #3b82f6 50%, #f59e0b 75%, #ef4444 100%","#ff4d6d 0%, #ff8fa3 25%, #fff0f3 50%, #a5f3fc 75%, #38bdf8 100%","#220044 0%, #0066cc 25%, #00e5ff 50%, #ff66aa 75%, #ffd54f 100%","#0a0e27 0%, #1e3a8a 25%, #4f46e5 50%, #a855f7 75%, #38bdf8 100%","#7f1d1d 0%, #dc2626 25%, #15803d 50%, #16a34a 75%, #facc15 100%","#264653 0%, #2a9d8f 25%, #e9c46a 50%, #f4a261 75%, #e76f51 100%","#dc2626 0%, #ffffff 25%, #dc2626 50%, #ffffff 75%, #dc2626 100%","#ff0000 0%, #00ff00 33%, #0000ff 67%, #ff0000 100%","#001a00 0%, #006600 29%, #00cc33 59%, #66ff66 84%, #ccffcc 100%","#10002b 0%, #7b2cbf 25%, #ff007f 50%, #ff9e00 75%, #00f5d4 100%","#422006 0%, #a16207 27%, #eab308 57%, #fde047 82%, #fef9c3 100%","#2e0249 0%, #7b1fa2 27%, #d500f9 55%, #ff4081 80%, #ffc1e3 100%","#022c22 0%, #065f46 27%, #10b981 57%, #6ee7b7 82%, #d1fae5 100%","#111827 0%, #7f1d1d 25%, #ef4444 55%, #f97316 80%, #fde047 100%","#030712 0%, #1e1b4b 25%, #4338ca 53%, #7e22ce 78%, #ec4899 100%","#1f092d 0%, #6b21a8 27%, #ea580c 57%, #f97316 82%, #84cc16 100%","#991b1b 0%, #ef4444 25%, #ffffff 50%, #22c55e 75%, #166534 100%","#97d700 0%, #00d2ff 50%, #1e293b 100%","#ff6b35 0%, #f7c59f 50%, #2ec4b6 100%","#ec4899 0%, #8b5cf6 50%, #06b6d4 100%","#f59e0b 0%, #ef4444 50%, #450a0a 100%","#ffa03c 0%, #1e3a8a 50%, #ffa03c 100%","#ffa03c 0%, #1e3a8a 50%, #ffffff 100%","#ffa03c 0%, #33200c 50%, #ffa03c 100%"];
+// Built-in palette gradients come from the firmware (/ledstate?pal=1, once), which holds the
+// same stops: boards without a strip do not carry them in this script.
+const LED_PALETTE_GRADIENTS = [];
 const LED_CUSTOM_START = 42;
 const LED_CUSTOM_COUNT = 4;
 const LED_DYN_START = 46;
 const LED_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">' +
   '<rect x="2" y="8.5" width="20" height="7" rx="3.5"/><circle cx="7" cy="12" r=".9" fill="currentColor"/>' +
   '<circle cx="12" cy="12" r=".9" fill="currentColor"/><circle cx="17" cy="12" r=".9" fill="currentColor"/></svg>';
-let ledState = null, ledBusy = 0, ledTimer = null, ledSyncTimer = null, ledOn = false, ledSeg = -1, ledSig = "", ledPeekRaf = 0;
+let ledState = null, ledBusy = 0, ledTimer = null, ledSyncTimer = null, ledOn = false, ledSeg = -1, ledSig = "", ledPeekRaf = 0, ledHwEdit = 0;
 const LED_NON_COLOR_FX = ["Rainbow", "Fire", "Color Cycle", "Theater Rainbow", "Plasma", "Confetti", "Police", "Juggle", "Bouncing Balls", "Fireworks", "Pacifica", "Colorwaves"];
 const ledHex = (c) => "#" + [c.r, c.g, c.b].map((x) => (x | 0).toString(16).padStart(2, "0")).join("");
 const ledRgb = (h) => ({ r: parseInt(h.substr(1, 2), 16), g: parseInt(h.substr(3, 2), 16), b: parseInt(h.substr(5, 2), 16) });
@@ -1419,8 +1421,8 @@ function ledFill(s) {
   const t = ledTarget();
   $("led-segpw-box").classList.toggle("hide", t < 0);
   if (t >= 0) $("led-segpw").textContent = s.segs[t].on ? "Desligar este segmento" : "Ligar este segmento";
-  $("led-info").textContent = "GPIO" + s.pin + " · " + s.leds + " LEDs · " + s.segs.length + (s.segs.length === 1 ? " segmento" : " segmentos");
-  $("led-msg").textContent = "";
+  $("led-info").textContent = "GPIO" + (s.pins || [s.pin]).join("/") + " · " + s.leds + " LEDs · " + s.segs.length + (s.segs.length === 1 ? " segmento" : " segmentos");
+  $("led-msg").textContent = ["", "", "Pino que a fita não pode usar.", "", "", "Pino ocupado por outra função.", "", "", "Faltam pinos para este tipo.", "O mesmo pino não pode servir duas vezes (dados e relógio têm de ser diferentes)."][s.hwError] || "";
 }
 // Strip type, colour order, white channel and the palette list. The labels come from /ledstate,
 // so the boards without a strip (ESP8266) do not carry them in the panel's script. The white slider only acts with white mode
@@ -1429,11 +1431,34 @@ function ledHw(s) {
   const fill = (id, l) => { if (l && !$(id).options.length) $(id).innerHTML = l.map((n, i) => '<option value="' + i + '">' + esc(n) + "</option>").join(""); };
   fill("led-type", s.types); fill("led-wm", s.whiteModes); fill("led-ord", s.orders);
   fill("led-pal", s.palettes && ["Default (Cor Única)"].concat(s.palettes.slice(1)));
-  $("led-type").value = s.stripType; $("led-wm").value = s.whiteMode;
+  if (!ledHwEdit) { $("led-type").value = s.stripType; ledHwPins(s, s.stripType); }
+  $("led-wm").value = s.whiteMode;
+  const cm = s.colorMode;
+  $("led-ct-box").classList.toggle("hide", cm !== "color_temp" && cm !== "rgbww");
+  if (document.activeElement !== $("led-ct")) $("led-ct").value = s.cct;
+  $("led-ctv").textContent = s.cct + " K";
   $("led-wm-box").classList.toggle("hide", !s.rgbw);
   $("led-w-box").classList.toggle("hide", !s.rgbw || s.whiteMode % 3 > 0);
   if (document.activeElement !== $("led-w")) $("led-w").value = s.white;
   $("led-wv").textContent = s.white;
+}
+/* Pins and speed for the chosen type: data; data + clock; or one per PWM channel. Nothing is
+   sent until "Aplicar": the type, pins and speed go together and the firmware checks them. */
+function ledHwPins(s, ty) {
+  const ti = (s.typeInfo || [])[ty], box = $("led-hw");
+  if (!ti || !box) return;
+  const k = ti[0], n = ti[1], same = ty === s.stripType, mine = s.pins || [s.pin];
+  const cur = same ? mine : k === 2 && s.pwmPins ? s.pwmPins : mine.slice(0, 1);
+  const own = pinOwners(null), list = (config.usablePins || []).slice();
+  if (config.ledStripPin != null && list.indexOf(config.ledStripPin) < 0) list.unshift(config.ledStripPin);
+  const L = !k ? ["DADOS"] : k < 2 ? ["DADOS", "RELÓGIO"] : n < 2 ? ["CANAL"] : n < 3 ? ["BRANCO QUENTE", "BRANCO FRIO"] : ["R", "G", "B", n > 4 ? "QUENTE" : "W", "FRIO"];
+  const sel = (id, opts, v) => '<select id="' + id + '">' + opts.map((o) => '<option value="' + o[0] + '"' + (o[0] === v ? " selected" : "") + ">" + o[1] + "</option>").join("") + "</select>";
+  let h = '<div class="row2">';
+  for (let i = 0; i < n; i++) h += '<div class="field"><label>GPIO ' + L[i] + "</label>" + sel("led-pin" + i, list.map((p) => [p, "GPIO" + p + (own[p] && mine.indexOf(p) < 0 ? " · " + esc(own[p]) : "")]), cur[i]) + "</div>";
+  h += "</div>";
+  if (k) h += '<div class="field"><label>' + (k < 2 ? "VELOCIDADE DO RELÓGIO" : "FREQUÊNCIA PWM") + "</label>" + sel("led-bs", ["Mais lenta", "Lenta", "Normal", "Rápida", "Mais rápida"].map((x, i) => [i, x]), same ? s.busSpeed : k * 2 - 2) + "</div>";
+  box.innerHTML = h + '<button type="button" class="btn" data-led-hw="' + ty + '">Aplicar tipo e pinos</button>';
+  $("led-ord").parentNode.classList.toggle("hide", k > 1);
 }
 function ledApplyOptimistic(o) {
   if (o.state !== undefined && o.seg === undefined) ledPower(o.state === "ON");
@@ -1497,7 +1522,13 @@ function ledShow(s, all, force) {
 async function ledGet() {
   const reqAt = Date.now();
   try {
-    const s = await api("/ledstate");
+    const s = await api("/ledstate" + (LED_PALETTE_GRADIENTS.length ? "" : "?pal=1"));
+    (s.pal || []).forEach((a, i) => {
+      const st = [];
+      for (let k = 0; k + 3 < a.length; k += 4) st.push({ t: a[k] / 255, r: a[k + 1], g: a[k + 2], b: a[k + 3] });
+      LED_PAL_CACHE[i] = st;
+      LED_PALETTE_GRADIENTS[i] = st.map((x) => ledHex(x) + " " + Math.round(x.t * 100) + "%").join(", ");
+    });
     if (ledBusy > reqAt) return;
     ledShow(s, Date.now() - ledBusy > 1500, false);
   }
@@ -1563,6 +1594,7 @@ function ledOpenModal() {
     '<div class="field"><label>PADRÃO DINÂMICO</label><select id="led-pat"><option value="Nenhum">Nenhum (Manual)</option></select></div>' +
     '<div class="field"><label>BRILHO <span id="led-bv"></span></label><input type="range" id="led-br" min="1" max="255"></div>' +
     '<div class="field hide" id="led-w-box"><label>BRANCO <span id="led-wv"></span></label><input type="range" id="led-w" min="0" max="255"></div>' +
+    '<div class="field hide" id="led-ct-box"><label>TEMPERATURA DE COR <span id="led-ctv"></span></label><input type="range" id="led-ct" min="2700" max="6500" step="50"></div>' +
     '<div class="field"><label>EFEITO (31 WLED)</label><select id="led-fx">' +
     LED_EFFECTS.map((e) => '<option value="' + e[0] + '">' + e[1] + "</option>").join("") + "</select></div>" +
     '<div class="row2"><div class="field"><label>VELOCIDADE</label><input type="range" id="led-sp" min="0" max="255"></div>' +
@@ -1592,7 +1624,7 @@ function ledOpenModal() {
     '<div class="note" id="led-ma"></div>' +
     '<div class="field"><label>AJUSTE DE CORES</label>' +
     '<p class="note" style="margin:0 0 8px">Se o vermelho sair rosado ou a cor não coincidir: liga a correção gama (2,2) e baixa um pouco o verde e o azul. Se o vermelho sair verde ou azul, muda a ordem das cores.</p>' +
-    '<div class="field"><label>TIPO DE FITA</label><select id="led-type"></select></div>' +
+    '<div class="field"><label>TIPO DE FITA</label><select id="led-type"></select></div><div id="led-hw"></div>' +
     '<div class="field hide" id="led-wm-box"><label>CANAL BRANCO</label><select id="led-wm"></select></div>' +
     '<div class="row2"><div class="field"><label>ORDEM DAS CORES</label><select id="led-ord"></select></div>' +
     '<div class="field"><label>CORREÇÃO GAMA</label><select id="led-gm"><option value="10">Sem correção</option><option value="22">2,2</option><option value="28">2,8</option></select></div></div>' +
@@ -1605,6 +1637,7 @@ function ledOpenModal() {
     '<div class="note" id="led-info"></div><div class="note err" id="led-msg"></div></div>';
   document.body.appendChild(bg);
   ledSig = "";
+  ledHwEdit = 0;
   if (!ledPeekRaf) ledPeekRaf = requestAnimationFrame(ledPeekTick);
   if (ledState) ledFill(ledState); else ledGet();
 }
@@ -1618,6 +1651,16 @@ document.addEventListener("click", (ev) => {
   if (ev.target.closest("[data-led-cog]")) { ledOpenModal(); return; }
   if (ev.target.closest("[data-led-close]") || ev.target.id === "led-modal") { ledCloseModal(); return; }
   if (ev.target.closest("[data-led-test]")) { ledSend({ test: true }, true); return; }
+  const hw = ev.target.closest("[data-led-hw]");
+  if (hw && ledState) {
+    const ty = +hw.dataset.ledHw, ti = ledState.typeInfo[ty], o = { stripType: ty, pins: [] };
+    for (let i = 0; i < ti[1]; i++) o.pins.push(+$("led-pin" + i).value);
+    if ($("led-bs")) o.busSpeed = +$("led-bs").value;
+    if (ty !== ledState.stripType && ti[0] === 1) o.colorOrder = ti[2]; // clocked chips: their usual order
+    ledHwEdit = 0;
+    ledSend(o, true);
+    return;
+  }
   if (ev.target.closest("[data-led-savepreset]")) {
     const cur = $("led-pr") ? (+$("led-pr").value || 1) : 1;
     const slot = cur >= 1 && cur <= 8 ? cur : 1;
@@ -1680,6 +1723,7 @@ document.addEventListener("input", (ev) => {
   else if (id === "led-c3") ledSendT({ color3: ledRgb(ev.target.value) });
   else if (id === "led-br") { $("led-bv").textContent = ev.target.value; ledSendT({ brightness: +ev.target.value }); }
   else if (id === "led-w") { $("led-wv").textContent = ev.target.value; ledSend({ white: +ev.target.value }); }
+  else if (id === "led-ct") { $("led-ctv").textContent = ev.target.value + " K"; ledSend({ cct: +ev.target.value }); }
   else if (id === "led-sp") ledSendT({ speed: +ev.target.value });
   else if (id === "led-it") ledSendT({ intensity: +ev.target.value });
   else if (id === "led-cr" || id === "led-cg" || id === "led-cb") {
@@ -1714,7 +1758,8 @@ document.addEventListener("change", (ev) => {
   else if (id === "led-off") ledSendT({ offset: Math.max(-300, Math.min(300, +ev.target.value || 0)) }, true);
   else if (id === "led-nl") ledSend({ leds: +ev.target.value }, true);
   else if (id === "led-ord") ledSend({ colorOrder: +ev.target.value }, true);
-  else if (id === "led-type") ledSend({ stripType: +ev.target.value }, true);
+  else if (id === "led-type") { ledHwEdit = 1; if (ledState) ledHwPins(ledState, +ev.target.value); }
+  else if (/^led-(pin|bs)/.test(id)) ledHwEdit = 1;
   else if (id === "led-wm") ledSend({ whiteMode: +ev.target.value }, true);
   else if (id === "led-gm") ledSend({ gamma: +ev.target.value }, true);
   else if (id === "led-tr") ledSend({ transition: Math.max(0, Math.min(3000, parseInt(ev.target.value, 10) || 0)) }, true);
@@ -2772,7 +2817,7 @@ function pinOwners(selfId, selfIsI2c) {
     for (const p of o.outputs || []) owner[p] = o.name;
     for (const p of o.inputs || []) owner[p] = o.name;
   }
-  if (config.ledStrip && config.ledStrip.pin != null) owner[config.ledStrip.pin] = config.ledStrip.name;
+  if (config.ledStrip) [].concat(config.ledStrip.pins || config.ledStrip.pin).forEach((p) => { if (p != null) owner[p] = config.ledStrip.name; });
   if (config.boiler && selfId !== "__boiler__") {
     const b = config.boiler, bn = b.name || "Caldeira";
     [b.dallas, b.pump, b.heater, b.btnMenu, b.btnPlus, b.btnMinus, b.btnPower].forEach((p) => { if (p >= 0 && p !== 255) owner[p] = bn; });

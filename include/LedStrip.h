@@ -35,6 +35,9 @@ const char *ledStripPageHtml();
 size_t ledStripPageSize();
 /** Current state, for GET /led/state. */
 void ledStripStateJson(JsonVariant &root);
+/** The built-in palettes' stops, flat [pos, r, g, b, ...] per palette, for the panel's
+ *  previews (GET /ledstate?pal=1, asked once). */
+void ledStripPaletteJson(JsonVariant &root);
 /** Leave a command for the main loop to apply. False when busy or too large. */
 bool ledStripQueueCommand(JsonVariantConst json);
 /** Create the strip feature. 0 = ok; 1 name, 2 bad pin, 5 pin taken, 7 already exists. */

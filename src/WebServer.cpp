@@ -1327,6 +1327,8 @@ void loadAPI()
     AsyncJsonResponse *response = new AsyncJsonResponse();
     JsonVariant &root = response->getRoot();
     ledStripStateJson(root);
+    if (request->hasParam("pal"))
+      ledStripPaletteJson(root);
     response->setLength();
     request->send(response); });
   server.on("/led/remove", HTTP_POST, [](AsyncWebServerRequest *request)
