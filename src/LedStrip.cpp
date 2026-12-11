@@ -988,12 +988,27 @@ namespace
         return true;
     }
 
+    /** A bare power word: "ON"/"OFF", or the apps' numeric dialect (firmware 9.0 and
+     *  later, the same as every other light): "100" on, "0" off, "102" toggle.
+     *  Surrounding spaces are ignored. 1 on, 0 off, 2 toggle, -1 not a power word. */
+    int powerWord(const char *payload)
+    {
+        while (*payload == ' ' || *payload == '\t' || *payload == '\r' || *payload == '\n') payload++;
+        size_t n = strlen(payload);
+        while (n > 0 && (payload[n - 1] == ' ' || payload[n - 1] == '\t' || payload[n - 1] == '\r' || payload[n - 1] == '\n')) n--;
+        if ((n == 2 && strncasecmp(payload, "ON", 2) == 0) || (n == 3 && strncmp(payload, "100", 3) == 0)) return 1;
+        if ((n == 3 && strncasecmp(payload, "OFF", 3) == 0) || (n == 1 && payload[0] == '0')) return 0;
+        if (n == 3 && strncmp(payload, "102", 3) == 0) return 2;
+        return -1;
+    }
+
     void applyCommand(const char *payload)
     {
         if (!strip) cmdAppliedBeforeInit = true;
-        if (strcasecmp(payload, "ON") == 0 || strcasecmp(payload, "OFF") == 0)
+        const int power = powerWord(payload);
+        if (power >= 0)
         {
-            st.on = strcasecmp(payload, "ON") == 0;
+            st.on = power == 2 ? !st.on : power == 1;
             if (st.on)
             {
                 if (st.brightness == 0) st.brightness = 255;

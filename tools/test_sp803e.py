@@ -11,6 +11,7 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -183,6 +184,41 @@ class Sp803eContracts(unittest.TestCase):
         self.assertEqual(save, {"stripType": 3, "leds": 144, "colorOrder": 1, "limit": 2500, "setupDone": True})
         self.assertIn("err", bad)
         self.assertEqual(nolimit["limit"], 0)
+
+    def test_numeric_power_commands(self) -> None:
+        # The apps send what they send every other light on firmware 9.0 and
+        # later: 100 on, 0 off, 102 toggle. The strip took only ON/OFF and JSON,
+        # so a tap in the iOS app reached the strip and did nothing.
+        cpp = (ROOT / "src/LedStrip.cpp").read_text(encoding="utf-8")
+        word = cpp.split("int powerWord(const char *payload)", 1)[1].split("\n    }\n", 1)[0]
+        self.assertIn('strncmp(payload, "100", 3) == 0)) return 1;', word)
+        self.assertIn("(n == 1 && payload[0] == '0')) return 0;", word)
+        self.assertIn('strncmp(payload, "102", 3) == 0) return 2;', word)
+        self.assertIn('strncasecmp(payload, "ON", 2) == 0', word)
+        self.assertIn('strncasecmp(payload, "OFF", 3) == 0', word)
+        command = cpp.split("void applyCommand(const char *payload)", 1)[1].split("JsonDocument doc;", 1)[0]
+        self.assertIn("const int power = powerWord(payload);", command)
+        self.assertIn("st.on = power == 2 ? !st.on : power == 1;", command)
+        # Checked before the JSON parse: "100" and "0" are valid JSON numbers and
+        # the parse would take them as a command with no keys (the bug).
+        # Same rules on the host.
+        cxx = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
+        if cxx is None:
+            self.skipTest("no C++ compiler")
+        source = (
+            "#include <cstring>\n#include <strings.h>\n#include <cstdio>\n"
+            "int powerWord(const char *payload)" + word + "\n    }\n"
+            "int main(){const char*c[]={\"100\",\"0\",\"102\",\"ON\",\"off\",\" 100 \",\"0\\n\","
+            "\"1000\",\"00\",\"10\",\"{\\\"state\\\":\\\"ON\\\"}\",\"\",\"on \"};"
+            "for(auto s:c)printf(\"%d \",powerWord(s));}\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "p.cpp"
+            exe = Path(tmp) / "p"
+            src.write_text(source, encoding="utf-8")
+            subprocess.run([cxx, "-std=c++17", str(src), "-o", str(exe)], check=True, capture_output=True)
+            out = subprocess.run([str(exe)], check=True, capture_output=True, text=True).stdout.split()
+        self.assertEqual(out, ["1", "0", "2", "1", "0", "1", "0", "-1", "-1", "-1", "-1", "-1", "1"])
 
 if __name__ == "__main__":
     unittest.main()
