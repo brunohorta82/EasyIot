@@ -290,10 +290,13 @@ namespace constanstsCloudIO
     // x-ESP32-version header and hands it the 8 MB ESP32 image.
 #define ONOFRE_OTA_VARIANT "ESP32-C3"
 #elif defined(ESP32C6) && defined(IRRIGATION_MODE)
-    // The irrigation controller keeps the name every C6 used to share, so the
-    // boards already in gardens go on updating from the image they run.
+    // The irrigation controller keeps the name every C6 used to share. No env
+    // builds it any more (the Rega C6 image is no longer published); kept for a
+    // future Rega board.
 #define ONOFRE_OTA_VARIANT "ESP32-C6"
 #elif defined(ESP32C6)
+    // Every published C6 image names its own variant; ESP32-C6-GENERIC is no
+    // longer published, so a C6 without one (a bench build) gets no updates.
 #define ONOFRE_OTA_VARIANT "ESP32-C6-GENERIC"
 #endif
 #endif

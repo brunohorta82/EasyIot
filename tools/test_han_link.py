@@ -79,7 +79,7 @@ class EasyHanBuildContracts(unittest.TestCase):
     def test_env_pins_variant_and_flavor(self) -> None:
         env = _ini()[ENV]
         flags = env["build_flags"]
-        self.assertEqual(env["extends"].strip(), "env:ESP32C6_WATER")
+        self.assertEqual(env["extends"].strip(), "ESP32_C6")
         for flag in ("-D ONOFRE_HAN_RX=4", "-D ONOFRE_HAN_TX=5", "-D ONOFRE_HAN_DIR=3",
                      "-D ONOFRE_HAN_LED=2", "-D HAN_MODE", "-D EASYHAN_B5",
                      "-D HAN_METER_AUTODETECT", """-D ONOFRE_OTA_VARIANT='"ESP32-C6-EASYHAN"'""",

@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Removed
+
+- ESP32-C6 images `ESP32C6_IRRIGATION` / `ESP32C6_IRRIGATION_DEBUG` (OnOfre Rega C6, OTA variant `ESP32-C6`), `ESP32C6_WATER` / `ESP32C6_WATER_DEBUG` (generic C6 water meter, `ESP32-C6-GENERIC`) and `ESP32C6_NANO_WATER` / `ESP32C6_NANO_WATER_DEBUG` (M5Stack NanoC6 water meter, `ESP32-C6-NANO`): no longer built nor published. The NanoC6 was too weak for the water meter, which moves to the M5Stack Unit C6L. What the C6 envs shared is now the non-buildable section `[ESP32_C6]`, holding exactly what `env:ESP32C6_WATER` gave its children: `ESP32C6_DEYE_8M`, `ESP32C6_EASYHAN_RELEASE` and `ESP32C6_DEYE_BLE_BENCH` resolve to the same configuration as before (only `extends` changes). The USB-only bench env `ESP32C6_NANO_TOFSENSE_DEBUG` now extends `[ESP32_C6]`, keeps the NanoC6 Grove pins (`ONOFRE_I2C_SDA=2`, `ONOFRE_I2C_SCL=1`) and drops the `ESP32-C6-NANO` variant. The irrigation scheduler (`WITH_IRRIGATION`) is now compiled into no image; its code stays for a future Rega board, and every image keeps a stored schedule read-only as before. A board already running one of these images gets no further updates.
+
+### Para testers
+
+- Os firmwares ESP32-C6 da Rega, do contador de água genérico e do contador de água NanoC6 deixam de ser publicados.
+- O contador de água passa para a placa M5Stack Unit C6L, porque a NanoC6 é fraca demais para ele.
+- Nenhum firmware publicado traz agora os programas de rega; os programas guardados numa placa mantêm-se e as válvulas funcionam como relés.
+- As pontes Deye de 8 MB e o EasyHAN B5 não mudam nada.
+
 ## [9.259] - 2026-12-11
 
 ### Changed

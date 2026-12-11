@@ -60,6 +60,10 @@ no equipamento, não na nuvem nem no Home Assistant. Salta o ciclo se o sensor d
 chuva estiver activo, e limita quantos sectores abrem ao mesmo tempo — porque a
 pressão da água é que decide, não o software.
 
+De momento nenhum firmware publicado traz os programas de rega: a imagem da Rega
+C6 foi retirada e o código fica à espera de uma nova placa de rega. Os programas
+guardados numa placa mantêm-se e as electroválvulas funcionam como relés.
+
 <p align="center">
   <img src="screenshots/panel-irrigation.png" width="100%" alt="Rega com programas e contagem decrescente por zona">
 </p>
