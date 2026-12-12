@@ -138,7 +138,7 @@ class DeyeBleDriverContracts(unittest.TestCase):
             {"ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG", "ESP32C6_DEYE_BLE_BENCH", "ESP32C6_DEYE_8M"},
         )
         # Never through a shared section that 4 MB or C6 builds extend.
-        for shared in ("ESP32_8M", "ESP32_4M", "ESP32_C3", "env:ESP32C6_WATER"):
+        for shared in ("ESP32_8M", "ESP32_4M", "ESP32_C3", "ESP32_C6"):
             self.assertNotIn("deye_ble", parser[shared].get("build_flags", ""), shared)
             self.assertNotIn("deye_ble", parser[shared].get("lib_deps", ""), shared)
 
