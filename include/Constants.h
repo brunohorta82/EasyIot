@@ -116,8 +116,16 @@ namespace DefaultPins
     constexpr unsigned int PZEM_RX{27u};
     constexpr int SDA{32u};
     constexpr int SCL{33u};
-    constexpr int HAN_TX{13u};
-    constexpr int HAN_RX{14u};
+    // The UART Sensor::loop opens (SensorRuntimePins: RX 21, TX 7, unless the
+    // build names its own pair). An older template stored GPIO14/13. The panel
+    // echoes whatever GET /config reports, and preparePinUpdate rejected that
+    // pair, so saving Wi-Fi on a meter failed with INVALID_PIN. ESP32C3_HAN
+    // uses this table rather than the XIAO one below: on that board GPIO7 is
+    // the meter's TX, and the XIAO table reserves GPIO7 as I2C SCL and does
+    // not offer it as a feature pin. Both 7 and 21 are already in
+    // outputInputPins here, so the pair is valid on this table.
+    constexpr int HAN_TX{7u};
+    constexpr int HAN_RX{21u};
     constexpr unsigned int OUTPUT_VALVE_THREE{noGPIO};
     constexpr unsigned int OUTPUT_VALVE_FOUR{noGPIO};
     constexpr unsigned int outputInputPins[] = {4,5,7, 8, 12, 13, 14, 19, 20, 21, 22, 25, 26, 27};
@@ -141,6 +149,10 @@ namespace DefaultPins
     constexpr unsigned int PZEM_RX{20u};
     constexpr int SDA{6u};
     constexpr int SCL{7u};
+    // Names only. On ESP32, prepareHAN() stores SensorRuntimePins (RX 21, TX 7
+    // unless the build sets ONOFRE_HAN_RX/TX), which is the UART Sensor::loop
+    // opens. GPIO7 is this target's I2C SCL, so the XIAO table is not the
+    // ESP32-C3 HAN board — that build keeps the classic table above.
     constexpr int HAN_TX{21u};
     constexpr int HAN_RX{20u};
     constexpr unsigned int OUTPUT_VALVE_THREE{noGPIO};

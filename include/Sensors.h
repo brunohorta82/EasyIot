@@ -67,6 +67,17 @@ constexpr unsigned int PZEM_V01_TX{26u};
 #endif
 } // namespace SensorRuntimePins
 
+#if defined(ESP32) && !defined(ESP32C6) && !defined(ESP32C3) && !defined(ONOFRE_HAN_RX)
+// The classic table (also ESP32C3_HAN, which does not define ESP32C3) names
+// the same UART the driver opens. The XIAO table and a C6 without
+// ONOFRE_HAN_RX/TX keep their own DefaultPins names; prepareHAN() follows
+// SensorRuntimePins on every ESP32 so a new meter is still stored correctly.
+static_assert(static_cast<unsigned int>(DefaultPins::HAN_RX) == SensorRuntimePins::HAN_RX,
+              "HAN_RX must be the UART pin Sensor::loop opens");
+static_assert(static_cast<unsigned int>(DefaultPins::HAN_TX) == SensorRuntimePins::HAN_TX,
+              "HAN_TX must be the UART pin Sensor::loop opens");
+#endif
+
 #if defined(ESP32) && defined(HAN_METER_AUTODETECT)
 /** 3 once the meter answered as a three-phase (EB3) one, 1 for single-phase,
  *  0 until it has said. Home Assistant discovery reads it to publish the
@@ -243,9 +254,11 @@ public:
       return true;
 #ifdef ESP32
     case HAN:
-      // Sensor::loop() opens Serial1 on SensorRuntimePins (RX=21, TX=7 unless
-      // the build names its own pair). Keep that canonical order here even
-      // though the older DefaultPins HAN names describe a different pair.
+      // Sensor::loop() opens Serial1 on SensorRuntimePins (RX 21, TX 7 unless
+      // the build names its own pair), never on the stored array. prepareHAN()
+      // stores this same pair. A configuration from an older template (classic
+      // GPIO14/13) is descriptive only: an unchanged echo is folded onto this
+      // pair and does not restart the meter.
       runtimeInputs = {SensorRuntimePins::HAN_RX,
                        SensorRuntimePins::HAN_TX};
       return true;

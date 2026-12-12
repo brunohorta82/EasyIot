@@ -660,12 +660,81 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             "plan.oldInputs = sensor.inputs;",
             "plan.inputs = plan.oldInputs;",
         )
-        self.assertRegex(
+        # A different pair is still a remap and is refused. The pair already
+        # stored (an older template wrote GPIO14/13 while the UART is 21/7)
+        # is not: it is folded onto the pins the driver opens. plan.oldInputs
+        # is that same pair, so the fold does not set restartRequired.
+        self.assertOrdered(
             preflight,
-            r"Sensor::fixedRuntimeInputs\(plan->sensorDriver,\s*fixedInputs\)\s*&&\s*"
-            r"pins\s*!=\s*fixedInputs[\s\S]*?"
-            r"return\s+ConfigUpdateResult::INVALID_PIN",
+            "const bool fixedPins =",
+            "Sensor::fixedRuntimeInputs(plan->sensorDriver, fixedInputs);",
+            "if (fixedPins && pins != fixedInputs)",
+            "pins != stored->inputs",
+            "return ConfigUpdateResult::INVALID_PIN;",
+            "if (fixedPins)",
+            "pins = fixedInputs;",
+            "plan.restartRequired = plan.oldInputs != plan.inputs;",
         )
+
+    def test_han_template_stores_the_uart_the_driver_opens(self) -> None:
+        # ESP32C3_HAN inherits the classic table and must not switch to the
+        # XIAO one: that table reserves GPIO7 as I2C SCL, and GPIO7 is the
+        # meter's TX.
+        ini = (ROOT / "platformio.ini").read_text(encoding="utf-8")
+        han_env = ini.split("[env:ESP32C3_HAN]", 1)[1].split("\n[", 1)[0]
+        self.assertNotIn("-D ESP32C3", han_env)
+        led_env = ini.split("[env:ESP32C3_LED_DEBUG]", 1)[1].split("\n[", 1)[0]
+        self.assertIn("-D ESP32C3", led_env)
+
+        classic = self.constants.split(
+            "#if defined(ESP32) && !defined(ESP32C6) && !defined(ESP32C3)", 1
+        )[1].split("#endif", 1)[0]
+        self.assertIn("constexpr int HAN_RX{21u};", classic)
+        self.assertIn("constexpr int HAN_TX{7u};", classic)
+        self.assertNotIn("HAN_RX{14u}", classic)
+        self.assertNotIn("HAN_TX{13u}", classic)
+        self.assertIn(
+            "static_assert(static_cast<unsigned int>(DefaultPins::HAN_RX) == SensorRuntimePins::HAN_RX",
+            self.sensor_header,
+        )
+
+        prepared = block_after(self.templates, r"void\s+prepareHAN\s*\(\s*\)")
+        esp32_han, esp8266_han = esp32_branches(prepared)
+        self.assertIn("SensorRuntimePins::HAN_RX", esp32_han)
+        self.assertIn("SensorRuntimePins::HAN_TX", esp32_han)
+        self.assertNotIn("DefaultPins::HAN_RX", esp32_han)
+        self.assertIn("DefaultPins::HAN_RX", esp8266_han)
+        self.assertIn("DefaultPins::HAN_TX", esp8266_han)
+        self.assertIn("sensor.inputs = {hanRx, hanTx};", prepared)
+
+        published = block_after(
+            self.config, r"void\s+writePublishedSensorInputs\s*\("
+        )
+        self.assertOrdered(
+            published,
+            "Sensor::fixedRuntimeInputs(sensor.driver, pins)",
+            "pins = sensor.inputs;",
+        )
+        for writer in (
+            block_after(self.config, r"bool\s+ConfigOnofre::backup\s*\("),
+            block_after(self.config, r"void\s+ConfigOnofre::json\s*\("),
+        ):
+            self.assertIn("writePublishedSensorInputs(inputs,", writer)
+
+        restore = block_after(
+            self.config, r"ConfigUpdateResult\s+ConfigOnofre::stageRestore\s*\("
+        )
+        sensor_restore = restore[
+            restore.index('else if (group.equals("SENSOR"))') :
+            restore.index('storedFeature["driver"] = plan.sensorDriver;')
+        ]
+        self.assertOrdered(
+            sensor_restore,
+            "Sensor::fixedRuntimeInputs(plan.sensorDriver, fixedInputs)",
+            "plan.inputs != fixedInputs",
+            "plan.inputs = fixedInputs;",
+        )
+        self.assertNotIn("return ConfigUpdateResult::INVALID_PIN;", sensor_restore)
 
     def test_sensor_target_capability_fails_closed_in_validation_and_runtime(self) -> None:
         capability = block_after(
