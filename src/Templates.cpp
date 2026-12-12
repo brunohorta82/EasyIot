@@ -97,11 +97,23 @@ void prepareHAN()
 {
     Sensor sensor;
     strlcpy(sensor.name, I18N::HAN, sizeof(sensor.name));
-    sensor.inputs = {DefaultPins::HAN_RX, DefaultPins::HAN_TX};
+    // ESP32 opens Serial1 on SensorRuntimePins and never reads this array, so
+    // a new meter has to be stored as that pair. The older DefaultPins names
+    // (GPIO14/13 on the classic table) were what a field device still has, and
+    // echoing them back rejected every save. ESP8266 SoftwareSerial really
+    // does use the stored pair, in the order DefaultPins names.
+#ifdef ESP32
+    const unsigned int hanRx = SensorRuntimePins::HAN_RX;
+    const unsigned int hanTx = SensorRuntimePins::HAN_TX;
+#else
+    const unsigned int hanRx = DefaultPins::HAN_RX;
+    const unsigned int hanTx = DefaultPins::HAN_TX;
+#endif
+    sensor.inputs = {hanRx, hanTx};
     sensor.driver = HAN;
     sensor.delayRead = constantsConfig::energyReadDelay;
     String idStr;
-    config.generateId(idStr, sensor.name, sensor.driver, DefaultPins::HAN_RX, sizeof(sensor.uniqueId));
+    config.generateId(idStr, sensor.name, sensor.driver, hanRx, sizeof(sensor.uniqueId));
     strlcpy(sensor.uniqueId, idStr.c_str(), sizeof(sensor.uniqueId));
     config.sensors.push_back(sensor);
 }

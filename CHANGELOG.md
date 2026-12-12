@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- ESP32-C3 HAN (`ESP32C3_HAN`, FW 9.265): saving Sistema → Rede failed with `Um dos pinos não é válido nesta placa` (`INVALID_PIN`). The meter UART is GPIO21 (RX) and GPIO7 (TX). The template stored the older classic names GPIO14/13, GET `/config` echoed that array, and the panel sends the whole configuration back, so the fixed-pin check rejected every save. New meters are stored as the pair the driver opens. An existing device whose stored pair was left unchanged is accepted and the stored array is rewritten to GPIO21/7; the meter is not restarted and its UART is not reopened. A real attempt to move those pins is still refused. `ESP32C3_HAN` stays on the classic pin table: the XIAO table (`-D ESP32C3`) reserves GPIO7 as I2C SCL and would reject the meter's TX. GPIO7 and GPIO21 were already usable on the table this board uses.
+
+### Para testers
+
+- No contador ESP32-C3, gravar Sistema → Rede (Wi-Fi ou MQTT local) deixa de falhar com «Um dos pinos não é válido nesta placa». O contador não reinicia por causa disto.
+- Um contador novo fica com os pinos 21 e 7, que são os que o equipamento realmente usa.
+- Mudar esses pinos à mão continua a ser recusado: o UART do contador não se muda.
+
 ## [9.265] - 2026-12-12
 
 ### Fixed

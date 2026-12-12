@@ -1205,6 +1205,19 @@ bool ConfigOnofre::persist(const std::vector<String> *forget)
   return true;
 }
 
+// Pins a client should see and send back. Fixed-bus drivers ignore the stored
+// array (I2C on SDA/SCL, ESP32 HAN and PZEM v1 on SensorRuntimePins). Publishing
+// the stored array makes the panel echo pins the driver never opened, and
+// preparePinUpdate then rejects the save — including a Wi-Fi-only one.
+static void writePublishedSensorInputs(JsonArray inputs, const Sensor &sensor)
+{
+  std::vector<unsigned int> pins;
+  if (!Sensor::fixedRuntimeInputs(sensor.driver, pins))
+    pins = sensor.inputs;
+  for (auto pin : pins)
+    inputs.add(pin);
+}
+
 bool ConfigOnofre::backup(JsonVariant &root)
 {
   root[F("format")] = F("easyiot-backup");
@@ -1294,8 +1307,7 @@ bool ConfigOnofre::backup(JsonVariant &root)
     }
 #endif
     JsonArray inputs = item[F("inputs")].to<JsonArray>();
-    for (auto pin : sensor.inputs)
-      inputs.add(pin);
+    writePublishedSensorInputs(inputs, sensor);
   }
   // Last, the features this build cannot run (load() left them out of the
   // live graph), as the exact text they are stored with and without the
@@ -1800,9 +1812,30 @@ ConfigUpdateResult preparePinUpdate(ConfigOnofre &cfg, JsonObject &root,
             return ConfigUpdateResult::PIN_COUNT_MISMATCH;
 
           std::vector<unsigned int> fixedInputs;
-          if (Sensor::fixedRuntimeInputs(plan->sensorDriver, fixedInputs) &&
-              pins != fixedInputs)
-            return ConfigUpdateResult::INVALID_PIN;
+          const bool fixedPins =
+              Sensor::fixedRuntimeInputs(plan->sensorDriver, fixedInputs);
+          if (fixedPins && pins != fixedInputs)
+          {
+            // The panel echoes the array currently stored. On a meter
+            // provisioned before the template matched the UART that array is
+            // GPIO14/13 (or another descriptive pair) while the driver has
+            // always opened the fixed pair. Leaving it unchanged is not a
+            // remap. Any other pair would claim pins the driver will not move
+            // to, and stays refused.
+            const Sensor *stored = nullptr;
+            for (const auto &sensor : cfg.sensors)
+              if (plan->id.equals(sensor.uniqueId))
+              {
+                stored = &sensor;
+                break;
+              }
+            if (stored == nullptr || pins != stored->inputs)
+              return ConfigUpdateResult::INVALID_PIN;
+          }
+          // plan.oldInputs was set from this same pair, so folding a legacy
+          // array does not mark the sensor for restart or deactivate it.
+          if (fixedPins)
+            pins = fixedInputs;
         }
         plan->inputs = pins;
         plan->inputsProvided = true;
@@ -2238,7 +2271,12 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
       std::vector<unsigned int> fixedInputs;
       if (Sensor::fixedRuntimeInputs(plan.sensorDriver, fixedInputs) &&
           plan.inputs != fixedInputs)
-        return ConfigUpdateResult::INVALID_PIN;
+      {
+        // Same fold as a live save: the backup's array is descriptive. The
+        // driver opens the fixed pair, and validPinForRole below checks that
+        // pair, not the pins an older template wrote down.
+        plan.inputs = fixedInputs;
+      }
       JsonVariantConst addressValue = feature[F("hwAddress")];
       JsonVariantConst delayValue = feature[F("delayRead")];
       if (!addressValue.is<unsigned int>() || addressValue.as<unsigned int>() > 255u ||
@@ -3228,10 +3266,7 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
     }
 #endif
     JsonArray inputs = a[F("inputs")].to<JsonArray>();
-    for (auto in : s.inputs)
-    {
-      inputs.add(in);
-    }
+    writePublishedSensorInputs(inputs, s);
   }
   // Features this build cannot run, as stored, flagged for the panel to show
   // as unavailable and offer to remove. Only on the full payload: the cloud
