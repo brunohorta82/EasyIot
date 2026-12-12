@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [9.266] - 2026-12-12
 
 ### Fixed
 
@@ -10,9 +10,7 @@ All notable changes to this project are documented in this file.
 
 ### Para testers
 
-- No contador ESP32-C3, gravar Sistema → Rede (Wi-Fi ou MQTT local) deixa de falhar com «Um dos pinos não é válido nesta placa». O contador não reinicia por causa disto.
-- Um contador novo fica com os pinos 21 e 7, que são os que o equipamento realmente usa.
-- Mudar esses pinos à mão continua a ser recusado: o UART do contador não se muda.
+- No contador ESP32-C3, gravar Sistema → Rede (Wi-Fi ou MQTT local) deixa de falhar com «Um dos pinos não é válido nesta placa», e o contador não reinicia.
 
 ## [9.265] - 2026-12-12
 
