@@ -484,6 +484,46 @@ void Sensor::updateWaterFloor()
   waterFloor = floor;
 }
 
+/**
+ * Times one crossing of the trigger and updates the flow from it. Returns true
+ * when this crossing is the one that first gives the draw a flow, so the caller
+ * can announce it at once.
+ *
+ * The flow used to come from the gap between two rising crossings, a whole litre
+ * apart, so the first litre of a draw only ever produced a figure from the gap
+ * to the previous draw (hours, so 0.0) and the apps showed water running from
+ * the second litre on. At 10 L/min that is six to twelve seconds after the tap
+ * opens: a hand wash appeared once the tap was already shut. Timing both
+ * crossings gives a figure after half a turn, and from the third crossing on the
+ * gap spans a whole turn again, so a dial whose two halves differ does not make
+ * the reading alternate.
+ */
+bool Sensor::noteWaterEdge(unsigned long now)
+{
+  // Longer than any gap between crossings at the slowest flow the detector sees.
+  constexpr unsigned long kWaterEdgeStaleMs = 20000ul;
+  const bool wasRunning = waterFlow != 0.0;
+  if (waterLastEdge == 0ul || now - waterLastEdge > kWaterEdgeStaleMs)
+  {
+    // First crossing of a draw: there is nothing to time it against.
+    waterEdgeBefore = 0ul;
+    waterLastEdge = now;
+    return false;
+  }
+  double flow;
+  if (waterEdgeBefore == 0ul)
+    flow = (litersPerTurn / 2.0) / ((now - waterLastEdge) / 60000.0);
+  else
+    flow = litersPerTurn / ((now - waterEdgeBefore) / 60000.0);
+  waterEdgeBefore = waterLastEdge;
+  waterLastEdge = now;
+  // Above the meter's overload flow (52 L/min) the timing is not water; keep
+  // the last figure rather than publish one.
+  if (flow > 0.0 && flow <= 60.0)
+    waterFlow = flow;
+  return !wasRunning && waterFlow != 0.0;
+}
+
 void Sensor::publishWaterState()
 {
   waterLastPublish = millis();
@@ -1147,15 +1187,7 @@ void Sensor::loop()
       {
         waterAbove = true;
         const unsigned long now = millis();
-        if (waterLastTurn > 0ul && now > waterLastTurn)
-        {
-          // Litres per minute from the gap between turns. Clamped: the first turn
-          // after a long silence would otherwise read as an absurd flow.
-          const double minutes = (now - waterLastTurn) / 60000.0;
-          waterFlow = minutes > 0.0 ? litersPerTurn / minutes : 0.0;
-          if (waterFlow > 1000.0)
-            waterFlow = 0.0;
-        }
+        noteWaterEdge(now);
         waterLastTurn = now;
         waterLiters += litersPerTurn;
         waterUnsavedTurns++;
@@ -1174,6 +1206,11 @@ void Sensor::loop()
       else if (waterAbove && residual < -trigger)
       {
         waterAbove = false;
+        // The falling crossing counts no litre, but it is half a turn of timing.
+        // Announced only when it is what first shows the water running: after
+        // that the rising crossings publish often enough.
+        if (noteWaterEdge(millis()))
+          publishWaterState();
       }
     }
 
@@ -1185,10 +1222,21 @@ void Sensor::loop()
         millis() - waterLastPublish >= kWaterPublishInterval)
       publishWaterState();
 
-    // No turn for twenty seconds means the tap is shut, not that the flow held.
-    if (waterLastTurn > 0ul && millis() - waterLastTurn > 20000ul && waterFlow != 0.0)
+    // No crossing for three half-turns at the last pace means the tap is shut,
+    // not that the flow held. Never sooner than six seconds, never later than
+    // twenty: a fixed twenty seconds kept a two-second hand wash on screen for
+    // twenty more.
+    unsigned long stopAfter = 20000ul;
+    if (waterEdgeBefore > 0ul && waterLastEdge > waterEdgeBefore)
+    {
+      const unsigned long paced = 3ul * (waterLastEdge - waterEdgeBefore);
+      stopAfter = paced < 6000ul ? 6000ul : (paced > 20000ul ? 20000ul : paced);
+    }
+    if (waterLastEdge > 0ul && millis() - waterLastEdge > stopAfter && waterFlow != 0.0)
     {
       waterFlow = 0.0;
+      // The next draw starts its timing afresh, not from this one's last crossing.
+      waterLastEdge = waterEdgeBefore = 0ul;
       publishWaterState();
       // The end of a draw is the natural moment to write the total: once per use of
       // water rather than once per litre. A domestic day is a handful of writes.

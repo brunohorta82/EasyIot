@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- Water meter (LDC1612): the apps showed water running only from the second litre of a draw, six to twelve seconds after the tap opened at 10 L/min, so a hand wash appeared once the tap was already shut. The flow came from the gap between two rising crossings, a whole litre apart, and the first litre of a draw was timed against the previous draw (hours, so 0.0). Both crossings are now timed (`Sensor::noteWaterEdge`): the first figure comes after half a turn and is published by the falling crossing that produces it; from the third crossing on the gap spans a whole turn again, so uneven halves do not make the reading alternate. Figures above 60 L/min are dropped. The litre count is unchanged (rising crossings only, same 1.2 s gate).
+- Water meter: the flow went back to 0 a fixed 20 s after the last turn. It now follows the pace: three half-turns at the last measured rate, between 6 and 20 s (about 9 s at 10 L/min). The next draw starts its timing afresh.
+- Host test `tools/test_water_flow_edges.py` compiles `noteWaterEdge` from the source as written.
+
+### Para testers
+
+- Contador de água: as apps passam a mostrar a água a correr cerca de meio litro depois de abrir a torneira (uns 3 s a 10 L/min), e não só ao fim do segundo litro.
+- Ao fechar a torneira, a água deixa de aparecer a correr ao fim de uns 9 s (antes eram sempre 20 s). A contagem dos litros não muda.
+
 ## [9.261] - 2026-12-12
 
 ### Fixed
