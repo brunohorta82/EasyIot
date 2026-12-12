@@ -285,7 +285,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
 
     def test_new_template_features_validate_input_capable_pins(self) -> None:
         prepare = block_after(self.templates, r"int\s+prepareNewFeature\s*\(")
-        virtual = block_after(self.templates, r"int\s+prepareVirtualSwitch\s*\(")
+        virtual = block_after(self.templates, r"int\s+prepareNewActuator\s*\(")
         self.assertGreaterEqual(prepare.count("config.validSensorPin("), 2)
         self.assertGreaterEqual(virtual.count("config.validInputPin("), 2)
         self.assertNotIn("config.validPin(", prepare)

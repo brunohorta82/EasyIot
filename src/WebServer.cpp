@@ -1,3 +1,4 @@
+#include "Features.h"
 #include "WebServer.h"
 #include "CloudIO.h"
 #include "HomeAssistantMqttDiscovery.h"
@@ -1226,7 +1227,17 @@ void loadAPI()
       result = ledStripCreate(featureJson["name"] | "", featureJson["input1"] | -1, featureJson["leds"] | 60);
     else
 #endif
-      result = prepareNewFeature(featureJson[F("name")] | "", featureJson[F("input1")] | DefaultPins::noGPIO, featureJson[F("input2")] | DefaultPins::noGPIO, featureJson[F("driver")] | 999);
+      result = prepareNewFeature(featureJson[F("name")] | "", featureJson[F("input1")] | DefaultPins::noGPIO, featureJson[F("input2")] | DefaultPins::noGPIO, featureJson[F("driver")] | 999,
+                                 featureJson[F("output1")] | DefaultPins::noGPIO, featureJson[F("output2")] | DefaultPins::noGPIO);
+    // An actuator given a relay output starts as a template's does, with a
+    // restart (prepareNewActuator): it is the one left not ready. Without one
+    // it is virtual and live at once, as is every sensor.
+#ifdef WITH_ACTUATORS
+    const bool relayCreated = result == 0 && !config.actuatores.empty() &&
+                              config.actuatores.back().isRelay() && !config.actuatores.back().ready;
+#else
+    const bool relayCreated = false; // no actuators in this image (Features.h)
+#endif
     if (result == 0)
     {
       if (!config.persist())
@@ -1237,6 +1248,18 @@ void loadAPI()
         request->onDisconnect([]()
                               { config.requestRestart("pedido no painel local"); });
         // Keep the lease until reboot restores the previous atomic file.
+      }
+      else if (relayCreated)
+      {
+        config.json(root, true);
+        root[F("restartRequired")] = true;
+        response->addHeader("Connection", "close");
+        // As a /config save that changed outputs: the restart follows once the
+        // reply has drained. Until then the new actuator is not ready and
+        // ignores commands.
+        request->onDisconnect([]()
+                              { config.requestRestart("pedido no painel local"); });
+        config.endFeatureAccess();
       }
       else
       {

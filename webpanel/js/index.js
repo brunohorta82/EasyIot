@@ -19,20 +19,24 @@ const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g,
 
 /* Drivers the firmware can create, grouped for the picker. `pins` is how many
    GPIOs prepareNewFeature() expects — the form follows it. `m` is the firmware
-   module the driver needs (include/Features.h): see hasModule(). */
+   module the driver needs (include/Features.h): see hasModule(). `o` marks an
+   actuator: the relay outputs it drives when it has any (two for a cover:
+   down, up — the order prepareCover() uses); with none it is virtual. */
 const DRIVERS = [
   { g: "Luzes e tomadas", items: [
-    { v: 7, m: "actuators", t: "LIGHT_PUSH", n: "Luz · botão de pressão", pins: 1 },
-    { v: 8, m: "actuators", t: "LIGHT_LATCH", n: "Luz · interruptor", pins: 1 },
-    { v: 1, m: "actuators", t: "SWITCH_PUSH", n: "Tomada · botão de pressão", pins: 1 },
-    { v: 2, m: "actuators", t: "SWITCH_LATCH", n: "Tomada · interruptor", pins: 1 },
+    { v: 7, m: "actuators", t: "LIGHT_PUSH", n: "Luz · botão de pressão", pins: 1, o: 1 },
+    { v: 8, m: "actuators", t: "LIGHT_LATCH", n: "Luz · interruptor", pins: 1, o: 1 },
+    { v: 1, m: "actuators", t: "SWITCH_PUSH", n: "Tomada · botão de pressão", pins: 1, o: 1 },
+    { v: 2, m: "actuators", t: "SWITCH_LATCH", n: "Tomada · interruptor", pins: 1, o: 1 },
   ]},
   { g: "Estores e portões", items: [
-    { v: 3, m: "actuators", t: "COVER_SINGLE_PUSH", n: "Estore · um botão", pins: 1 },
-    { v: 4, m: "actuators", t: "COVER_DUAL_PUSH", n: "Estore · dois botões", pins: 2 },
-    { v: 5, m: "actuators", t: "COVER_DUAL_LATCH", n: "Estore · dois interruptores", pins: 2 },
-    { v: 9, m: "actuators", t: "GARAGE_PUSH", n: "Portão", pins: 1 },
-    { v: 10, m: "actuators", t: "GARDEN_VALVE", n: "Válvula de rega", pins: 1 },
+    { v: 3, m: "actuators", t: "COVER_SINGLE_PUSH", n: "Estore · um botão", pins: 1, o: 2 },
+    // inputs[0] opens (subir), inputs[1] closes (descer): Actuator::rebuildInputHandlers().
+    { v: 4, m: "actuators", t: "COVER_DUAL_PUSH", n: "Estore · dois botões", pins: 2, o: 2, l: ["ENTRADA (botão) · subir", "ENTRADA (botão) · descer"] },
+    { v: 5, m: "actuators", t: "COVER_DUAL_LATCH", n: "Estore · dois interruptores", pins: 2, o: 2, l: ["ENTRADA (botão) · subir", "ENTRADA (botão) · descer"] },
+    // A gate's input is its open/closed sensor once it drives a relay.
+    { v: 9, m: "actuators", t: "GARAGE_PUSH", n: "Portão", pins: 1, o: 1, l: ["ENTRADA (sensor)"] },
+    { v: 10, m: "actuators", t: "GARDEN_VALVE", n: "Válvula de rega", pins: 1, o: 1 },
   ]},
   { g: "Iluminação LED", items: [
     { v: 200, t: "LED_STRIP", n: "Fita LED (WS2812 / WS2813 / WS2815)", pins: 1 },
@@ -123,6 +127,13 @@ const driverInfo = (v) => {
   for (const g of DRIVERS) for (const d of g.items) if (d.v === v) return d;
   return null;
 };
+/* The GPIOs this board can drive a relay from (validOutputPin()): outInPins
+   leaves out what the antenna reserves; older firmware only reports usablePins. */
+const outputPins = () => (config.outInPins || config.usablePins || []).slice().sort((a, b) => a - b);
+const NO_OUTPUT = '<option value="">Nenhuma (virtual)</option>';
+/* How many relays an actuator of this driver name drives: two for a cover. */
+const relayCount = (driver) => String(driver || "").indexOf("COVER") === 0 ? 2 : 1;
+const outputLabel = (n, k) => n > 1 ? "SAÍDA (relé) · " + (k === 0 ? "descer" : "subir") : "SAÍDA (relé)";
 
 /* Drivers a device may report but the panel cannot create — a template or an
    older firmware put them there, and they still deserve a readable name. */
@@ -3024,15 +3035,40 @@ function pinSelect(f, fi, kind, slot, current, owner) {
 
 /* Editable wiring. The device refuses a pin it cannot give away, so a clash is
    flagged here rather than letting the save look like it worked. */
-function pinEditor(f, i) {
+/* An actuator's relay outputs: «Nenhuma» (virtual) or a GPIO this board can
+   drive, one select per relay it needs. Shown even when it has none, so a
+   virtual function can be given a relay and a relay function made virtual. */
+function outputSelect(f, fi, slot, current, owner) {
+  const opts = outputPins().map((p) =>
+    '<option value="' + p + '"' + (p === current ? " selected" : "") + ">GPIO" + p +
+    (owner[p] ? " · ocupado (" + esc(owner[p]) + ")" : "") + "</option>").join("");
+  const none = current == null ? NO_OUTPUT.replace("<option ", "<option selected ") : NO_OUTPUT;
+  return '<select data-pin="out" data-i="' + fi + '" data-k="' + slot + '">' + none + opts + "</select>";
+}
+function outputBlock(f, i, owner) {
   const outs = f.outputs || [];
+  const n = Math.max(relayCount(f.driver), outs.length);
+  const slots = [];
+  for (let k = 0; k < n; k++) slots.push(outs[k] == null ? null : outs[k]);
+  return '<div class="field"><label>SAÍDAS (relé)' + (n > 1 ? " · descer, subir" : "") + "</label>" +
+    '<div class="row2" style="grid-template-columns:repeat(' + Math.min(n, 3) + ',1fr)">' +
+    slots.map((p, k) => outputSelect(f, i, k, p, owner)).join("") + "</div></div>";
+}
+
+function pinEditor(f, i) {
+  const outs = (f.outputs || []).filter((p) => p != null);
   const ins = f.inputs || [];
-  if (!outs.length && !ins.length) return "";
+  if (!outs.length && !ins.length && !isActuator(f)) return "";
   const owner = pinOwners(f.id, isI2cShared(f));
   const block = (label, kind, pins) => !pins.length ? "" :
     '<div class="field"><label>' + label + "</label>" +
     '<div class="row2" style="grid-template-columns:repeat(' + Math.min(pins.length, 3) + ',1fr)">' +
     pins.map((p, k) => pinSelect(f, i, kind, k, p, owner)).join("") + "</div></div>";
+  // The edit cards' own pins count too: an output on this function's input.
+  const mine = {};
+  ins.forEach((p) => { mine[p] = (mine[p] || 0) + 1; });
+  outs.forEach((p) => { mine[p] = (mine[p] || 0) + 1; });
+  const twice = Object.keys(mine).filter((p) => mine[p] > 1);
   const clashes = outs.concat(ins).filter((p) => owner[p]);
   const warn = clashes.length
     ? '<div class="note err">GPIO' + clashes.join(", GPIO") + " já " +
@@ -3040,7 +3076,12 @@ function pinEditor(f, i) {
       " por <b>" + esc(owner[clashes[0]]) + "</b>. O dispositivo recusa a alteração até libertares " +
       (clashes.length > 1 ? "esses pinos" : "esse pino") + ".</div>"
     : "";
-  return block("SAÍDAS (relé)", "out", outs) + block("ENTRADAS (botão/sensor)", "in", ins) + warn;
+  const self = twice.length
+    ? '<div class="note err">GPIO' + twice.join(", GPIO") + " está escolhido mais de uma vez nesta função: " +
+      "cada entrada e cada saída precisa do seu pino.</div>"
+    : "";
+  return (isActuator(f) ? outputBlock(f, i, owner) : block("SAÍDAS (relé)", "out", outs)) +
+    block("ENTRADAS (botão/sensor)", "in", ins) + warn + self;
 }
 
 /* How the physical input behaves. An omitted value preserves the current
@@ -3439,6 +3480,14 @@ function fillNewFeaturePins(isStrip) {
   if (preferred != null) $("nf-p1").value = String(preferred);
   else if (keep && p1Pins.indexOf(parseInt(keep, 10)) >= 0) $("nf-p1").value = keep;
   else if (first != null) $("nf-p1").value = String(first);
+  // Relay outputs: «Nenhuma (virtual)» first and by default, then the pins this
+  // board can drive, the busy ones named as above.
+  const outs = outputPins();
+  ["nf-o1", "nf-o2"].forEach((id) => {
+    const el = $(id), was = el.value;
+    el.innerHTML = NO_OUTPUT + outs.map(label).join("");
+    el.value = was && outs.indexOf(parseInt(was, 10)) >= 0 ? was : "";
+  });
 }
 function onDriverChange() {
   const d = driverInfo(parseInt($("nf-driver").value, 10));
@@ -3451,10 +3500,27 @@ function onDriverChange() {
   $("nf-p2-box").classList.toggle("hide", singlePin);
   $("nf-leds-box").classList.toggle("hide", !d || d.v !== 200);
   $("nf-fields").classList.toggle("two-pins", !singlePin);
-  // UART drivers name the pins by their role; the rest keep the generic labels.
-  $("nf-p1-lbl").textContent = d && d.l ? d.l[0] : "PINO";
-  $("nf-p2-lbl").textContent = d && d.l ? d.l[1] : "SEGUNDO PINO";
+  // UART drivers name the pins by their role; an actuator's pin is its input,
+  // next to the relay outputs it may drive. The rest keep the generic labels.
+  const relays = d && d.o ? d.o : 0;
+  $("nf-p1-lbl").textContent = d && d.l ? d.l[0] : relays ? "ENTRADA (botão)" : "PINO";
+  $("nf-p2-lbl").textContent = d && d.l && d.l[1] ? d.l[1] : relays ? "ENTRADA (botão)" : "SEGUNDO PINO";
+  $("nf-outs").classList.toggle("hide", !relays);
+  $("nf-o2-box").classList.toggle("hide", relays < 2);
+  $("nf-o1-lbl").textContent = outputLabel(relays, 0);
+  $("nf-o2-lbl").textContent = outputLabel(relays, 1);
   onNewPinChange();
+}
+
+/* The relay outputs chosen in the form, «Nenhuma» left out. */
+function newOutputs(d) {
+  const relays = d && d.o ? d.o : 0;
+  const out = [];
+  for (let k = 1; k <= relays; k++) {
+    const v = $("nf-o" + k).value;
+    if (v !== "") out.push(parseInt(v, 10));
+  }
+  return out;
 }
 
 /* Warn before the device refuses the pin, rather than after. */
@@ -3463,13 +3529,18 @@ function onNewPinChange() {
   const owner = pinOwners(null);
   const chosen = d && d.pins === 0 ? [] : [parseInt($("nf-p1").value, 10)];
   if (d && d.pins > 1) chosen.push(parseInt($("nf-p2").value, 10));
+  chosen.push(...newOutputs(d));
   const busy = chosen.filter((p) => !isNaN(p) && owner[p]);
+  const twice = chosen.filter((p, k) => !isNaN(p) && chosen.indexOf(p) !== k);
   const msg = $("nf-msg");
   if (busy.length) {
     msg.className = "note err";
     msg.innerHTML = "GPIO" + busy.join(", GPIO") + " já " +
       (busy.length > 1 ? "estão ocupados" : "está ocupado") +
       " por <b>" + esc(owner[busy[0]]) + "</b>. Escolhe outro ou liberta-o primeiro.";
+  } else if (twice.length) {
+    msg.className = "note err";
+    msg.textContent = "GPIO" + twice[0] + " está escolhido duas vezes: cada entrada e cada saída precisa do seu pino.";
   } else if (msg.className.indexOf("err") >= 0) {
     msg.className = "note";
     msg.textContent = "";
@@ -3507,9 +3578,20 @@ async function addFeature() {
   if (d && d.pins > 1 && p1 === p2) {
     msg.className = "note err"; msg.textContent = "Os dois pinos têm de ser diferentes."; return;
   }
+  const outs = newOutputs(d);
+  if (outs.length && outs.length !== d.o) {
+    msg.className = "note err"; msg.textContent = "Um estore com relés precisa das duas saídas (descer e subir), ou de nenhuma."; return;
+  }
+  const all = [p1].concat(p2 !== undefined ? [p2] : [], outs);
+  if (all.some((p, k) => all.indexOf(p) !== k)) {
+    msg.className = "note err"; msg.textContent = "Cada entrada e cada saída precisa do seu pino."; return;
+  }
   msg.className = "note"; msg.textContent = "A criar…";
   const body = { name: name, driver: driver, input1: p1 };
   if (p2 !== undefined) body.input2 = p2;
+  // Without outputs the device makes it virtual, as it always has.
+  if (outs.length) body.output1 = outs[0];
+  if (outs.length > 1) body.output2 = outs[1];
   if (driver === 201) { body.dallas = p1; body.pump = p2; }
   if (driver === 200) {
     const n = parseInt($("nf-leds").value, 10);
@@ -3529,12 +3611,18 @@ async function addFeature() {
     Object.assign(body, deye);
   }
   try {
-    config = adopt(await api("/features", { method: "POST", body: JSON.stringify(body) }));
+    const created = await api("/features", { method: "POST", body: JSON.stringify(body) });
+    // One with relays starts, like a template, after the restart the device
+    // now does; the flag is the reply's, not configuration to send back.
+    const restarting = !!(created && created.restartRequired === true);
+    if (created) delete created.restartRequired;
+    config = adopt(created);
     $("nf-name").value = "";
-    msg.className = "note ok"; msg.textContent = "Criada.";
+    $("nf-o1").value = ""; $("nf-o2").value = "";
+    msg.className = "note ok"; msg.textContent = restarting ? "Criada — o dispositivo vai reiniciar." : "Criada.";
     renderOverview(); renderPinout(); renderFeatures(); fillNewFeatureForm();
     wireFeatureEvents();
-    toast("Função criada", "ok");
+    toast(restarting ? "Função criada — o dispositivo vai reiniciar." : "Função criada", "ok");
   } catch (e) {
     msg.className = "note err";
     msg.textContent = featureError(e);
@@ -3605,6 +3693,18 @@ async function save() {
   body.apiUser = $("s-apiUser").value.trim();
   if ($("s-apiPw").value) body.apiPassword = $("s-apiPw").value;
   if (removed.length) body.featuresToRemove = removed;
+  // An actuator's outputs as the device takes them: «Nenhuma» dropped, so none
+  // left makes it virtual and a full set gives it relays (typeControl follows,
+  // for the copy kept while the device restarts). A cover needs both or none.
+  for (const f of body.features || []) {
+    if (!isActuator(f) || !Array.isArray(f.outputs)) continue;
+    f.outputs = f.outputs.filter((p) => p != null);
+    if (f.outputs.length && f.outputs.length < relayCount(f.driver)) {
+      toast("«" + (f.name || f.id) + "»: um estore com relés precisa das duas saídas (descer e subir), ou de nenhuma.", "err");
+      return;
+    }
+    f.typeControl = f.outputs.length ? 1 : 2;
+  }
 
   const btn = $("save-btn");
   btn.disabled = true;
@@ -4109,8 +4209,11 @@ document.addEventListener("change", (ev) => {
   if (pin) {
     const feat = config.features[parseInt(pin.dataset.i, 10)];
     if (feat) {
+      // A virtual actuator has no outputs list yet; «Nenhuma» is kept as null
+      // here and dropped when the configuration is sent (save()).
+      if (pin.dataset.pin === "out" && !Array.isArray(feat.outputs)) feat.outputs = [];
       const list = pin.dataset.pin === "out" ? feat.outputs : feat.inputs;
-      list[parseInt(pin.dataset.k, 10)] = parseInt(pin.value, 10);
+      list[parseInt(pin.dataset.k, 10)] = pin.value === "" ? null : parseInt(pin.value, 10);
       renderFeatures();   // other selects must drop the pin just claimed
       markDirty();
     }
@@ -4297,7 +4400,7 @@ document.addEventListener("change", (ev) => {
     return;
   }
   if (ev.target.id === "nf-driver") { onDriverChange(); return; }
-  if (ev.target.id === "nf-p1" || ev.target.id === "nf-p2") { onNewPinChange(); return; }
+  if (["nf-p1", "nf-p2", "nf-o1", "nf-o2"].indexOf(ev.target.id) >= 0) { onNewPinChange(); return; }
   if (ev.target.id === "s-dhcp") { $("s-static").classList.toggle("hide", ev.target.checked); markDirty(); return; }
   if (ev.target.closest("#v-system")) markDirty();
 });

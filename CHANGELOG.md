@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- Local panel, «Nova função»: an actuator could only be created virtual. The form offered one pin, which for lights, sockets, covers, gates and valves is the input, and `prepareVirtualSwitch()` always built `typeControl = VIRTUAL` with no outputs; a function card showed «SAÍDAS (relé)» only for outputs it already had, so a relay could not be added afterwards either (reported on an ESP8266 «espelhowc», 9.263, after a predefined light was deleted and created again). The form now has «SAÍDA (relé)» selectors for every actuator (two for a cover: down, up, the order `prepareCover()` uses), «Nenhuma (virtual)» first and by default, only the pins this board can drive (`outInPins`), busy pins named as for the input; the input is labelled «ENTRADA (botão)» («ENTRADA (sensor)» for a gate). POST `/features` takes optional `output1`/`output2`: without them nothing changes (virtual, live at once); with them `prepareNewActuator()` (was `prepareVirtualSwitch()`) checks them (`include/FeatureOutputs.h`: a pin this board can drive, not in use, not an input of the feature, two different ones for a cover; result codes 2, 4 and 5 as for the inputs) and builds the actuator as the templates do (`GPIO_OUTPUT`, id from the first output), then the device restarts (`restartRequired` in the reply), so GPIOs, MQTT and cloud topics and the Home Assistant entity come up through the boot path a template light uses.
+- Function cards: every actuator shows «SAÍDAS (relé)», with «Nenhuma» and the valid pins, also when it has none. A `/config` save may now take an actuator's outputs from none to the relays it needs, or back to none; any other change of count is still `PIN_COUNT_MISMATCH`. Changed outputs switch `typeControl` (`GPIO_OUTPUT` / `VIRTUAL`) and, as before for any output change, restart the device; a relay feature made virtual is removed from Home Assistant discovery. Unchanged outputs leave the control type alone.
+- Backup restore accepted a gate only in the template's shape (two inputs, two outputs); a gate made in the panel (one input, and one output or none) is accepted too.
+- Static RAM `ESP8266_RELEASE` 40,680 → 40,680 B; flash 794,921 → 797,209 B, most of it the panel; `ESP8266-HAN_RELEASE` unchanged (40,836 B). Host test `tools/test_feature_outputs.cpp` and source contracts in `tools/test_feature_outputs.py`.
+
+### Para testers
+
+- No painel local da placa, em «Nova função», as luzes, tomadas, estores, portões e válvulas têm agora «SAÍDA (relé)»: escolham o relé que a função comanda. O pino de cima passa a chamar-se «ENTRADA (botão)».
+- Deixando «Nenhuma (virtual)», a função fica como até aqui: só o botão, sem relé.
+- Um estore com relés precisa das duas saídas (descer e subir).
+- Ao criar uma função com relé, a placa reinicia; ao fim de uns segundos a função aparece nas apps e no Home Assistant, como uma das predefinições.
+- Numa função que já existe, o bloco «SAÍDAS (relé)» aparece sempre: escolham um relé e gravem para ela passar a comandá-lo, ou escolham «Nenhuma» para voltar a ser virtual. Em ambos os casos a placa reinicia ao gravar.
+- Testem também que uma função virtual que já tinham continua a funcionar como antes.
+
 ## [9.263] - 2026-12-12
 
 ### Fixed
