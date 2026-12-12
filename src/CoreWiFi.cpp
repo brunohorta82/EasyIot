@@ -7,6 +7,7 @@
 #include <JustWifi.h>
 #else
 #include "nvs_flash.h"
+#include "esp_wifi.h"
 #ifdef ONOFRE_PROV_STARTS_BT_CONTROLLER
 #include "esp_bt.h"
 #endif
@@ -184,6 +185,20 @@ bool takeMDNSRefreshRequest()
 #endif
 }
 } // namespace
+
+#ifdef ESP32
+void setStationScanStrongest(bool strongest)
+{
+  // The core's default is WIFI_FAST_SCAN: the driver sweeps up from channel 1
+  // and joins the first AP whose SSID matches, so its sort-by-signal never
+  // runs. A board that way joined an AP on channel 1 at -76 dBm with a much
+  // closer one of the same SSID on channel 6. A full sweep costs about one to
+  // two seconds per join and no memory; these are static members of the core
+  // that JustWifi never touches, so they hold for its WiFi.begin() calls.
+  WiFi.setScanMethod(strongest ? WIFI_ALL_CHANNEL_SCAN : WIFI_FAST_SCAN);
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
+}
+#endif
 
 #if defined(ESP32) && !defined(LEGACY_PROVISON)
 
@@ -366,6 +381,11 @@ void reloadWiFiConfig()
   }
 
   jw.disconnect();
+#ifdef ESP32
+  // JustWifi joins with WiFi.begin(ssid, pass), no BSSID: the strongest AP of
+  // the SSID has to come from the station's own scan.
+  setStationScanStrongest(true);
+#endif
   jw.setHostname(snapshot.nodeId);
   jw.cleanNetworks();
   jw.setSoftAP(getApName(snapshot).c_str(), snapshot.accessPointPassword);
@@ -477,8 +497,10 @@ void infoCallback(justwifi_messages_t code, char *parameter)
     WiFi.setSleep(false);
     // RSSI and channel are the two numbers every signal complaint needs, and the
     // only place they exist is the moment the link comes up.
-    deviceLog("wifi ligado %s ch%d %ddBm ip %s", WiFi.SSID().c_str(), WiFi.channel(),
-              WiFi.RSSI(), WiFi.localIP().toString().c_str());
+    // The BSSID says which access point of the SSID was picked. The format is
+    // in flash, so the longer line costs the ESP8266 no RAM.
+    deviceLogP(PSTR("wifi ligado %s ch%d %ddBm ip %s bssid %s"), WiFi.SSID().c_str(), WiFi.channel(),
+               WiFi.RSSI(), WiFi.localIP().toString().c_str(), WiFi.BSSIDstr().c_str());
   {
     // WiFi.SSID()/psk() return temporary Strings. Capture them before staging
     // so the pending buffers never retain framework-owned pointers.
@@ -613,6 +635,44 @@ void refreshMDNS()
 }
 
 #if defined(ESP32) && !defined(LEGACY_PROVISON)
+#if !(defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3)
+// WiFiGeneric.cpp; Arduino 2.x WiFiProv.cpp declares it the same way.
+bool wifiLowLevelInit(bool persistent);
+#endif
+
+// A provisioned board reconnects through WiFiProv, which calls WiFi.begin()
+// with no arguments: the driver joins with the stored configuration, and the
+// provisioning manager stores WIFI_FAST_SCAN (first AP of the SSID found from
+// channel 1 up). Turn the stored one into a full sweep sorted by signal before
+// WiFiProv reads it. Written once; later boots find it already set. A board
+// that is not provisioned yet has no SSID and is left alone.
+static void preferStrongestStoredAp()
+{
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+  // What beginProvision() does first anyway; it skips it once done.
+  WiFiProv.initProvision(WIFI_PROV_SCHEME_BLE, ONOFRE_PROV_SCHEME_HANDLER, false);
+#else
+  // What beginProvision() does first anyway; a second call does nothing.
+  if (!wifiLowLevelInit(true))
+    return;
+#endif
+  wifi_config_t conf;
+  if (esp_wifi_get_config(WIFI_IF_STA, &conf) != ESP_OK || conf.sta.ssid[0] == '\0')
+    return;
+  if (conf.sta.scan_method == WIFI_ALL_CHANNEL_SCAN && conf.sta.sort_method == WIFI_CONNECT_AP_BY_SIGNAL &&
+      !conf.sta.bssid_set)
+    return;
+  conf.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+  conf.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+  // A stored BSSID would pin the board to one AP of the SSID.
+  conf.sta.bssid_set = 0;
+  const esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &conf);
+  (void)err;
+#ifdef DEBUG_ONOFRE
+  Log.notice("%s stored station scan: all channels, by signal (%d)" CR, tags::wifi, (int)err);
+#endif
+}
+
 void beginBleProvison()
 {
   WiFiConfigSnapshot snapshot;
@@ -636,6 +696,7 @@ void beginBleProvison()
       return;
   }
 #endif
+  preferStrongestStoredAp();
   WiFiProv.beginProvision(WIFI_PROV_SCHEME_BLE, ONOFRE_PROV_SCHEME_HANDLER, WIFI_PROV_SECURITY_1, Provision::pop, snapshot.provisionId, service_key, uuid, false);
   WiFiProv.printQR(snapshot.provisionId, Provision::pop, "ble");
 #ifdef ONOFRE_BLE_PROV_DEBUG

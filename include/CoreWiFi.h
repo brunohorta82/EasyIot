@@ -17,6 +17,13 @@
 
 void setupWiFi();
 void loopWiFi();
+#ifdef ESP32
+/** How the station's next WiFi.begin(ssid, ...) looks for the AP. true sweeps
+ *  every channel and joins the strongest AP of the SSID (the reconnect after a
+ *  restart); false stops at the first match, for a join that already names the
+ *  channel and BSSID (the setup API). The core keeps it for every later begin. */
+void setStationScanStrongest(bool strongest);
+#endif
 bool wifiConnected();
 #if defined(ESP8266) || defined(LEGACY_PROVISON)
 void reloadWiFiConfig();

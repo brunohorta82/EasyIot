@@ -13,6 +13,7 @@ All notable changes to this project are documented in this file.
 
 - ESP32 boards set up over Bluetooth (WiFiProv: EasyHAN B5, Deye 8 MB, C3 HAN, Unit C6L), first boot: the board advertised with an empty Bluetooth name, so the apps, which look for `ONOFRE`, could not find it. `ConfigOnofre::init()` (the path with no stored configuration) now sets `provisionId` to `ONOFRE<chipId>`, as `load()` already did.
 - Every board, first boot on a blank file system (a new board, or a new partition table): LittleFS was formatted but not mounted again, so nothing could be saved until the next restart («Failed to store configuration atomically»), the Wi-Fi received over Bluetooth included. `startFileSystem()` now mounts it after formatting.
+- ESP32 family (classic, 4 MB, C3, C6, SP803E): after a restart or a dropped link the board joined the first access point of its SSID the driver found sweeping up from channel 1, not the strongest (a board on channel 1 at −76 dBm with a much closer AP on channel 6). The core's default station scan is `WIFI_FAST_SCAN`, which stops at the first SSID match, so its sort by signal never ran; JustWifi joins with `WiFi.begin(ssid, pass)` and no BSSID, and WiFiProv with the stored config. Every station join now uses `WIFI_ALL_CHANNEL_SCAN` + `WIFI_CONNECT_AP_BY_SIGNAL`: JustWifi builds through `setStationScanStrongest(true)` in `reloadWiFiConfig()` (static members of the core, kept for every later `WiFi.begin`), Bluetooth-provisioned builds (`ESP32C3_HAN`, `ESP32C6_DEYE_8M`, `ESP32C6_EASYHAN_RELEASE`, `ESP32C6_UNITC6L_WATER`) by rewriting the stored station config once before `WiFiProv.beginProvision()` (also dropping a stored BSSID). The full sweep adds about 1–2 s per join and no RAM. JustWifi's own scan mode was not used: it cannot match a hidden SSID and would open the setup AP instead. The setup API's trial join keeps the fast scan with its channel/BSSID hint, so the soft AP the app is on is not taken off its channel. ESP8266 unchanged: SDK 2.2.x has no all-channel option (`all_channel_scan` needs NONOS SDK ≥ 3.0.2). The device log line `wifi ligado <ssid> chN <rssi>dBm ip <ip>` gains ` bssid <AA:BB:…>` at the end; its format moves to flash. Source contracts in `tools/test_wifi_strongest_ap.py`.
 
 ### Removed
 
@@ -26,6 +27,7 @@ All notable changes to this project are documented in this file.
 - Placa nova: a M5Stack Unit C6L já pode ser contador de água por Wi-Fi, com o sensor na ficha Grove e o Wi-Fi configurado pela app por Bluetooth.
 - O ecrã da placa mostra o sinal do Wi-Fi, o total em litros e, com a água a correr, o caudal; sem leitura do sensor mostra «—».
 - O rádio LoRa ainda fica desligado.
+- Depois de reiniciar, as placas ESP32 ligam-se ao ponto de acesso da rede com o sinal mais forte, e não ao primeiro que encontram.
 
 ## [9.259] - 2026-12-11
 

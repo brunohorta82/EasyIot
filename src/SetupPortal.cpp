@@ -557,6 +557,10 @@ void endJoin(Context *context, WifiState result, bool dropStation)
     WiFi.disconnect();
     WiFi.enableSTA(false);
   }
+#ifdef ESP32
+  // Hand the station back to JustWifi with its strongest-AP scan.
+  setStationScanStrongest(true);
+#endif
   if (context->justWifiPaused)
     jw.enableSTA(true);
   Lock lock(context);
@@ -594,6 +598,13 @@ void startJoin(Context *context, uint32_t now)
   // stored, by ConfigOnofre::persist().
   WiFi.persistent(false);
   WiFi.setAutoReconnect(true);
+#ifdef ESP32
+  // The trial join keeps the fast scan: with the hint it goes straight to the
+  // strongest sighting, and a full sweep would take the soft AP the app is on
+  // off its channel for longer. The board restarts after a confirmed join and
+  // then reconnects with the strongest-AP scan.
+  setStationScanStrongest(false);
+#endif
   const char *password = context->pending.password[0] != '\0' ? context->pending.password : nullptr;
   if (hinted)
     WiFi.begin(context->pending.ssid, password, channel, bssid);
