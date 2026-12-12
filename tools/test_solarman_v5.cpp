@@ -260,7 +260,7 @@ static void testThreePhaseMap()
   CHECK(near(d.gridVoltage, 0x0256 / 10.0));
   CHECK(near(d.frequency, 0x0261 / 100.0));
   CHECK(d.grid == 0x026B);
-  CHECK(d.load == 0x0283); // the UPS total, as ha-solarman deye_p3
+  CHECK(d.load == 0x027C + 0x026B); // inverter output + grid CT (the UPS total is only the floor)
   CHECK(d.pv == 0x02A0 + 0x02A1 + 0x02A2 + 0x02A3);
   CHECK(!decodeDeye(DeyeModel::THREE_PHASE, regs.data(), regs.size() - 1, d));
 
@@ -338,7 +338,7 @@ static void testThreePhaseDetail()
     CHECK(near(d.outputVoltage[p], (0x0273 + p) / 10.0));
     CHECK(d.inverterPower[p] == 0x0279 + p);
     CHECK(near(d.loadVoltage[p], (0x0284 + p) / 10.0));
-    CHECK(d.loadPower[p] == 0x0280 + p); // the UPS L1..L3
+    CHECK(d.loadPower[p] == (0x0279 + p) + (0x0268 + p)); // inverter + CT per phase
   }
   CHECK(d.hasInternalCt && d.internalCtPower == 0x025F);
   CHECK(d.externalCtPowerTotal == 0x026B && d.externalCtPowerTotal == r.grid);
@@ -431,44 +431,61 @@ static void setRegister(std::vector<uint16_t> &regs, uint16_t address, int16_t v
   CHECK(false); // the address is not read
 }
 
-// The house load comes from the UPS registers (0x0280..0x0283); the old
-// 0x028A..0x028D only when every UPS register is 0.
+// The house load is the inverter's AC output plus the grid CT, floored at the
+// UPS (backup-port) load. The home inverter after the regression report: UPS
+// 49 W, inverter 2370 W, CT +144 W (buying), house about 2.5 kW.
 static void testThreePhaseLoad()
 {
   std::vector<uint16_t> regs;
   fillWithAddresses(DeyeModel::THREE_PHASE, regs);
   DeyeReading r;
-  // The home inverter: 711 / 65 / 263 W per phase (total 1039 W), while the old
-  // load register reads 0.
-  setRegister(regs, 0x0280, 711);
-  setRegister(regs, 0x0281, 65);
-  setRegister(regs, 0x0282, 263);
-  setRegister(regs, 0x0283, 1039);
   for (uint16_t a = 0x028A; a <= 0x028D; a++)
     setRegister(regs, a, 0);
-  CHECK(decodeDeye(DeyeModel::THREE_PHASE, regs.data(), regs.size(), r));
-  CHECK(r.load == 1039);
-  CHECK(r.detail.loadPower[0] == 711 && r.detail.loadPower[1] == 65 && r.detail.loadPower[2] == 263);
-  CHECK(r.detail.upsPower == 1039);
-
-  // A total of 0 with phase figures: their sum.
-  setRegister(regs, 0x0283, 0);
-  CHECK(decodeDeye(DeyeModel::THREE_PHASE, regs.data(), regs.size(), r));
-  CHECK(r.load == 1039);
-
-  // The UPS registers all 0 (an older model): the old registers.
   setRegister(regs, 0x0280, 0);
   setRegister(regs, 0x0281, 0);
+  setRegister(regs, 0x0282, 49);
+  setRegister(regs, 0x0283, 49);
+  setRegister(regs, 0x0279, 1139);
+  setRegister(regs, 0x027A, 765);
+  setRegister(regs, 0x027B, 466);
+  setRegister(regs, 0x027C, 2370);
+  setRegister(regs, 0x0268, 53);
+  setRegister(regs, 0x0269, 37);
+  setRegister(regs, 0x026A, 54);
+  setRegister(regs, 0x026B, 144);
+  CHECK(decodeDeye(DeyeModel::THREE_PHASE, regs.data(), regs.size(), r));
+  CHECK(r.load == 2514);
+  CHECK(r.detail.loadPower[0] == 1192 && r.detail.loadPower[1] == 802 && r.detail.loadPower[2] == 520);
+  CHECK(r.detail.upsPower == 49);
+
+  // Selling to the grid: a negative CT is taken off the inverter output.
+  setRegister(regs, 0x026B, static_cast<uint16_t>(-690));
+  CHECK(decodeDeye(DeyeModel::THREE_PHASE, regs.data(), regs.size(), r));
+  CHECK(r.load == 1680);
+
+  // Charging the battery from the grid at night: inverter -300 W (negative),
+  // CT +350 W, house 50 W; never below the UPS load.
+  setRegister(regs, 0x027C, static_cast<uint16_t>(-300));
+  setRegister(regs, 0x026B, 350);
+  CHECK(decodeDeye(DeyeModel::THREE_PHASE, regs.data(), regs.size(), r));
+  CHECK(r.load == 50);
+  setRegister(regs, 0x026B, 100);
+  CHECK(decodeDeye(DeyeModel::THREE_PHASE, regs.data(), regs.size(), r));
+  CHECK(r.load == 49); // -200 W would be below the UPS: the UPS is the floor
+
+  // Inverter and CT both 0 (standby, or off grid): the UPS total, then its
+  // phase sum, then the old load register.
+  setRegister(regs, 0x027C, 0);
+  setRegister(regs, 0x026B, 0);
+  CHECK(decodeDeye(DeyeModel::THREE_PHASE, regs.data(), regs.size(), r));
+  CHECK(r.load == 49);
+  setRegister(regs, 0x0283, 0);
+  CHECK(decodeDeye(DeyeModel::THREE_PHASE, regs.data(), regs.size(), r));
+  CHECK(r.load == 49); // the phase sum
   setRegister(regs, 0x0282, 0);
-  setRegister(regs, 0x028A, 300);
-  setRegister(regs, 0x028B, 200);
-  setRegister(regs, 0x028C, 100);
   setRegister(regs, 0x028D, 600);
   CHECK(decodeDeye(DeyeModel::THREE_PHASE, regs.data(), regs.size(), r));
   CHECK(r.load == 600);
-  CHECK(r.detail.loadPower[0] == 300 && r.detail.loadPower[1] == 200 && r.detail.loadPower[2] == 100);
-
-  // Everything 0: 0, not an error.
   setRegister(regs, 0x028D, 0);
   CHECK(decodeDeye(DeyeModel::THREE_PHASE, regs.data(), regs.size(), r));
   CHECK(r.load == 0);
