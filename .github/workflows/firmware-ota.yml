@@ -37,8 +37,6 @@ jobs:
           # build, so it gets its own variant and is never handed the generic 4 MB image.
           - { env: ESP32_SP803E_RELEASE,     mcu: ESP32-SP803E,    chip: esp32,   flash_size: 4MB }
           - { env: ESP32C3_HAN,              mcu: ESP32-C3-HAN,    chip: esp32c3, flash_size: 4MB }
-          - { env: ESP32C6_WATER,            mcu: ESP32-C6-GENERIC, chip: esp32c6, flash_size: 4MB }
-          - { env: ESP32C6_NANO_WATER,       mcu: ESP32-C6-NANO,   chip: esp32c6, flash_size: 4MB }
           # The Deye bridge (Bluetooth to the inverter's stick) on an 8 MB C6, set up from
           # the app over Bluetooth. Its own partition table, so it may only ever be handed
           # its own image.

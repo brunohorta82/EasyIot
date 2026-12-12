@@ -300,6 +300,8 @@ namespace constanstsCloudIO
     // boards already in gardens go on updating from the image they run.
 #define ONOFRE_OTA_VARIANT "ESP32-C6"
 #elif defined(ESP32C6)
+    // Every published C6 image names its own variant; ESP32-C6-GENERIC is no
+    // longer published, so a C6 without one (a bench build) gets no updates.
 #define ONOFRE_OTA_VARIANT "ESP32-C6-GENERIC"
 #endif
 #endif

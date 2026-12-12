@@ -71,7 +71,9 @@ class UnitC6LBuildContracts(unittest.TestCase):
     def test_env_pins_variant_and_flavor(self) -> None:
         env = _ini()[ENV]
         flags = env["build_flags"]
-        self.assertEqual(env["extends"].strip(), "env:ESP32C6_WATER")
+        self.assertEqual(env["extends"].strip(), "ESP32_C6")
+        self.assertIn("${ESP32_C6.build_flags}", flags)
+        self.assertEqual(env["lib_deps"].strip(), "${ESP32_C6.lib_deps}")
         for flag in ("-D UNIT_C6L", "-D ONOFRE_I2C_SDA=5", "-D ONOFRE_I2C_SCL=4", "-D WATER_METER_MODE",
                      f"""-D ONOFRE_OTA_VARIANT='"{VARIANT}"'""", "-D CORE_DEBUG_LEVEL=0", "-fno-exceptions"):
             self.assertIn(flag, flags)
@@ -100,10 +102,6 @@ class UnitC6LBuildContracts(unittest.TestCase):
             flags = ini[name].get("build_flags", "")
             for flag in ("UNIT_C6L", "WATER_METER_MODE", VARIANT):
                 self.assertNotIn(flag, flags, name)
-        # The NanoC6 keeps its own Grove pins and variant.
-        nano = ini["env:ESP32C6_NANO_WATER"]["build_flags"]
-        for flag in ("-D ONOFRE_I2C_SDA=2", "-D ONOFRE_I2C_SCL=1", """'"ESP32-C6-NANO"'"""):
-            self.assertIn(flag, nano)
 
     def test_partition_table_fits_16_mb_without_overlap(self) -> None:
         rows = _partitions()
