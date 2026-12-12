@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [9.265] - 2026-12-12
 
 ### Fixed
 
@@ -10,7 +10,7 @@ All notable changes to this project are documented in this file.
 
 ### Para testers
 
-- Inversor Deye trifásico: a carga da casa deixa de aparecer a ~50 W com a casa a gastar kW. Passa a ser a saída do inversor mais o que vem da rede (menos o que se injeta), como era antes da 9.262.
+- Inversor Deye trifásico: a carga da casa volta a ser a saída do inversor mais a rede, e deixa de aparecer a ~50 W com a casa a gastar kW.
 
 ## [9.264] - 2026-12-12
 
