@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.264] - 2026-12-12
+
 ### Fixed
 
 - Local panel, «Nova função»: an actuator could only be created virtual. The form offered one pin, which for lights, sockets, covers, gates and valves is the input, and `prepareVirtualSwitch()` always built `typeControl = VIRTUAL` with no outputs; a function card showed «SAÍDAS (relé)» only for outputs it already had, so a relay could not be added afterwards either (reported on an ESP8266 «espelhowc», 9.263, after a predefined light was deleted and created again). The form now has «SAÍDA (relé)» selectors for every actuator (two for a cover: down, up, the order `prepareCover()` uses), «Nenhuma (virtual)» first and by default, only the pins this board can drive (`outInPins`), busy pins named as for the input; the input is labelled «ENTRADA (botão)» («ENTRADA (sensor)» for a gate). POST `/features` takes optional `output1`/`output2`: without them nothing changes (virtual, live at once); with them `prepareNewActuator()` (was `prepareVirtualSwitch()`) checks them (`include/FeatureOutputs.h`: a pin this board can drive, not in use, not an input of the feature, two different ones for a cover; result codes 2, 4 and 5 as for the inputs) and builds the actuator as the templates do (`GPIO_OUTPUT`, id from the first output), then the device restarts (`restartRequired` in the reply), so GPIOs, MQTT and cloud topics and the Home Assistant entity come up through the boot path a template light uses.
