@@ -4,10 +4,18 @@
 // IDF log level.
 #ifdef ONOFRE_BLE_PROV_DEBUG
 #include <Arduino.h>
+#ifdef ONOFRE_PROTOCOMM_NIMBLE_LOCAL
 #include "nimble/nimble/host/include/host/ble_hs.h"
 #include "nimble/nimble/host/include/host/ble_gap.h"
 #include "nimble/nimble/host/include/host/ble_att.h"
 #include "nimble/nimble/host/src/ble_att_priv.h"
+#define ONOFRE_DBG_GATT_DUMP 1
+#else
+// The core's own NimBLE host: its private ATT header is not shipped.
+#include "host/ble_hs.h"
+#include "host/ble_gap.h"
+#include "host/ble_att.h"
+#endif
 
 static struct ble_gap_event_listener provDebugListener;
 
@@ -51,7 +59,18 @@ static int onGapEvent(struct ble_gap_event *event, void *)
   switch (event->type)
   {
   case BLE_GAP_EVENT_CONNECT:
+  {
     Serial.printf("[BLEDBG] CONNECT status=%d handle=%u\n", event->connect.status, event->connect.conn_handle);
+    struct ble_gap_conn_desc desc;
+    if (event->connect.status == 0 && ble_gap_conn_find(event->connect.conn_handle, &desc) == 0)
+    {
+      const uint8_t *a = desc.peer_id_addr.val;
+      const uint8_t *o = desc.our_ota_addr.val;
+      Serial.printf("[BLEDBG]  peer=%02x:%02x:%02x:%02x:%02x:%02x type=%u ours=%02x:%02x:%02x:%02x:%02x:%02x type=%u itvl=%u bonded=%d enc=%d\n",
+                    a[5], a[4], a[3], a[2], a[1], a[0], desc.peer_id_addr.type, o[5], o[4], o[3], o[2], o[1], o[0],
+                    desc.our_ota_addr.type, desc.conn_itvl, desc.sec_state.bonded, desc.sec_state.encrypted);
+    }
+  }
     break;
   case BLE_GAP_EVENT_DISCONNECT:
     Serial.printf("[BLEDBG] DISCONNECT reason=0x%03x handle=%u\n", event->disconnect.reason, event->disconnect.conn.conn_handle);
@@ -64,10 +83,19 @@ static int onGapEvent(struct ble_gap_event *event, void *)
                   event->subscribe.cur_notify, event->subscribe.cur_indicate);
     break;
   case BLE_GAP_EVENT_ENC_CHANGE:
-    Serial.printf("[BLEDBG] ENC_CHANGE status=%d\n", event->enc_change.status);
+    Serial.printf("[BLEDBG] ENC_CHANGE status=%d (0x%x)\n", event->enc_change.status, event->enc_change.status);
     break;
   case BLE_GAP_EVENT_CONN_UPDATE:
     Serial.printf("[BLEDBG] CONN_UPDATE status=%d\n", event->conn_update.status);
+    break;
+  case BLE_GAP_EVENT_REPEAT_PAIRING:
+    Serial.printf("[BLEDBG] REPEAT_PAIRING\n");
+    break;
+  case BLE_GAP_EVENT_PASSKEY_ACTION:
+    Serial.printf("[BLEDBG] PASSKEY_ACTION %d\n", event->passkey.params.action);
+    break;
+  case BLE_GAP_EVENT_IDENTITY_RESOLVED:
+    Serial.printf("[BLEDBG] IDENTITY_RESOLVED\n");
     break;
   case BLE_GAP_EVENT_ADV_COMPLETE:
     Serial.printf("[BLEDBG] ADV_COMPLETE reason=%d\n", event->adv_complete.reason);
@@ -79,6 +107,7 @@ static int onGapEvent(struct ble_gap_event *event, void *)
   return 0;
 }
 
+#ifdef ONOFRE_DBG_GATT_DUMP
 // Walk the local ATT table and print every attribute; the 0x2901 user
 // descriptions are read back so the endpoint names can be checked.
 static void dumpGattTable()
@@ -114,16 +143,32 @@ static void dumpGattTable()
   }
   Serial.printf("[BLEDBG] %d attributes\n", count);
 }
+#else
+static void dumpGattTable() {}
+#endif
 
 static void provDebugTask(void *)
 {
   vTaskDelay(pdMS_TO_TICKS(4000));
+  // A board that already has Wi-Fi never starts the BLE host: registering a
+  // listener then faults inside NimBLE.
+  if (!ble_hs_is_enabled())
+  {
+    Serial.println("[BLEDBG] BLE host not running, trace off");
+    vTaskDelete(nullptr);
+  }
   int rc = ble_gap_event_listener_register(&provDebugListener, onGapEvent, nullptr);
   Serial.printf("[BLEDBG] gap listener rc=%d adv_active=%d\n", rc, ble_gap_adv_active());
   dumpGattTable();
   for (;;)
   {
     vTaskDelay(pdMS_TO_TICKS(30000));
+    // Provisioning over: the host is torn down and its state is gone.
+    if (!ble_hs_is_enabled())
+    {
+      Serial.println("[BLEDBG] BLE host stopped, trace off");
+      vTaskDelete(nullptr);
+    }
     Serial.printf("[BLEDBG] alive adv_active=%d conn=%d\n", ble_gap_adv_active(), ble_gap_conn_active());
   }
 }
