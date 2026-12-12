@@ -29,9 +29,8 @@ void bleProvDebugStart();
 #include "ConfigOnofre.h"
 #include "WebServer.h"
 #include "SetupPortal.h"
-#ifdef ESP32
 #include "ApChoice.h"
-#endif
+#include <new>
 #ifdef ESP8266
 #include "OtaBootRetry.h"
 #endif
@@ -201,13 +200,15 @@ void setStationScanStrongest(bool strongest)
   WiFi.setScanMethod(strongest ? WIFI_ALL_CHANNEL_SCAN : WIFI_FAST_SCAN);
   WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
 }
+#endif
 
 // Leaving the choice of AP to the driver was not enough on a real board: an
 // SP803E on 9.260, with the sweep above, still joined an AP on channel 1 at
 // -75 dBm while one of the same SSID answered at -54 dBm on channel 6. So
 // every join now names its AP: a scan of our own, the strongest BSSID of the
 // SSID, and a join to that BSSID on its channel. These two are shared by the
-// JustWifi path and the Bluetooth (WiFiProv) path below.
+// JustWifi path and the Bluetooth (WiFiProv) path below, and since 9.263 the
+// ESP8266 too, which joined by SSID only and kept the first AP that answered.
 namespace
 {
 // The strongest sighting of `ssid` in the scan that just finished.
@@ -232,22 +233,22 @@ apchoice::Choice chooseFromScan(const char *ssid)
 // beat. Two lines: one would not fit the log's 88-byte line.
 void logChoice(const apchoice::Choice &choice, const char *ssid)
 {
+  // Formats in flash: on the ESP8266 a literal would sit in RAM for good.
   if (choice.count == 0)
   {
-    deviceLog("wifi %s nao visto no scan: liga sem bssid", ssid);
+    deviceLogP(PSTR("wifi %s nao visto no scan: liga sem bssid"), ssid);
     return;
   }
   char bssid[18];
   apchoice::formatBssid(choice.best.bssid, bssid, sizeof(bssid));
-  deviceLog("wifi escolhido %s ch%d %ddBm (melhor de %d)", bssid, (int)choice.best.channel,
-            (int)choice.best.rssi, choice.count);
+  deviceLogP(PSTR("wifi escolhido %s ch%d %ddBm (melhor de %d)"), bssid, (int)choice.best.channel,
+             (int)choice.best.rssi, choice.count);
   if (choice.count < 2)
     return;
   apchoice::formatBssid(choice.runnerUp.bssid, bssid, sizeof(bssid));
-  deviceLog("wifi seguinte %s ch%d %ddBm", bssid, (int)choice.runnerUp.channel, (int)choice.runnerUp.rssi);
+  deviceLogP(PSTR("wifi seguinte %s ch%d %ddBm"), bssid, (int)choice.runnerUp.channel, (int)choice.runnerUp.rssi);
 }
 } // namespace
-#endif
 
 #if defined(ESP32) && !defined(LEGACY_PROVISON)
 
@@ -439,7 +440,6 @@ static void addSavedNetwork(const WiFiConfigSnapshot &snapshot)
   }
 }
 
-#ifdef ESP32
 // JustWifi's scan mode makes the explicit join on these builds: before every
 // join, the reconnects after a dropped link included, it scans without
 // blocking the loop, keeps the strongest BSSID of the saved SSID
@@ -460,17 +460,26 @@ enum State : uint8_t
   ACTIVE,    // the plain join is queued or running
   ENDING,    // it finished either way; back to scan mode
 };
-State state = NONE;
-bool lastJoinPinned = false;
 // How long JustWifi idles before the plain join: just past its fallback step.
 constexpr unsigned long kDelayMs = 100;
 } // namespace plainjoin
 
 // What the scan mode needs between JustWifi callbacks: the saved network (to
-// add it again without the BSSID of the scan) and the last scan's pick.
-static WiFiConfigSnapshot savedNetwork;
-static apchoice::Choice lastScan;
-static bool lastScanRead = false;
+// add it again without the BSSID of the scan) and the last scan's pick. On the
+// heap, made by the first reloadWiFiConfig(): on the ESP8266 static RAM is the
+// scarcest thing on the board and the snapshot alone is a few hundred bytes.
+// Without it (the allocation failed) the board joins by SSID only, as before.
+struct ScanJoinState
+{
+  WiFiConfigSnapshot savedNetwork;
+  apchoice::Choice lastScan;
+  bool lastScanRead = false;
+  // Here rather than static, like the rest: the ESP8266 build may not grow
+  // its static RAM by a byte.
+  plainjoin::State plain = plainjoin::NONE;
+  bool lastJoinPinned = false;
+};
+static ScanJoinState *scanJoin = nullptr;
 
 static void setScanJoin(bool scan)
 {
@@ -484,7 +493,10 @@ static void setScanJoin(bool scan)
 
 static void applyPlainJoin()
 {
-  if (plainjoin::state == plainjoin::REQUESTED)
+  if (scanJoin == nullptr)
+    return;
+  ScanJoinState &join = *scanJoin;
+  if (join.plain == plainjoin::REQUESTED)
   {
     // JustWifi goes through its fallback step next: with the fallback off it
     // opens no AP and is back for the join kDelayMs later, scan off.
@@ -492,64 +504,66 @@ static void applyPlainJoin()
     // Added again, the network loses the channel and BSSID the scan stored in
     // it: with them JustWifi would join that same BSSID again.
     jw.cleanNetworks();
-    addSavedNetwork(savedNetwork);
-    plainjoin::state = plainjoin::ACTIVE;
+    addSavedNetwork(join.savedNetwork);
+    join.plain = plainjoin::ACTIVE;
   }
-  else if (plainjoin::state == plainjoin::ENDING)
+  else if (join.plain == plainjoin::ENDING)
   {
     // Before JustWifi's next step: after a failed plain join it then opens the
     // setup AP and retries in a minute, as it always did.
     setScanJoin(true);
-    plainjoin::state = plainjoin::NONE;
+    join.plain = plainjoin::NONE;
   }
 }
 
 static void trackScanJoin(justwifi_messages_t code, const char *parameter)
 {
+  if (scanJoin == nullptr)
+    return;
+  ScanJoinState &join = *scanJoin;
   switch (code)
   {
   case MESSAGE_SCANNING:
-    lastScanRead = false;
+    join.lastScanRead = false;
     break;
   case MESSAGE_FOUND_NETWORK:
     // Sent once per network while the results still exist; read them all on
     // the first one.
-    if (!lastScanRead)
+    if (!join.lastScanRead)
     {
-      lastScan = chooseFromScan(savedNetwork.wifiSSID);
-      lastScanRead = true;
+      join.lastScan = chooseFromScan(join.savedNetwork.wifiSSID);
+      join.lastScanRead = true;
     }
     break;
   case MESSAGE_NO_NETWORKS:
   case MESSAGE_NO_KNOWN_NETWORKS:
-    deviceLog("wifi %s nao visto no scan: liga sem bssid", savedNetwork.wifiSSID);
-    plainjoin::state = plainjoin::REQUESTED;
+    deviceLogP(PSTR("wifi %s nao visto no scan: liga sem bssid"), join.savedNetwork.wifiSSID);
+    join.plain = plainjoin::REQUESTED;
     break;
   case MESSAGE_CONNECTING:
     // JustWifi's text starts with «BSSID:» when it joins a scanned BSSID and
     // with «SSID:» when it joins by name only.
-    plainjoin::lastJoinPinned = parameter != nullptr && strncmp(parameter, "BSSID", 5) == 0;
-    if (plainjoin::lastJoinPinned && lastScanRead)
-      logChoice(lastScan, savedNetwork.wifiSSID);
+    join.lastJoinPinned = parameter != nullptr && strncmp_P(parameter, PSTR("BSSID"), 5) == 0;
+    if (join.lastJoinPinned && join.lastScanRead)
+      logChoice(join.lastScan, join.savedNetwork.wifiSSID);
     break;
   case MESSAGE_CONNECT_FAILED:
-    if (plainjoin::lastJoinPinned)
+    if (join.lastJoinPinned)
     {
-      deviceLog("wifi falhou no AP escolhido: liga sem bssid");
-      plainjoin::state = plainjoin::REQUESTED;
+      deviceLogP(PSTR("wifi falhou no AP escolhido: liga sem bssid"));
+      join.plain = plainjoin::REQUESTED;
     }
-    else if (plainjoin::state == plainjoin::ACTIVE)
-      plainjoin::state = plainjoin::ENDING;
+    else if (join.plain == plainjoin::ACTIVE)
+      join.plain = plainjoin::ENDING;
     break;
   default:
     break;
   }
   // Kept out of the switch: the source contracts take infoCallback()'s case
   // for this message as the first one in the file.
-  if (code == MESSAGE_CONNECTED && plainjoin::state == plainjoin::ACTIVE)
-    plainjoin::state = plainjoin::ENDING;
+  if (code == MESSAGE_CONNECTED && join.plain == plainjoin::ACTIVE)
+    join.plain = plainjoin::ENDING;
 }
-#endif
 
 void reloadWiFiConfig()
 {
@@ -565,11 +579,16 @@ void reloadWiFiConfig()
   // A join by SSID only (a hidden network, or a BSSID that failed) still gets
   // the driver's sweep sorted by signal.
   setStationScanStrongest(true);
-  savedNetwork = snapshot;
-  lastScanRead = false;
-  plainjoin::state = plainjoin::NONE;
-  setScanJoin(true);
 #endif
+  if (scanJoin == nullptr)
+    scanJoin = new (std::nothrow) ScanJoinState();
+  if (scanJoin != nullptr)
+  {
+    scanJoin->savedNetwork = snapshot;
+    scanJoin->lastScanRead = false;
+    scanJoin->plain = plainjoin::NONE;
+  }
+  setScanJoin(scanJoin != nullptr);
   jw.setHostname(snapshot.nodeId);
   jw.cleanNetworks();
   jw.setSoftAP(getApName(snapshot).c_str(), snapshot.accessPointPassword);
@@ -624,12 +643,8 @@ static bool justWifiJoinActive = false;
 
 bool justWifiJoinInProgress()
 {
-#ifdef ESP32
   // The scan before the join, and the gap before a plain join, belong to it.
-  return justWifiJoinActive || plainjoin::state != plainjoin::NONE;
-#else
-  return justWifiJoinActive;
-#endif
+  return justWifiJoinActive || (scanJoin != nullptr && scanJoin->plain != plainjoin::NONE);
 }
 
 void infoCallback(justwifi_messages_t code, char *parameter)
@@ -638,13 +653,11 @@ void infoCallback(justwifi_messages_t code, char *parameter)
     justWifiJoinActive = true;
   else if (code == MESSAGE_CONNECTED || code == MESSAGE_CONNECT_FAILED || code == MESSAGE_DISCONNECTED)
     justWifiJoinActive = false;
-#ifdef ESP32
   if (code == MESSAGE_SCANNING)
     justWifiJoinActive = true;
   else if (code == MESSAGE_NO_NETWORKS || code == MESSAGE_NO_KNOWN_NETWORKS)
     justWifiJoinActive = false;
   trackScanJoin(code, parameter);
-#endif
 
   switch (code)
   {
@@ -657,7 +670,7 @@ void infoCallback(justwifi_messages_t code, char *parameter)
   case MESSAGE_SMARTCONFIG_ERROR:
   case MESSAGE_HOSTNAME_ERROR:
   case MESSAGE_DISCONNECTED:
-    deviceLog("wifi desligado");
+    deviceLogP(PSTR("wifi desligado"));
   case MESSAGE_TURNING_OFF:
   case MESSAGE_TURNING_ON:
   case MESSAGE_SCANNING:
@@ -728,7 +741,7 @@ void infoCallback(justwifi_messages_t code, char *parameter)
   }
 
   case MESSAGE_ACCESSPOINT_CREATED:
-    deviceLog("rede de configuracao criada");
+    deviceLogP(PSTR("rede de configuracao criada"));
     config.stopCloudIOWatchdog();
 #ifdef DEBUG_ONOFRE
     Log.notice("----------------------------------------------" CR);
@@ -968,7 +981,7 @@ static void loopStationJoin()
       WiFi.disconnect();
       if (pinned)
       {
-        deviceLog("wifi falhou no AP escolhido: liga sem bssid");
+        deviceLogP(PSTR("wifi falhou no AP escolhido: liga sem bssid"));
         plainNext = true;
         waitStation(0);
       }
@@ -985,7 +998,7 @@ static void loopStationJoin()
   case CONNECTED:
     if (!WiFi.isConnected())
     {
-      deviceLog("wifi desligado");
+      deviceLogP(PSTR("wifi desligado"));
       // The link dropped: choose again, the AP it was on may be gone.
       waitStation(1000);
     }
@@ -1129,9 +1142,7 @@ void loopWiFi()
   // Before jw.loop(): a join it would start is held off in the same pass.
   setupPortalLoop();
   jw.loop();
-#ifdef ESP32
   applyPlainJoin();
-#endif
   drainPendingLegacyCredentials();
 #if defined(ESP8266)
   MDNS.update();

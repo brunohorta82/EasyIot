@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- ESP8266 (`ESP8266`, `ESP8266-HAN`): the board joined its SSID by name only and kept the first access point that answered, however weak, as the ESP32 did before 9.261. It now uses the ESP32's JustWifi path: before every join, the reconnects included, JustWifi's own scan (asynchronous, hidden SSIDs included) finds the strongest BSSID of the saved SSID and joins it on its channel; an SSID the scan did not see, or a failed join to the chosen BSSID, ends in one join by SSID only, as before. The device log names the chosen AP and the runner-up (`wifi escolhido … (melhor de N)`, `wifi seguinte …`). The scan-join state (the saved network, the last pick, the plain-join step) moves to the heap, allocated by the first `reloadWiFiConfig()`; if that allocation fails the board joins by SSID only. Four Wi-Fi log formats move to flash. Static RAM `ESP8266_RELEASE` 40,704 → 40,680 B, `ESP8266-HAN_RELEASE` 40,876 → 40,836 B. ESP32 behaviour unchanged. Source contracts in `tools/test_wifi_strongest_ap.py`.
+
+### Para testers
+
+- Placas ESP8266: tal como as ESP32 desde a 9.261, antes de cada ligação a placa procura os pontos de acesso da sua rede e liga-se ao de sinal mais forte.
+- Se a rede estiver escondida, ou se a ligação ao ponto de acesso escolhido falhar, a placa liga-se só pelo nome da rede, como antes.
+
 ## [9.262] - 2026-12-12
 
 ### Fixed

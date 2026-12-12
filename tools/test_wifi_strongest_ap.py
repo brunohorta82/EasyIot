@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""An ESP32 joins the strongest AP of its SSID, by naming it.
+"""An ESP32 (and, since 9.263, an ESP8266) joins the strongest AP of its SSID, by naming it.
 
 9.260 left the choice to the Wi-Fi driver (WIFI_ALL_CHANNEL_SCAN sorted by
 signal) and a real board, an SP803E, still joined an AP on channel 1 at
@@ -9,7 +9,7 @@ of the SSID (include/ApChoice.h, host test tools/test_ap_choice.cpp), and a
 join to that BSSID on its channel. A hidden SSID, or a failed join to the
 chosen BSSID, ends in one join by SSID only.
 
-- JustWifi builds (LEGACY_PROVISON): JustWifi's scan mode, which scans before
+- JustWifi builds (every ESP8266, and the ESP32 with LEGACY_PROVISON): JustWifi's scan mode, which scans before
   every join and calls WiFi.begin(ssid, pass, channel, bssid); CoreWiFi turns
   its two dead ends (SSID not seen, BSSID join failed) into a plain join.
 - Bluetooth builds (WiFiProv): a blocking scan at boot pins the station config
@@ -59,6 +59,16 @@ def _before(body: str, first: str, second: str) -> bool:
     return first in body and second in body and body.index(first) < body.index(second)
 
 
+def _esp32_only(text: str, needle: str) -> bool:
+    """True when the last `#ifdef ESP32` before `needle` is still open there."""
+    at = text.index(needle)
+    try:
+        guard = text.rindex("#ifdef ESP32", 0, at)
+    except ValueError:
+        return False
+    return "#endif" not in text[guard:at] and "#else" not in text[guard:at]
+
+
 def _compiler() -> str | None:
     for name in ("g++", "c++", "clang++"):
         found = shutil.which(name)
@@ -106,11 +116,12 @@ class SharedPieces(unittest.TestCase):
         self.assertIn('"wifi seguinte %s ch%d %ddBm"', body)
         self.assertIn('"wifi %s nao visto no scan: liga sem bssid"', body)
 
-    def test_helpers_are_esp32_only(self) -> None:
-        for signature in ("apchoice::Choice chooseFromScan(", "void setStationScanStrongest(bool strongest)"):
-            at = self.source.index(signature)
-            guard = self.source.rindex("#ifdef ESP32", 0, at)
-            self.assertNotIn("#endif", self.source[guard:at], signature)
+    def test_driver_sweep_is_esp32_only(self) -> None:
+        self.assertTrue(_esp32_only(self.source, "void setStationScanStrongest(bool strongest)"))
+
+    def test_choice_and_log_serve_the_esp8266_too(self) -> None:
+        for signature in ("apchoice::Choice chooseFromScan(", "void logChoice("):
+            self.assertFalse(_esp32_only(self.source, signature), signature)
         header = CORE_WIFI_H.read_text(encoding="utf-8")
         declaration = header.index("void setStationScanStrongest(bool strongest);")
         guard = header.rindex("#ifdef ESP32", 0, declaration)
@@ -118,20 +129,29 @@ class SharedPieces(unittest.TestCase):
 
 
 class JustWifiPathTest(unittest.TestCase):
-    """ESP32 builds with LEGACY_PROVISON."""
+    """Every ESP8266, and the ESP32 builds with LEGACY_PROVISON."""
 
     def setUp(self) -> None:
         self.source = CORE_WIFI.read_text(encoding="utf-8")
         self.reload = _block(self.source, "void reloadWiFiConfig()")
 
     def test_reload_turns_scan_mode_on_before_the_network(self) -> None:
-        self.assertTrue(_before(self.reload, "setScanJoin(true);", "addSavedNetwork(snapshot);"))
-        self.assertTrue(_before(self.reload, "savedNetwork = snapshot;", "addSavedNetwork(snapshot);"))
-        self.assertIn("plainjoin::state = plainjoin::NONE;", self.reload)
-        # The driver's sweep still serves a join by SSID only.
-        self.assertIn("setStationScanStrongest(true);", self.reload)
-        call = self.reload.index("setScanJoin(true);")
-        self.assertIn("#ifdef ESP32", self.reload[:call])
+        self.assertTrue(_before(self.reload, "setScanJoin(scanJoin != nullptr);", "addSavedNetwork(snapshot);"))
+        self.assertTrue(_before(self.reload, "scanJoin->savedNetwork = snapshot;", "addSavedNetwork(snapshot);"))
+        self.assertIn("scanJoin->plain = plainjoin::NONE;", self.reload)
+        # The driver's sweep still serves a join by SSID only, on the ESP32.
+        self.assertTrue(_esp32_only(self.reload, "setStationScanStrongest(true);"))
+        # The scan join itself runs on the ESP8266 too.
+        self.assertFalse(_esp32_only(self.reload, "setScanJoin(scanJoin != nullptr);"))
+
+    def test_state_lives_on_the_heap(self) -> None:
+        # Static RAM is what the ESP8266 lacks: only a pointer stays static.
+        self.assertIn("static ScanJoinState *scanJoin = nullptr;", self.source)
+        self.assertNotIn("State state = NONE;", self.source)
+        self.assertIn("scanJoin = new (std::nothrow) ScanJoinState();", self.reload)
+        self.assertNotIn("static WiFiConfigSnapshot savedNetwork;", self.source)
+        body = _block(self.source, "static void trackScanJoin(justwifi_messages_t code, const char *parameter)")
+        self.assertTrue(_before(body, "if (scanJoin == nullptr)", "switch (code)"))
 
     def test_scan_mode_and_fallback_move_together(self) -> None:
         body = _block(self.source, "static void setScanJoin(bool scan)")
@@ -145,39 +165,42 @@ class JustWifiPathTest(unittest.TestCase):
         body = _block(self.source, "static void trackScanJoin(justwifi_messages_t code, const char *parameter)")
         not_seen = body[body.index("case MESSAGE_NO_NETWORKS:"):body.index("case MESSAGE_CONNECTING:")]
         self.assertIn("case MESSAGE_NO_KNOWN_NETWORKS:", not_seen)
-        self.assertIn("plainjoin::state = plainjoin::REQUESTED;", not_seen)
+        self.assertIn("join.plain = plainjoin::REQUESTED;", not_seen)
         failed = body[body.index("case MESSAGE_CONNECT_FAILED:"):body.index("default:")]
-        self.assertTrue(_before(failed, "if (plainjoin::lastJoinPinned)", "plainjoin::state = plainjoin::REQUESTED;"))
-        self.assertIn("plainjoin::state = plainjoin::ENDING;", failed)
-        connected = body[body.index("if (code == MESSAGE_CONNECTED && plainjoin::state == plainjoin::ACTIVE)"):]
-        self.assertIn("plainjoin::state = plainjoin::ENDING;", connected)
+        self.assertTrue(_before(failed, "if (join.lastJoinPinned)", "join.plain = plainjoin::REQUESTED;"))
+        self.assertIn("join.plain = plainjoin::ENDING;", failed)
+        connected = body[body.index("if (code == MESSAGE_CONNECTED && join.plain == plainjoin::ACTIVE)"):]
+        self.assertIn("join.plain = plainjoin::ENDING;", connected)
 
     def test_pinned_join_is_recognised_by_justwifi_text(self) -> None:
         body = _block(self.source, "static void trackScanJoin(justwifi_messages_t code, const char *parameter)")
-        self.assertIn('strncmp(parameter, "BSSID", 5) == 0', body)
-        self.assertIn("logChoice(lastScan, savedNetwork.wifiSSID);", body)
+        self.assertIn('strncmp_P(parameter, PSTR("BSSID"), 5) == 0', body)
+        self.assertIn("logChoice(join.lastScan, join.savedNetwork.wifiSSID);", body)
         # Read while the results exist: on the first FOUND_NETWORK of a scan.
         found = body[body.index("case MESSAGE_FOUND_NETWORK:"):body.index("case MESSAGE_NO_NETWORKS:")]
-        self.assertIn("lastScan = chooseFromScan(savedNetwork.wifiSSID);", found)
+        self.assertIn("join.lastScan = chooseFromScan(join.savedNetwork.wifiSSID);", found)
 
     def test_plain_join_drops_the_scanned_bssid(self) -> None:
         body = _block(self.source, "static void applyPlainJoin()")
         requested = body[:body.index("plainjoin::ENDING")]
         self.assertTrue(_before(requested, "setScanJoin(false);", "jw.cleanNetworks();"))
-        self.assertTrue(_before(requested, "jw.cleanNetworks();", "addSavedNetwork(savedNetwork);"))
+        self.assertTrue(_before(requested, "jw.cleanNetworks();", "addSavedNetwork(join.savedNetwork);"))
         self.assertIn("setScanJoin(true);", body[body.index("plainjoin::ENDING"):])
 
     def test_switch_runs_right_after_justwifi(self) -> None:
         body = _block(self.source, "void loopWiFi()")
         self.assertTrue(_before(body, "jw.loop();", "applyPlainJoin();"))
+        self.assertFalse(_esp32_only(body, "applyPlainJoin();"))
 
     def test_callbacks_feed_the_tracker(self) -> None:
         body = _block(self.source, "void infoCallback(justwifi_messages_t code, char *parameter)")
         self.assertTrue(_before(body, "trackScanJoin(code, parameter);", "switch (code)"))
+        self.assertFalse(_esp32_only(body, "trackScanJoin(code, parameter);"))
 
     def test_setup_api_waits_for_the_scan_and_the_plain_join(self) -> None:
         body = _block(self.source, "bool justWifiJoinInProgress()")
-        self.assertIn("plainjoin::state != plainjoin::NONE", body)
+        self.assertIn("scanJoin->plain != plainjoin::NONE", body)
+        self.assertNotIn("#ifdef ESP32", body)
         callback = _block(self.source, "void infoCallback(justwifi_messages_t code, char *parameter)")
         self.assertIn("if (code == MESSAGE_SCANNING)", callback)
 
