@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [9.260] - 2026-12-12
 
 ### Added
 
@@ -21,13 +21,15 @@ All notable changes to this project are documented in this file.
 
 ### Para testers
 
-- Os firmwares ESP32-C6 do contador de água genérico e do contador de água NanoC6 deixam de ser publicados.
-- O contador de água passa para a placa M5Stack Unit C6L, porque a NanoC6 é fraca demais para ele.
-- A Rega C6, as pontes Deye de 8 MB e o EasyHAN B5 não mudam nada.
-- Placa nova: a M5Stack Unit C6L já pode ser contador de água por Wi-Fi, com o sensor na ficha Grove e o Wi-Fi configurado pela app por Bluetooth.
-- O ecrã da placa mostra o sinal do Wi-Fi, o total em litros e, com a água a correr, o caudal; sem leitura do sensor mostra «—».
-- O rádio LoRa ainda fica desligado.
-- Depois de reiniciar, as placas ESP32 ligam-se ao ponto de acesso da rede com o sinal mais forte, e não ao primeiro que encontram.
+- As placas que se configuram por Bluetooth passam a aparecer na app com o nome certo e a gravar o Wi-Fi logo no primeiro arranque.
+- Até aqui, uma placa acabada de gravar podia não aparecer na app ou esquecer o Wi-Fi até ser reiniciada.
+- Placa nova: o contador de água passa a ser a M5Stack Unit C6L, com o sensor na ficha Grove e o Wi-Fi configurado pela app.
+- O ecrã da Unit C6L mostra o sinal do Wi-Fi, o total em litros e, com a água a correr, o caudal; sem leitura do sensor mostra «—».
+- O ecrã baixa o brilho ao fim de um minuto sem mudanças.
+- O rádio LoRa da Unit C6L ainda fica desligado.
+- As imagens do contador de água NanoC6 e ESP32-C6 genérico deixam de ser publicadas.
+- Depois de reiniciar, as placas ESP32 ligam-se ao ponto de acesso com melhor sinal, em vez do primeiro que encontram.
+- A Rega C6, as pontes Deye de 8 MB e o EasyHAN B5 ficam iguais, além das correções de arranque e de Wi-Fi acima.
 
 ## [9.259] - 2026-12-11
 
