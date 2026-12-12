@@ -374,6 +374,11 @@ public:
   long waterAmplitude = 0;
   unsigned long waterWindowStart = 0ul;
   unsigned long waterLastTurn = 0ul;
+  /** The last two crossings of the trigger, in either direction. A turn of the
+   *  dial gives one rising and one falling crossing, half a litre apart, so the
+   *  flow can be measured from half a turn instead of waiting for a whole one. */
+  unsigned long waterLastEdge = 0ul;
+  unsigned long waterEdgeBefore = 0ul;
   /** When the total was last announced. A meter with the tap shut produces no
    *  turns, so without a heartbeat the panel and Home Assistant would show
    *  nothing at all until somebody drew water. */
@@ -528,6 +533,7 @@ public:
   void publishWaterState();
   /** Recompute the counting threshold from the amplitudes seen so far. */
   void updateWaterFloor();
+  bool noteWaterEdge(unsigned long now);
   /** Writes the running total to flash. Rare on purpose. */
   void persistWaterTotal();
 
