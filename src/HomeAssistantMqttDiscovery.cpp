@@ -726,38 +726,46 @@ void addToHomeAssistant(Sensor &s)
     // prerc, preri, paee) pointed at the fixed 32-bit layout; an empty config
     // drops them.
     {
-      const char *retired[] = {"dtp", "paei", "prerc", "preri", "paee"};
-      for (const char *id : retired)
-        publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + id + chip + "/config").c_str(), "", false);
-      struct LpSensor
+      // Everything below lives in flash: on the ESP8266 a static table of
+      // literals is static RAM, and this one cost 768 B (see CHANGELOG).
+      // Each record is name, uniq_id prefix, unit, device class and the
+      // payload key, NUL-terminated and in that order; an empty unit or
+      // device class is left out of the entity. The template is always
+      // "{{value_json.<key>}}", so it is built here instead of stored.
+      static const char kRetiredIds[] PROGMEM = "dtp\0paei\0prerc\0preri\0paee\0";
+      static const char kLpSensors[] PROGMEM =
+          "LP Import\0lpimport\0Wh\0\0lpImport\0"
+          "LP Export\0lpexport\0Wh\0\0lpExport\0"
+          "LP Reactive +Ri\0lpri\0varh\0\0lpReactiveRi\0"
+          "LP Reactive +Rc\0lprc\0varh\0\0lpReactiveRc\0"
+          "LP Reactive -Ri\0lprineg\0varh\0\0lpReactiveRiNeg\0"
+          "LP Reactive -Rc\0lprcneg\0varh\0\0lpReactiveRcNeg\0"
+          "LP Voltage\0lpvoltage\0V\0voltage\0lpVoltage\0"
+          "LP Voltage L1\0lpvoltagel1\0V\0voltage\0lpVoltageL1\0"
+          "LP Voltage L2\0lpvoltagel2\0V\0voltage\0lpVoltageL2\0"
+          "LP Voltage L3\0lpvoltagel3\0V\0voltage\0lpVoltageL3\0"
+          "LP GMT\0lpgmt\0\0\0lpGmt\0"
+          "LP AMR\0lpamr\0\0\0lpAmr\0";
+      for (const char *id = kRetiredIds; pgm_read_byte(id) != 0; id += strlen_P(id) + 1)
+        publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + FPSTR(id) + chip + "/config").c_str(), "", false);
+      const char *cursor = kLpSensors;
+      while (pgm_read_byte(cursor) != 0)
       {
-        const char *name;
-        const char *id;
-        const char *unit;
-        const char *deviceClass;
-        const char *tpl;
-      };
-      static const LpSensor lpSensors[] = {
-          {"LP Import", "lpimport", "Wh", nullptr, "{{value_json.lpImport}}"},
-          {"LP Export", "lpexport", "Wh", nullptr, "{{value_json.lpExport}}"},
-          {"LP Reactive +Ri", "lpri", "varh", nullptr, "{{value_json.lpReactiveRi}}"},
-          {"LP Reactive +Rc", "lprc", "varh", nullptr, "{{value_json.lpReactiveRc}}"},
-          {"LP Reactive -Ri", "lprineg", "varh", nullptr, "{{value_json.lpReactiveRiNeg}}"},
-          {"LP Reactive -Rc", "lprcneg", "varh", nullptr, "{{value_json.lpReactiveRcNeg}}"},
-          {"LP Voltage", "lpvoltage", "V", "voltage", "{{value_json.lpVoltage}}"},
-          {"LP Voltage L1", "lpvoltagel1", "V", "voltage", "{{value_json.lpVoltageL1}}"},
-          {"LP Voltage L2", "lpvoltagel2", "V", "voltage", "{{value_json.lpVoltageL2}}"},
-          {"LP Voltage L3", "lpvoltagel3", "V", "voltage", "{{value_json.lpVoltageL3}}"},
-          {"LP GMT", "lpgmt", nullptr, nullptr, "{{value_json.lpGmt}}"},
-          {"LP AMR", "lpamr", nullptr, nullptr, "{{value_json.lpAmr}}"},
-      };
-      for (const LpSensor &sensor : lpSensors)
-      {
-        object["name"] = sensor.name;
-        object["uniq_id"] = String(sensor.id) + chip;
-        if (sensor.unit != nullptr)
+        const String name = FPSTR(cursor);
+        cursor += name.length() + 1;
+        const String id = FPSTR(cursor);
+        cursor += id.length() + 1;
+        const String unit = FPSTR(cursor);
+        cursor += unit.length() + 1;
+        const String deviceClass = FPSTR(cursor);
+        cursor += deviceClass.length() + 1;
+        const String key = FPSTR(cursor);
+        cursor += key.length() + 1;
+        object["name"] = name;
+        object["uniq_id"] = id + chip;
+        if (unit.length() > 0)
         {
-          object["unit_of_meas"] = sensor.unit;
+          object["unit_of_meas"] = unit;
           object["stat_cla"] = "measurement";
         }
         else
@@ -765,11 +773,11 @@ void addToHomeAssistant(Sensor &s)
           object.remove("unit_of_meas");
           object.remove("stat_cla");
         }
-        if (sensor.deviceClass != nullptr)
-          object["dev_cla"] = sensor.deviceClass;
+        if (deviceClass.length() > 0)
+          object["dev_cla"] = deviceClass;
         else
           object.remove("dev_cla");
-        object["val_tpl"] = sensor.tpl;
+        object["val_tpl"] = "{{value_json." + key + "}}";
         objectStr.clear();
         serializeJson(object, objectStr);
         publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);

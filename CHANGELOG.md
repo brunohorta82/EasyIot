@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- `ESP8266-HAN_RELEASE`: a RAM estática volta a 40 784 B (a 9.267 tinha 41 604 B, +768 B sobre a 9.266). A tabela das entidades LP do Home Assistant passou de literais em RAM para flash (PROGMEM); as entidades, os `uniq_id` e os payloads de discovery são os mesmos. `ESP8266_RELEASE` não muda.
+
 ## [9.267] - 2026-12-12
 
 ### Fixed
