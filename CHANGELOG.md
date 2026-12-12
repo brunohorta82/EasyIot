@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Deye three-phase, house load (regression from 9.262 / #187): the house load was taken from the UPS registers (0x0280..0x0283), which are only the backup-port circuits. On the house SUN-10K they read 20-38 W all week while the house drew 0.3-6 kW, so the OnOfre «Casa ao vivo» card and the Home Assistant `load_power` showed ~50 W with the house at 2.5 kW (after the bridge updated to 9.262+). The load is now the inverter AC output plus the grid CT (positive = buying, negative = selling), floored at the UPS load and never negative; the per-phase load follows the same rule, and with the inverter and the CT both at 0 it falls back to the UPS total, its phase sum, then the old 0x028D register. A week of hourly means from the real inverter: inverter + CT and the 9.247 `load_power` agree within ~1 %. Wi-Fi (Solarman) and BLE bridges share the decoder. Tests: `tools/test_solarman_v5.cpp`, `tools/test_deye_ble.cpp`.
+
+### Para testers
+
+- Inversor Deye trifásico: a carga da casa deixa de aparecer a ~50 W com a casa a gastar kW. Passa a ser a saída do inversor mais o que vem da rede (menos o que se injeta), como era antes da 9.262.
+
 ## [9.264] - 2026-12-12
 
 ### Fixed

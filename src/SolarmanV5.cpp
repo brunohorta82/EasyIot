@@ -131,6 +131,22 @@ private:
   size_t blockCount_;
   const uint16_t *registers_;
 };
+// What the whole house draws on a three-phase inverter, in W. `inverter` is
+// the AC output (backup port plus grid-side circuits), `ct` the grid CT
+// (positive = buying), `ups` the backup-port load, `legacy` the old
+// "Load Consumption" register. With nothing measured on the inverter and the
+// CT the house is the backup port alone (or the legacy figure); otherwise it
+// is inverter + CT, never below the UPS and never negative.
+int32_t houseLoad(int32_t inverter, int32_t ct, int32_t ups, int32_t legacy)
+{
+  if (inverter == 0 && ct == 0)
+    return ups != 0 ? ups : legacy;
+  int32_t load = inverter + ct;
+  if (load < ups)
+    load = ups;
+  return load < 0 ? 0 : load;
+}
+
 } // namespace
 
 uint16_t modbusCrc16(const uint8_t *data, size_t length)
@@ -372,18 +388,21 @@ bool decodeDeye(DeyeModel model, const uint16_t *registers, size_t count,
     d.dcTemperature = r.temperature(0x021C);
     d.acTemperature = r.temperature(0x021D);
     d.batteryTemperature = r.temperature(0x024A);
-    // House load. ha-solarman deye_p3 reads it from the UPS ("Load UPS")
-    // registers 0x0280..0x0282 (L1..L3) and 0x0283 (total), as the home
-    // installation's HA does. The older SG04LP3 / SG05LP3 map used 0x028A..0x028D
-    // ("Load Consumption", hidden in deye_p3), which can read 0 on some inverters
-    // while the house draws power. The UPS figures win; 0x028A..0x028D stay as the
-    // fallback when every UPS register is 0.
+    // House load. The UPS registers 0x0280..0x0283 are only the backup-port
+    // circuits: on the home SUN-10K they read 20-38 W all week while the house
+    // drew 0.3-6 kW. What the whole house draws is the inverter's AC output
+    // (it feeds the backup port and the grid-side circuits) plus whatever the
+    // grid CT adds (positive = buying, negative = selling). One week of hourly
+    // means from the real inverter: that sum and the old 0x028D total agree
+    // within ~1 %. The house can never draw less than the UPS, so the UPS
+    // figure is the floor; 0x028A..0x028D stay as the fallback when the
+    // inverter and CT registers are all 0.
     int16_t ups[3];
     for (uint16_t p = 0; p < 3; p++)
       ups[p] = r.s16(0x0280 + p);
     const int16_t upsTotal = r.s16(0x0283);
     const int32_t upsSum = static_cast<int32_t>(ups[0]) + ups[1] + ups[2];
-    const bool upsLoad = upsTotal != 0 || upsSum != 0;
+    const int32_t upsAll = upsTotal != 0 ? upsTotal : upsSum;
     for (uint16_t p = 0; p < 3; p++)
     {
       d.gridVoltage[p] = r.u16(0x0256 + p) / 10.0;
@@ -392,7 +411,7 @@ bool decodeDeye(DeyeModel model, const uint16_t *registers, size_t count,
       d.outputVoltage[p] = r.u16(0x0273 + p) / 10.0;
       d.inverterPower[p] = r.s16(0x0279 + p);
       d.loadVoltage[p] = r.u16(0x0284 + p) / 10.0;
-      d.loadPower[p] = upsLoad ? ups[p] : r.s16(0x028A + p);
+      d.loadPower[p] = houseLoad(d.inverterPower[p], d.externalCtPower[p], ups[p], r.s16(0x028A + p));
     }
     d.hasInternalCt = true;
     d.internalCtPower = r.s16(0x025F);
@@ -422,7 +441,7 @@ bool decodeDeye(DeyeModel model, const uint16_t *registers, size_t count,
     out.frequency = r.u16(0x0261) / 100.0;
     // External CT total: positive = buying from the grid, negative = selling.
     out.grid = r.s16(0x026B);
-    out.load = upsTotal != 0 ? upsTotal : (upsSum != 0 ? upsSum : r.s16(0x028D));
+    out.load = houseLoad(d.inverterPowerTotal, d.externalCtPowerTotal, upsAll, r.s16(0x028D));
     out.pv = static_cast<int32_t>(r.u16(0x02A0)) + r.u16(0x02A1) +
              r.u16(0x02A2) + r.u16(0x02A3);
   }
