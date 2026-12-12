@@ -1503,9 +1503,9 @@ void Sensor::loop()
       if (!hanPacer.pass->has(hanpace::Step::CLOCK))
         obj["status"] = hanClockError(hanPacer.pass->clockResult);
 #ifdef HAN_METER_AUTODETECT
-      hanpace::render(*hanPacer.pass, obj, hanpace::WithPhases());
+      hanpace::render(*hanPacer.pass, hanPacer.profile, obj, hanpace::WithPhases());
 #else
-      hanpace::render(*hanPacer.pass, obj, hanpace::SinglePhaseOnly());
+      hanpace::render(*hanPacer.pass, hanPacer.profile, obj, hanpace::SinglePhaseOnly());
 #endif
       // Escalate once, after the pass, never in the middle of it: an error
       // pauses this loop, and a pass paused half-way would publish stale data.

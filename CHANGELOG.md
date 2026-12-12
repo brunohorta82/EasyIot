@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- HAN load profile (diagrama de carga): E-Redes meters that took the newer profile firmware mix 32-bit measurement IDs (9 import, 10 export, 11–14 reactive) with 16-bit ones (20 import, 24 export, 28/32/36/40 reactive, 45–48 voltage). The reader asked function 0x44 for column index 6 and always joined the answer into four 32-bit numbers, so a 16-bit entry came out as two columns glued together. It now reads register 0x0080 once (the fourteen configured IDs) and each column at that ID's width. Index 0 — every configured column, DEF-C44-509 — is the request; a meter that refuses it with exception 0x82 is asked through index 6, the previous request. The clock and the AMR byte are still published when the map was not read; the values are not. The odd byte count of a 0x44 answer no longer drops the last column. MQTT keys are `lpDate`, `lpGmt`, `lpAmr`, `lpImport`, `lpExport`, `lpReactiveRi` / `Rc` / `RiNeg` / `RcNeg`, `lpVoltage` (+ L1–L3) and `lpIds`. Home Assistant discovery uses the `LP` prefix, Wh (varh for reactive, V for voltage) and `measurement` without `device_class: energy`, which is not valid for an interval. The old `dtp` / `paei` / `prerc` / `preri` / `paee` entities are removed. Totalizer kWh counters are unchanged. `ESP8266-HAN_RELEASE` links at 41,604 B static RAM (limit 50,000; .data 1,644 + .rodata 9,152 + .bss 30,808) and 750,657 B flash.
+
+### Para testers
+
+- No contador E-Redes, o diagrama de carga (intervalos de 15 min) passa a aparecer com o prefixo LP, em Wh, e deixa de misturar dois valores de 16 bits num só. A energia total do contador (kWh) não muda.
+- No Home Assistant, as entidades antigas «Active Energy Import/Export» e «Reactive Energy» do diagrama são substituídas pelas LP. Se alguma antiga ficar pendurada, apaguem-na.
+
 ## [9.266] - 2026-12-12
 
 ### Fixed

@@ -27,6 +27,7 @@ Arduino library for communicating with Modbus slaves over RS232/485 (via RTU pro
 
 /* _____PROJECT INCLUDES_____________________________________________________ */
 #include "ModbusMaster.h"
+#include "HanLoadProfile.h"
 
 /* _____GLOBAL VARIABLES_____________________________________________________ */
 
@@ -867,27 +868,14 @@ uint8_t ModbusMaster::ModbusMasterTransaction(uint8_t u8MBFunction)
       break;
 
     case ku8MBReadLastProfile:
-      // load bytes into word; response bytes are ordered H, L, H, L, ...
-      for (i = 0; i < (u8ModbusADU[2] >> 1); i++)
+      // The AMR status is one byte, so the byte count is odd and (count >> 1)
+      // drops the last value. unpackLastProfile keeps that word and will not
+      // read the CRC or past ku8MaxBufferSize. available() stays the last index.
       {
-        if (i < ku8MaxBufferSize)
-        {
-          //
-          if (i < 6)
-          {
-            _u16ResponseBuffer[i] = word(u8ModbusADU[2 * i + 3], u8ModbusADU[2 * i + 4]);
-          }
-          else if (i == 6)
-          {
-            _u16ResponseBuffer[i] = word(0, u8ModbusADU[2 * i + 3]);
-          }
-          else
-          {
-            _u16ResponseBuffer[i] = word(u8ModbusADU[2 * i + 2], u8ModbusADU[2 * i + 3]);
-          }
-          //
-        }
-        _u8ResponseBufferLength = i;
+        const uint8_t count = hanload::unpackLastProfile(u8ModbusADU, u8ModbusADUSize, _u16ResponseBuffer,
+                                                         ku8MaxBufferSize);
+        if (count > 0)
+          _u8ResponseBufferLength = static_cast<uint8_t>(count - 1u);
       }
       break;
     }

@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """The HAN reading's JSON keys must be the ones Home Assistant is told to read.
 
-Two keys went out as "reactiveEnergyRI)" and "activeEnergyExport)" while the
-discovery templates read value_json.reactiveEnergyRI and
-value_json.activeEnergyExport, so those two entities never got a value.
+Load-profile columns are published as lp* (Wh or varh). The old fixed-layout
+keys are not published, and discovery must not ask for them.
 """
 
 from __future__ import annotations
@@ -27,7 +26,10 @@ def case_block(source: str, label: str) -> str:
 # The meter's fields are written by hanpace::render() (include/HanPace.h); the
 # board's own (status, errorCount, signal, comm...) by the reader in Sensors.cpp.
 PACE = (ROOT / "include" / "HanPace.h").read_text()
+PROFILE = (ROOT / "include" / "HanLoadProfile.h").read_text()
+# Column names are chosen in key(), not written as obj["lpImport"].
 PUBLISHED = set(re.findall(r'obj\["([^"]+)"\]', case_block(SENSORS, "HAN") + PACE))
+PUBLISHED.update(re.findall(r'return "([^"]+)"', PROFILE[PROFILE.index("inline const char *key("):]))
 READ_BY_HA = set(re.findall(r"value_json\.(\w+)", case_block(DISCOVERY, "HAN")))
 
 
@@ -41,9 +43,27 @@ class HanMetricsKeysTests(unittest.TestCase):
         missing = sorted(READ_BY_HA - PUBLISHED)
         self.assertEqual(missing, [], "HA entities that would never get a value")
 
-    def test_the_two_energy_registers_are_published(self) -> None:
-        self.assertIn("reactiveEnergyRI", PUBLISHED)
-        self.assertIn("activeEnergyExport", PUBLISHED)
+    def test_load_profile_keys_are_prefixed_and_discoverable(self) -> None:
+        for key in ("lpDate", "lpGmt", "lpAmr", "lpImport", "lpExport", "lpReactiveRi", "lpReactiveRc",
+                    "lpReactiveRiNeg", "lpReactiveRcNeg", "lpVoltage", "lpVoltageL1", "lpIds"):
+            self.assertIn(key, PUBLISHED)
+        retired = {"dateProfile", "amr", "activeEnergyImport", "reactiveEnergyRC", "reactiveEnergyRI",
+                   "activeEnergyExport"}
+        self.assertTrue(retired.isdisjoint(PUBLISHED))
+        han = case_block(DISCOVERY, "HAN")
+        for key in retired:
+            self.assertNotIn(f"value_json.{key}", han)
+        table = han[han.index("static const LpSensor"):han.index("for (const LpSensor")]
+        self.assertIn('"Wh"', table)
+        self.assertIn('"varh"', table)
+        self.assertIn('"V"', table)
+        self.assertNotIn("kWh", table)
+        self.assertNotIn("energy", table)
+        loop = han[han.index("for (const LpSensor"):han.index('object["name"] = "Signal"')]
+        self.assertIn('object["stat_cla"] = "measurement"', loop)
+        self.assertIn('object.remove("dev_cla")', loop)
+        self.assertIn("value_json.lpImport", han)
+        self.assertIn("value_json.lpVoltage", han)
 
 
 if __name__ == "__main__":
