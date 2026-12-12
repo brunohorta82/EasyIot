@@ -29,6 +29,9 @@ void bleProvDebugStart();
 #include "ConfigOnofre.h"
 #include "WebServer.h"
 #include "SetupPortal.h"
+#ifdef ESP32
+#include "ApChoice.h"
+#endif
 #ifdef ESP8266
 #include "OtaBootRetry.h"
 #endif
@@ -198,6 +201,52 @@ void setStationScanStrongest(bool strongest)
   WiFi.setScanMethod(strongest ? WIFI_ALL_CHANNEL_SCAN : WIFI_FAST_SCAN);
   WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
 }
+
+// Leaving the choice of AP to the driver was not enough on a real board: an
+// SP803E on 9.260, with the sweep above, still joined an AP on channel 1 at
+// -75 dBm while one of the same SSID answered at -54 dBm on channel 6. So
+// every join now names its AP: a scan of our own, the strongest BSSID of the
+// SSID, and a join to that BSSID on its channel. These two are shared by the
+// JustWifi path and the Bluetooth (WiFiProv) path below.
+namespace
+{
+// The strongest sighting of `ssid` in the scan that just finished.
+apchoice::Choice chooseFromScan(const char *ssid)
+{
+  const int16_t total = WiFi.scanComplete();
+  return apchoice::pick(total > 0 ? total : 0, [ssid](int i, apchoice::Sighting &sighting) {
+    if (WiFi.SSID(i) != ssid)
+      return false;
+    const uint8_t *bssid = WiFi.BSSID(i);
+    if (bssid == nullptr)
+      return false;
+    memcpy(sighting.bssid, bssid, sizeof(sighting.bssid));
+    sighting.channel = WiFi.channel(i);
+    sighting.rssi = WiFi.RSSI(i);
+    return true;
+  });
+}
+
+// «wifi escolhido AA:BB:CC:DD:EE:FF ch6 -54dBm (melhor de 3)» and the best of
+// the others, so the cloud's device log shows which AP was picked and what it
+// beat. Two lines: one would not fit the log's 88-byte line.
+void logChoice(const apchoice::Choice &choice, const char *ssid)
+{
+  if (choice.count == 0)
+  {
+    deviceLog("wifi %s nao visto no scan: liga sem bssid", ssid);
+    return;
+  }
+  char bssid[18];
+  apchoice::formatBssid(choice.best.bssid, bssid, sizeof(bssid));
+  deviceLog("wifi escolhido %s ch%d %ddBm (melhor de %d)", bssid, (int)choice.best.channel,
+            (int)choice.best.rssi, choice.count);
+  if (choice.count < 2)
+    return;
+  apchoice::formatBssid(choice.runnerUp.bssid, bssid, sizeof(bssid));
+  deviceLog("wifi seguinte %s ch%d %ddBm", bssid, (int)choice.runnerUp.channel, (int)choice.runnerUp.rssi);
+}
+} // namespace
 #endif
 
 #if defined(ESP32) && !defined(LEGACY_PROVISON)
@@ -371,25 +420,8 @@ static void drainPendingLegacyCredentials()
   config.endFeatureAccess();
 }
 
-void reloadWiFiConfig()
+static void addSavedNetwork(const WiFiConfigSnapshot &snapshot)
 {
-  WiFiConfigSnapshot snapshot;
-  if (!takeWiFiConfigSnapshot(snapshot))
-  {
-    config.requestReloadWifi();
-    return;
-  }
-
-  jw.disconnect();
-#ifdef ESP32
-  // JustWifi joins with WiFi.begin(ssid, pass), no BSSID: the strongest AP of
-  // the SSID has to come from the station's own scan.
-  setStationScanStrongest(true);
-#endif
-  jw.setHostname(snapshot.nodeId);
-  jw.cleanNetworks();
-  jw.setSoftAP(getApName(snapshot).c_str(), snapshot.accessPointPassword);
-
   if (strlen(snapshot.wifiSecret) > 0)
   {
     if (snapshot.dhcp)
@@ -405,6 +437,143 @@ void reloadWiFiConfig()
   {
     jw.addNetwork(snapshot.wifiSSID);
   }
+}
+
+#ifdef ESP32
+// JustWifi's scan mode makes the explicit join on these builds: before every
+// join, the reconnects after a dropped link included, it scans without
+// blocking the loop, keeps the strongest BSSID of the saved SSID
+// (JustWifi::_populate) and calls WiFi.begin(ssid, pass, channel, bssid)
+// (JustWifi::_doSTA). Nothing is pinned for longer than that one join.
+//
+// Two cases end in one plain join by SSID, as before 9.261: the scan did not
+// see the SSID (a hidden network, or one out of range) and the join to the
+// chosen BSSID failed. Left to JustWifi, both would open the setup AP and
+// wait a minute instead. The callbacks run inside jw.loop(); the switch is
+// made by applyPlainJoin() right after it, on the same task.
+namespace plainjoin
+{
+enum State : uint8_t
+{
+  NONE,
+  REQUESTED, // a scan or a join to a BSSID failed; switch on the next pass
+  ACTIVE,    // the plain join is queued or running
+  ENDING,    // it finished either way; back to scan mode
+};
+State state = NONE;
+bool lastJoinPinned = false;
+// How long JustWifi idles before the plain join: just past its fallback step.
+constexpr unsigned long kDelayMs = 100;
+} // namespace plainjoin
+
+// What the scan mode needs between JustWifi callbacks: the saved network (to
+// add it again without the BSSID of the scan) and the last scan's pick.
+static WiFiConfigSnapshot savedNetwork;
+static apchoice::Choice lastScan;
+static bool lastScanRead = false;
+
+static void setScanJoin(bool scan)
+{
+  jw.enableScan(scan);
+  jw.enableAPFallback(scan);
+  if (scan)
+    jw.setReconnectTimeout();
+  else
+    jw.setReconnectTimeout(plainjoin::kDelayMs);
+}
+
+static void applyPlainJoin()
+{
+  if (plainjoin::state == plainjoin::REQUESTED)
+  {
+    // JustWifi goes through its fallback step next: with the fallback off it
+    // opens no AP and is back for the join kDelayMs later, scan off.
+    setScanJoin(false);
+    // Added again, the network loses the channel and BSSID the scan stored in
+    // it: with them JustWifi would join that same BSSID again.
+    jw.cleanNetworks();
+    addSavedNetwork(savedNetwork);
+    plainjoin::state = plainjoin::ACTIVE;
+  }
+  else if (plainjoin::state == plainjoin::ENDING)
+  {
+    // Before JustWifi's next step: after a failed plain join it then opens the
+    // setup AP and retries in a minute, as it always did.
+    setScanJoin(true);
+    plainjoin::state = plainjoin::NONE;
+  }
+}
+
+static void trackScanJoin(justwifi_messages_t code, const char *parameter)
+{
+  switch (code)
+  {
+  case MESSAGE_SCANNING:
+    lastScanRead = false;
+    break;
+  case MESSAGE_FOUND_NETWORK:
+    // Sent once per network while the results still exist; read them all on
+    // the first one.
+    if (!lastScanRead)
+    {
+      lastScan = chooseFromScan(savedNetwork.wifiSSID);
+      lastScanRead = true;
+    }
+    break;
+  case MESSAGE_NO_NETWORKS:
+  case MESSAGE_NO_KNOWN_NETWORKS:
+    deviceLog("wifi %s nao visto no scan: liga sem bssid", savedNetwork.wifiSSID);
+    plainjoin::state = plainjoin::REQUESTED;
+    break;
+  case MESSAGE_CONNECTING:
+    // JustWifi's text starts with «BSSID:» when it joins a scanned BSSID and
+    // with «SSID:» when it joins by name only.
+    plainjoin::lastJoinPinned = parameter != nullptr && strncmp(parameter, "BSSID", 5) == 0;
+    if (plainjoin::lastJoinPinned && lastScanRead)
+      logChoice(lastScan, savedNetwork.wifiSSID);
+    break;
+  case MESSAGE_CONNECT_FAILED:
+    if (plainjoin::lastJoinPinned)
+    {
+      deviceLog("wifi falhou no AP escolhido: liga sem bssid");
+      plainjoin::state = plainjoin::REQUESTED;
+    }
+    else if (plainjoin::state == plainjoin::ACTIVE)
+      plainjoin::state = plainjoin::ENDING;
+    break;
+  default:
+    break;
+  }
+  // Kept out of the switch: the source contracts take infoCallback()'s case
+  // for this message as the first one in the file.
+  if (code == MESSAGE_CONNECTED && plainjoin::state == plainjoin::ACTIVE)
+    plainjoin::state = plainjoin::ENDING;
+}
+#endif
+
+void reloadWiFiConfig()
+{
+  WiFiConfigSnapshot snapshot;
+  if (!takeWiFiConfigSnapshot(snapshot))
+  {
+    config.requestReloadWifi();
+    return;
+  }
+
+  jw.disconnect();
+#ifdef ESP32
+  // A join by SSID only (a hidden network, or a BSSID that failed) still gets
+  // the driver's sweep sorted by signal.
+  setStationScanStrongest(true);
+  savedNetwork = snapshot;
+  lastScanRead = false;
+  plainjoin::state = plainjoin::NONE;
+  setScanJoin(true);
+#endif
+  jw.setHostname(snapshot.nodeId);
+  jw.cleanNetworks();
+  jw.setSoftAP(getApName(snapshot).c_str(), snapshot.accessPointPassword);
+  addSavedNetwork(snapshot);
 }
 void infoWifi()
 {
@@ -455,7 +624,12 @@ static bool justWifiJoinActive = false;
 
 bool justWifiJoinInProgress()
 {
+#ifdef ESP32
+  // The scan before the join, and the gap before a plain join, belong to it.
+  return justWifiJoinActive || plainjoin::state != plainjoin::NONE;
+#else
   return justWifiJoinActive;
+#endif
 }
 
 void infoCallback(justwifi_messages_t code, char *parameter)
@@ -464,6 +638,13 @@ void infoCallback(justwifi_messages_t code, char *parameter)
     justWifiJoinActive = true;
   else if (code == MESSAGE_CONNECTED || code == MESSAGE_CONNECT_FAILED || code == MESSAGE_DISCONNECTED)
     justWifiJoinActive = false;
+#ifdef ESP32
+  if (code == MESSAGE_SCANNING)
+    justWifiJoinActive = true;
+  else if (code == MESSAGE_NO_NETWORKS || code == MESSAGE_NO_KNOWN_NETWORKS)
+    justWifiJoinActive = false;
+  trackScanJoin(code, parameter);
+#endif
 
   switch (code)
   {
@@ -640,37 +821,220 @@ void refreshMDNS()
 bool wifiLowLevelInit(bool persistent);
 #endif
 
-// A provisioned board reconnects through WiFiProv, which calls WiFi.begin()
-// with no arguments: the driver joins with the stored configuration, and the
-// provisioning manager stores WIFI_FAST_SCAN (first AP of the SSID found from
-// channel 1 up). Turn the stored one into a full sweep sorted by signal before
-// WiFiProv reads it. Written once; later boots find it already set. A board
-// that is not provisioned yet has no SSID and is left alone.
-static void preferStrongestStoredAp()
+// A provisioned board joins through WiFiProv, which calls WiFi.begin() with no
+// arguments: the driver joins with the station config it holds. Here that
+// config names the AP: before every join (the first one at boot, and each one
+// after a dropped link) the board scans for its SSID, picks the strongest
+// BSSID and puts it, with its channel, in the config. The scan asks for the
+// SSID by name, so a hidden network answers too; one the scan did not find is
+// joined by SSID only, and so is the next try after a join to a BSSID failed.
+// The core's own reconnect is turned off: it would rejoin the pinned BSSID.
+//
+// The pin lives in RAM only (WIFI_STORAGE_RAM after boot): the copy in flash
+// stays SSID-only, with the sweep sorted by signal, so a rollback to an older
+// image never inherits a BSSID it would hold on to after that AP is gone.
+// A board that is not provisioned yet has no SSID and is left alone; its
+// first join is the provisioning manager's.
+namespace stajoin
+{
+enum State : uint8_t
+{
+  OFF,       // not provisioned at boot: WiFiProv and the core own the station
+  JOINING,   // WiFi.begin() issued
+  CONNECTED, // has an IP
+  WAITING,   // before the next scan or plain join
+  SCANNING,  // async scan for the SSID running
+};
+State state = OFF;
+uint32_t since = 0;
+uint32_t waitMs = 0;
+bool pinned = false;
+bool plainNext = false;
+uint8_t failures = 0;
+// A join, as long as JustWifi gives one on the other builds.
+constexpr uint32_t kJoinTimeoutMs = 20000;
+constexpr uint32_t kScanTimeoutMs = 15000;
+// The core's default dwell; an active scan stays at least 100 ms a channel.
+constexpr uint32_t kScanMsPerChannel = 300;
+} // namespace stajoin
+
+static bool readStationConfig(wifi_config_t &conf)
+{
+  return esp_wifi_get_config(WIFI_IF_STA, &conf) == ESP_OK && conf.sta.ssid[0] != '\0';
+}
+
+static void stationSsid(const wifi_config_t &conf, char (&ssid)[33])
+{
+  memcpy(ssid, conf.sta.ssid, 32);
+  ssid[32] = '\0';
+}
+
+// The station config with the chosen AP, or with none (SSID only).
+static void pinStation(wifi_config_t &conf, const apchoice::Choice *choice)
+{
+  conf.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+  conf.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+  if (choice != nullptr && choice->count > 0)
+  {
+    conf.sta.bssid_set = 1;
+    memcpy(conf.sta.bssid, choice->best.bssid, sizeof(conf.sta.bssid));
+    conf.sta.channel = (uint8_t)choice->best.channel;
+  }
+  else
+  {
+    conf.sta.bssid_set = 0;
+    memset(conf.sta.bssid, 0, sizeof(conf.sta.bssid));
+    conf.sta.channel = 0;
+  }
+  stajoin::pinned = choice != nullptr && choice->count > 0;
+}
+
+static void startStationJoin(const apchoice::Choice *choice)
+{
+  wifi_config_t conf;
+  if (readStationConfig(conf))
+  {
+    pinStation(conf, choice);
+    esp_wifi_set_config(WIFI_IF_STA, &conf);
+    WiFi.begin();
+  }
+  stajoin::state = stajoin::JOINING;
+  stajoin::since = millis();
+}
+
+static void waitStation(uint32_t ms)
+{
+  stajoin::state = stajoin::WAITING;
+  stajoin::since = millis();
+  stajoin::waitMs = ms;
+}
+
+// Boot: the same scan and pick, blocking (about 1.3-4 s, before anything else
+// runs), so WiFiProv's WiFi.begin() already joins the chosen AP. Returns
+// whether the board is provisioned.
+static bool chooseStationApAtBoot()
 {
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
-  // What beginProvision() does first anyway; it skips it once done.
+  // What beginProvision() does first anyway; it skips it once done. It also
+  // starts the station, which the scan needs.
   WiFiProv.initProvision(WIFI_PROV_SCHEME_BLE, ONOFRE_PROV_SCHEME_HANDLER, false);
 #else
   // What beginProvision() does first anyway; a second call does nothing.
   if (!wifiLowLevelInit(true))
-    return;
+    return false;
 #endif
   wifi_config_t conf;
-  if (esp_wifi_get_config(WIFI_IF_STA, &conf) != ESP_OK || conf.sta.ssid[0] == '\0')
+  if (!readStationConfig(conf))
+    return false;
+  // The copy in flash: SSID only, swept and sorted by signal (as 9.260 wrote
+  // it). Everything below stays in RAM.
+  if (conf.sta.scan_method != WIFI_ALL_CHANNEL_SCAN || conf.sta.sort_method != WIFI_CONNECT_AP_BY_SIGNAL ||
+      conf.sta.bssid_set || conf.sta.channel != 0)
+  {
+    pinStation(conf, nullptr);
+    esp_wifi_set_config(WIFI_IF_STA, &conf);
+  }
+  esp_wifi_set_storage(WIFI_STORAGE_RAM);
+
+  char ssid[33];
+  stationSsid(conf, ssid);
+  const int16_t found = WiFi.scanNetworks(false, false, false, stajoin::kScanMsPerChannel, 0, ssid);
+  const apchoice::Choice choice = found > 0 ? chooseFromScan(ssid) : apchoice::Choice();
+  WiFi.scanDelete();
+  logChoice(choice, ssid);
+  pinStation(conf, &choice);
+  esp_wifi_set_config(WIFI_IF_STA, &conf);
+  return true;
+}
+
+static void loopStationJoin()
+{
+  using namespace stajoin;
+  const uint32_t elapsed = millis() - since;
+  switch (state)
+  {
+  case OFF:
     return;
-  if (conf.sta.scan_method == WIFI_ALL_CHANNEL_SCAN && conf.sta.sort_method == WIFI_CONNECT_AP_BY_SIGNAL &&
-      !conf.sta.bssid_set)
-    return;
-  conf.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
-  conf.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
-  // A stored BSSID would pin the board to one AP of the SSID.
-  conf.sta.bssid_set = 0;
-  const esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &conf);
-  (void)err;
-#ifdef DEBUG_ONOFRE
-  Log.notice("%s stored station scan: all channels, by signal (%d)" CR, tags::wifi, (int)err);
-#endif
+  case JOINING:
+    if (WiFi.isConnected())
+    {
+      state = CONNECTED;
+      failures = 0;
+      deviceLogP(PSTR("wifi ligado %s ch%d %ddBm ip %s bssid %s"), WiFi.SSID().c_str(), WiFi.channel(), WiFi.RSSI(),
+                 WiFi.localIP().toString().c_str(), WiFi.BSSIDstr().c_str());
+    }
+    else if (elapsed > kJoinTimeoutMs)
+    {
+      WiFi.disconnect();
+      if (pinned)
+      {
+        deviceLog("wifi falhou no AP escolhido: liga sem bssid");
+        plainNext = true;
+        waitStation(0);
+      }
+      else
+      {
+        // 5 s, 10 s, 20 s, 40 s, then a minute between rounds.
+        const uint32_t backoff = failures >= 4 ? 60000UL : 5000UL << failures;
+        if (failures < 255)
+          failures++;
+        waitStation(backoff);
+      }
+    }
+    break;
+  case CONNECTED:
+    if (!WiFi.isConnected())
+    {
+      deviceLog("wifi desligado");
+      // The link dropped: choose again, the AP it was on may be gone.
+      waitStation(1000);
+    }
+    break;
+  case WAITING:
+    if (elapsed < waitMs)
+      break;
+    if (plainNext)
+    {
+      plainNext = false;
+      startStationJoin(nullptr);
+      break;
+    }
+    {
+      wifi_config_t conf;
+      if (!readStationConfig(conf))
+      {
+        waitStation(5000);
+        break;
+      }
+      char ssid[33];
+      stationSsid(conf, ssid);
+      const int16_t started = WiFi.scanNetworks(true, false, false, kScanMsPerChannel, 0, ssid);
+      if (started == WIFI_SCAN_FAILED)
+      {
+        // The driver is busy (a join of its own): join by SSID instead.
+        startStationJoin(nullptr);
+        break;
+      }
+      state = SCANNING;
+      since = millis();
+    }
+    break;
+  case SCANNING:
+  {
+    const int16_t found = WiFi.scanComplete();
+    if (found == WIFI_SCAN_RUNNING && elapsed < kScanTimeoutMs)
+      break;
+    wifi_config_t conf;
+    char ssid[33] = {};
+    if (readStationConfig(conf))
+      stationSsid(conf, ssid);
+    const apchoice::Choice choice = found > 0 ? chooseFromScan(ssid) : apchoice::Choice();
+    WiFi.scanDelete();
+    logChoice(choice, ssid);
+    startStationJoin(&choice);
+    break;
+  }
+  }
 }
 
 void beginBleProvison()
@@ -696,8 +1060,15 @@ void beginBleProvison()
       return;
   }
 #endif
-  preferStrongestStoredAp();
+  const bool provisioned = chooseStationApAtBoot();
   WiFiProv.beginProvision(WIFI_PROV_SCHEME_BLE, ONOFRE_PROV_SCHEME_HANDLER, WIFI_PROV_SECURITY_1, Provision::pop, snapshot.provisionId, service_key, uuid, false);
+  if (provisioned)
+  {
+    // From here every join is loopStationJoin()'s, after a scan.
+    WiFi.setAutoReconnect(false);
+    stajoin::state = stajoin::JOINING;
+    stajoin::since = millis();
+  }
   WiFiProv.printQR(snapshot.provisionId, Provision::pop, "ble");
 #ifdef ONOFRE_BLE_PROV_DEBUG
   bleProvDebugStart();
@@ -744,6 +1115,7 @@ void loopWiFi()
   // Complete any provisioning write/save that could not acquire from the ESP
   // event callback. This path is fail-fast too and simply retries next loop.
   drainPendingProvisioningCredentials();
+  loopStationJoin();
 #endif
 
 #if defined(ESP8266) || defined(LEGACY_PROVISON)
@@ -757,6 +1129,9 @@ void loopWiFi()
   // Before jw.loop(): a join it would start is held off in the same pass.
   setupPortalLoop();
   jw.loop();
+#ifdef ESP32
+  applyPlainJoin();
+#endif
   drainPendingLegacyCredentials();
 #if defined(ESP8266)
   MDNS.update();
