@@ -88,7 +88,8 @@ class RuntimePersistenceContracts(unittest.TestCase):
         self.assertIn("reportControlPersistenceFailure(StateOrigin::KNX", knx)
 
     def test_initial_and_discovery_saves_are_explicitly_checked(self) -> None:
-        init = block_after(self.config, r"ConfigOnofre\s*&ConfigOnofre::init\s*\(")
+        # init() holds every first-boot template, so it outgrew the default window.
+        init = block_after(self.config, r"ConfigOnofre\s*&ConfigOnofre::init\s*\(", limit=4000)
         self.assertIn("if (!persist())", init)
         self.assertIn("configuracao inicial nao guardada", init)
         self.assertIn("descoberta PZEM nao guardada", self.config)

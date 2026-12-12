@@ -276,7 +276,8 @@ class HanFlavorEnvs(unittest.TestCase):
     def test_the_other_envs_choose_their_modules_as_before(self) -> None:
         ini = _ini()
         explicit = ("flavor_esp8266_han", "env:ESP8266-HAN_RELEASE", "env:ESP8266-HAN_DEBUG",
-                    "flavor_esp8266") + GENERIC_ESP8266_ENVS
+                    "flavor_esp8266", "flavor_unitc6l_water", "env:ESP32C6_UNITC6L_WATER",
+                    "env:ESP32C6_UNITC6L_WATER_DEBUG") + GENERIC_ESP8266_ENVS
         for section in ini.sections():
             if section in explicit:
                 continue
@@ -403,11 +404,17 @@ class FlavorSymbolCheck(unittest.TestCase):
             self.assertEqual(len(problems), 1, env)
             self.assertIn("module 'irrigation'", problems[0], env)
             self.assertTrue(check_flavor_symbols.check(env, []), env)
-        # Every ESP32-family env of platformio.ini but the Rega is listed.
+        # Every ESP32-family env of platformio.ini but the Rega is listed, or is
+        # an explicit flavor that does not name the scheduler.
         ini = _ini()
         envs = {s[4:] for s in ini.sections() if s.startswith("env:ESP32")}
         envs -= {"ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG"}
-        self.assertLessEqual(envs, set(check_flavor_symbols.WITHOUT_IRRIGATION))
+        explicit = {env for env, flavor in check_flavor_symbols.FLAVORS.items()
+                    if "irrigation" not in flavor.get("modules", {"irrigation"})}
+        self.assertLessEqual(envs, set(check_flavor_symbols.WITHOUT_IRRIGATION) | explicit)
+        for env in explicit & envs:
+            problems = check_flavor_symbols.check(env, ["Irrigation::startPendingZones()"])
+            self.assertTrue(any("module 'irrigation'" in p for p in problems), env)
 
     def test_the_rega_must_carry_the_scheduler(self) -> None:
         for env in ("ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG"):

@@ -987,6 +987,7 @@ void Sensor::loop()
     // of a target never reads anywhere near zero.
     if (value <= 0)
       return;
+    waterLastSample = millis();
 
     if (!waterPrimed)
     {

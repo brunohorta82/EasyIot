@@ -1,5 +1,8 @@
 #include "Features.h"
 #include "ConfigOnofre.h"
+#ifdef UNIT_C6L
+#include "UnitC6LDisplay.h"
+#endif
 #include "CoreWiFi.h"
 #include "Mqtt.h"
 #ifdef WITH_KNX
@@ -278,6 +281,10 @@ ConfigOnofre &ConfigOnofre::init()
     chipIdHex |= ((ESP.getEfuseMac() >> (40 - i)) & 0xff) << i;
   }
   strlcpy(chipId, String(chipIdHex).c_str(), sizeof(chipId));
+  // The Bluetooth name the apps look for (prefix "ONOFRE"). load() sets it
+  // only after reading a stored file, so a board on its very first boot (or
+  // after a reset to defaults) advertised an empty name and no app found it.
+  snprintf(provisionId, sizeof(provisionId), "ONOFRE%s", chipId);
 #endif
   strlcpy(nodeId, chipId, sizeof(nodeId));
   mqttPort = constantsMqtt::defaultPort;
@@ -306,6 +313,12 @@ ConfigOnofre &ConfigOnofre::init()
   // after every flash, so the driver can be read over USB without a network
   // and without anyone picking a template in the panel first.
   templateSelect(Template::TOF_DISTANCE);
+#endif
+#ifdef WATER_METER_MODE
+  // A board sold as a water meter comes up as one: the sensor on its Grove
+  // port, no relays. Its Wi-Fi is set up from the app, so nobody is in the
+  // panel to pick a template first.
+  templateSelect(Template::WATER_METER);
 #endif
 #ifdef IRRIGATION_MODE
   // A dedicated irrigation board should come up as one, the same way HAN_MODE
@@ -2920,8 +2933,9 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
     // Recovery needs an exact hardware family. The historical `mcu` field is
     // also an OTA folder selector and reports C3 as ESP32, so do not overload it.
     root[F("backupVariant")] = currentMcuName();
-#ifdef ESP32C6
+#if defined(ESP32C6) && !defined(UNIT_C6L)
     // Only C6 builds can drive the XIAO's RF switch, so only they offer it.
+    // Not the Unit C6L: its GPIO3 is the I/O expander's interrupt line.
     root["antennaSwitch"] = true;
     root["wifiAntenna"] = wifiAntenna;
 #endif
@@ -3343,6 +3357,11 @@ void ConfigOnofre::loopSensors()
   {
     s.loop();
   }
+#ifdef UNIT_C6L
+  // Under the same lease, so the display reads the meter while nothing can
+  // change the sensor list.
+  unitc6l::displayLoop(sensors);
+#endif
   endFeatureAccess();
 }
 
@@ -3439,7 +3458,7 @@ bool ConfigOnofre::isLoadDefaultsRequested()
 
 void ConfigOnofre::applyAntenna() const
 {
-#ifdef ESP32C6
+#if defined(ESP32C6) && !defined(UNIT_C6L)
   if (wifiAntenna == 0)
     return;
   pinMode(XiaoC6Antenna::RF_SWITCH_ENABLE, OUTPUT);

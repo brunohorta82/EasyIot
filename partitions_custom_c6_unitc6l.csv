@@ -1,0 +1,13 @@
+# M5Stack Unit C6L (Stamp C6LoRa, ESP32-C6 with 16 MB flash), build
+# ESP32C6_UNITC6L_WATER. Two 4 MB slots, so Wi-Fi set-up over Bluetooth fits
+# today and the LoRa link has room later without a new table (changing table
+# needs a USB erase). The stored configuration gets 4 MB under the "spiffs"
+# label LittleFS looks for. The last 3.9 MB (from 0xC20000) are left unused on
+# purpose: a later table can add a partition there without moving these.
+# Name,   Type, SubType, Offset,  Size, Flags
+nvs,      data, nvs,     0x9000,  0x5000,
+otadata,  data, ota,     0xe000,  0x2000,
+app0,     app,  ota_0,   0x10000, 0x400000,
+app1,     app,  ota_1,   0x410000,0x400000,
+spiffs,   data, spiffs,  0x810000,0x400000,
+coredump, data, coredump,0xC10000,0x10000,

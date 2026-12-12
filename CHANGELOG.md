@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- M5Stack Unit C6L (Stamp C6LoRa: ESP32-C6, 16 MB of flash, SX1262 LoRa radio) as a water meter over Wi-Fi: env `ESP32C6_UNITC6L_WATER` (and `ESP32C6_UNITC6L_WATER_DEBUG`, with the logs on USB), OTA variant `ESP32-C6-UNITC6L`, its own partition table (`partitions_custom_c6_unitc6l.csv`, two 4 MB slots). The LDC1612 goes on the Grove port (GPIO5 SDA, GPIO4 SCL), which are the only pins the panel offers. Flavor: `FEATURES_EXPLICIT` with `WITH_WATER_METER` only (no KNX library linked), Wi-Fi set up over Bluetooth (advertised as `ONOFRE<chipId>`, as the apps look for), and a fresh board comes up as a water meter (`WATER_METER_MODE`). Image 1,980,510 B of a 4,194,304 B slot. The LoRa radio is not used yet: at boot it is reset and put into cold sleep with its LNA and antenna switch unpowered (`include/UnitC6L.h`, host test `tools/test_unit_c6l.cpp`). The LoRa link (fallback when Wi-Fi fails) is a later release. No other build changes.
+- Unit C6L display (0.66" SSD1306, 64x48, SPI, set up as M5GFX does for this board): the Wi-Fi signal (four bars and «-67 dBm», or «sem Wi-Fi»), the total in litres in double height («438940 L», or «—» when the LDC1612 has given no reading in the last 5 s) and, while water runs, the flow («12.5 L/min»). Redrawn every 2 s from the sensor loop, never waiting; dims after a minute with nothing changing. Text and pixels in `include/UnitC6LScreen.h`, host test `tools/test_unit_c6l_screen.cpp`.
+
+### Fixed
+
+- ESP32 boards set up over Bluetooth (WiFiProv: EasyHAN B5, Deye 8 MB, C3 HAN, Unit C6L), first boot: the board advertised with an empty Bluetooth name, so the apps, which look for `ONOFRE`, could not find it. `ConfigOnofre::init()` (the path with no stored configuration) now sets `provisionId` to `ONOFRE<chipId>`, as `load()` already did.
+- Every board, first boot on a blank file system (a new board, or a new partition table): LittleFS was formatted but not mounted again, so nothing could be saved until the next restart («Failed to store configuration atomically»), the Wi-Fi received over Bluetooth included. `startFileSystem()` now mounts it after formatting.
+
 ### Removed
 
 - ESP32-C6 water-meter images `ESP32C6_WATER` / `ESP32C6_WATER_DEBUG` (generic C6, OTA variant `ESP32-C6-GENERIC`) and `ESP32C6_NANO_WATER` / `ESP32C6_NANO_WATER_DEBUG` (M5Stack NanoC6, `ESP32-C6-NANO`): no longer built nor published. The NanoC6 was too weak for the water meter, which moves to the M5Stack Unit C6L. What the C6 envs inherited from `env:ESP32C6_WATER` is now the non-buildable section `[ESP32_C6]`, holding exactly the same settings: `ESP32C6_DEYE_8M`, `ESP32C6_EASYHAN_RELEASE` and `ESP32C6_DEYE_BLE_BENCH` resolve to the same configuration as before (only `extends` changes). The OnOfre Rega (`ESP32C6_IRRIGATION`, variant `ESP32-C6`, with the irrigation scheduler) is unchanged. The USB-only bench env `ESP32C6_NANO_TOFSENSE_DEBUG` now extends `[ESP32_C6]`, keeps the NanoC6 Grove pins (`ONOFRE_I2C_SDA=2`, `ONOFRE_I2C_SCL=1`) and drops the `ESP32-C6-NANO` variant. A board already running one of the removed images gets no further updates.
@@ -13,6 +23,9 @@ All notable changes to this project are documented in this file.
 - Os firmwares ESP32-C6 do contador de água genérico e do contador de água NanoC6 deixam de ser publicados.
 - O contador de água passa para a placa M5Stack Unit C6L, porque a NanoC6 é fraca demais para ele.
 - A Rega C6, as pontes Deye de 8 MB e o EasyHAN B5 não mudam nada.
+- Placa nova: a M5Stack Unit C6L já pode ser contador de água por Wi-Fi, com o sensor na ficha Grove e o Wi-Fi configurado pela app por Bluetooth.
+- O ecrã da placa mostra o sinal do Wi-Fi, o total em litros e, com a água a correr, o caudal; sem leitura do sensor mostra «—».
+- O rádio LoRa ainda fica desligado.
 
 ## [9.259] - 2026-12-11
 

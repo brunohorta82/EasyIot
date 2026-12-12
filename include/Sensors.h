@@ -366,6 +366,9 @@ public:
   long waterLongMaxPrev = 0;
   unsigned long waterLongPeriodStart = 0ul;
   bool waterPrimed = false;
+  /** millis() of the last non-zero LDC1612 sample; 0 before the first. A
+   *  display uses it to tell a live reading from a sensor that went away. */
+  unsigned long waterLastSample = 0;
   long waterResidualMin = 0;
   long waterResidualMax = 0;
   long waterAmplitude = 0;

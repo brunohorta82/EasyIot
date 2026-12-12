@@ -14,6 +14,9 @@
 #include "OtaBootRetry.h"
 #include "Sensors.h"
 #endif
+#ifdef UNIT_C6L
+#include "UnitC6L.h"
+#endif
 #if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "Boiler.h"
 #include "RoomThermostat.h"
@@ -401,7 +404,10 @@ void startFileSystem()
 #ifdef DEBUG_ONOFRE
     Log.error("%s File storage can't start" CR, tags::config);
 #endif
-    if (!LittleFS.format())
+    // Mount again after formatting: without it a blank partition (a new board,
+    // or a new partition table) stayed unmounted for the whole first boot, and
+    // nothing could be saved, Wi-Fi set up over Bluetooth included.
+    if (!LittleFS.format() || !LittleFS.begin())
     {
 #ifdef DEBUG_ONOFRE
       Log.error("%s Unable to format Filesystem, please ensure you built firmware with filesystem support." CR, tags::config);
@@ -442,6 +448,22 @@ void setup()
               tags::config);
 #endif
   }
+#ifdef UNIT_C6L
+  // Before config.load(): the sensors start Wire on the Grove port, and the
+  // expander that holds the LoRa radio's lines is on other pins of the same
+  // I2C controller. This build does not use the radio; it is put to sleep.
+  switch (unitc6l::parkAtBoot())
+  {
+  case unitc6l::Parked::Asleep:
+    break;
+  case unitc6l::Parked::HeldInReset:
+    deviceLog("radio LoRa sem resposta, fica em reset");
+    break;
+  case unitc6l::Parked::NoExpander:
+    deviceLog("expansor da placa sem resposta, radio LoRa por desligar");
+    break;
+  }
+#endif
   config.load();
   // Before setupWiFi(): the radio must start on the antenna it will use.
   config.applyAntenna();

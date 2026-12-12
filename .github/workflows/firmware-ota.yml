@@ -44,6 +44,9 @@ jobs:
           # EasyHAN B5 (nikito7): HAN meter reader, C6 with 8 MB; the meter UART,
           # the RS-485 enable and the LED are fixed by the board.
           - { env: ESP32C6_EASYHAN_RELEASE,  mcu: ESP32-C6-EASYHAN, chip: esp32c6, flash_size: 8MB }
+          # M5Stack Unit C6L as a water meter: Grove on 5/4, the LoRa radio parked,
+          # 16 MB of flash with its own partition table.
+          - { env: ESP32C6_UNITC6L_WATER,    mcu: ESP32-C6-UNITC6L, chip: esp32c6, flash_size: 16MB }
     steps:
       - uses: actions/checkout@v4
 

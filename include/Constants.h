@@ -218,6 +218,12 @@ namespace DefaultPins
     // MAX3485's driver enable, so neither may become a relay or a button.
     // GPIO4/5 stay listed: they are the HAN reader's own RX/TX, claimed by it.
     constexpr unsigned int outputInputPins[] = {0, 1, 4, 5, 10, 11, 18, 19, 20, 21, 22, 23};
+#elif defined(UNIT_C6L)
+    // M5Stack Unit C6L: the Grove port (GPIO5 yellow, GPIO4 white) is all the
+    // board brings out. Every other pin is wired on the board itself: the LoRa
+    // radio and the display (6, 7, 15, 18-23), the I/O expander (3, 8, 10), the
+    // RGB LED (2) and the buzzer (11). A relay on GPIO23 would wake the radio.
+    constexpr unsigned int outputInputPins[] = {4, 5};
 #else
     constexpr unsigned int outputInputPins[] = {0, 1, 2, 3, 4, 5, 10, 11, 18, 19, 20, 21, 22, 23};
 #endif
