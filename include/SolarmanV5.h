@@ -218,17 +218,23 @@ bool decodeDeye(DeyeModel model, const uint16_t *registers, size_t count,
  * Grid voltage at or above which the inverter is taken to have left the grid
  * on overvoltage. A SUN-10K-SG05LP3 disconnects for a few minutes whenever a
  * phase passes ~253 V (the EN 50160 ten-minute limit is 253 V), and while it
- * is off grid it reads grid 0 and load 0 with run state still "normal".
+ * is off grid it reads grid 0 with run state still "normal".
  */
 constexpr double kGridStopVoltage = 253.0;
 
+struct DeyeStatus;
+
 /**
- * Whether the reading looks like an overvoltage grid stop: a grid phase at or
- * above kGridStopVoltage while grid power and load are both 0. Returns false
- * when it cannot tell (no per-phase grid voltage in the reading); `stopped`
- * is then left alone.
+ * Whether the inverter has stopped on grid overvoltage: a grid phase at or
+ * above kGridStopVoltage and, when `status` is given (the status read worked),
+ * the grid relay open (DeyeStatus::gridRelay false). Without a status it falls
+ * back to the readings: grid power, load, UPS and inverter output all 0. Load
+ * on its own is not trusted, it reads 0 on some models while the house draws
+ * power. Returns false when it cannot tell (no per-phase grid voltage in the
+ * reading); `stopped` is then left alone.
  */
-bool deyeGridStop(const DeyeReading &reading, bool &stopped);
+bool deyeGridStop(const DeyeReading &reading, const DeyeStatus *status,
+                  bool &stopped);
 
 // ---------------------------------------------------------------------------
 // Inverter serial number
