@@ -1,3 +1,4 @@
+#include "Features.h"
 #include "Actuatores.h"
 #include "Irrigation.h"
 #include "HomeAssistantMqttDiscovery.h"
@@ -6,8 +7,14 @@
 #include "ConfigOnofre.h"
 #include "Mqtt.h"
 #include "CoreWiFi.h"
-#ifndef NO_KNX
+#ifdef WITH_KNX
 #include <esp-knx-ip.h>
+#include "KnxBindings.h"
+#include "DeviceLog.h"
+// platformio.ini sizes the library's table (-D MAX_CALLBACK_ASSIGNMENTS) for
+// knxbind::kMaxFeatures features: the two numbers must not drift apart.
+static_assert(MAX_CALLBACK_ASSIGNMENTS >= knxbind::kAssignments,
+              "MAX_CALLBACK_ASSIGNMENTS in platformio.ini is smaller than knxbind::kAssignments");
 #endif
 #include "LedStrip.h"
 #include "CloudIO.h"
@@ -82,7 +89,19 @@ void onShuttersLevelReached(Shutters *shutters, uint8_t level)
     }
   }
 }
-#ifndef NO_KNX
+#ifdef WITH_KNX
+bool knxBindFeature(const char *name, uint8_t area, uint8_t line, uint8_t member)
+{
+  const uint8_t failed = knxbind::bind(area, line, member, [](const knxbind::GroupAddress &ga)
+                                       { return knx.callback_assign(config.knxIdRegister, knx.GA_to_address(ga.area, ga.line, ga.member)) != CALLBACK_ASSIGNMENT_ID_MAX; });
+  if (failed == 0)
+    return true;
+  // Once per feature and boot: the bindings are only made when a feature is set up.
+  deviceLog("knx: %s (%u/%u/%u) sem lugar para %u endereco(s), limite %u",
+            name, area, line, member, failed, (unsigned)knx.callback_assignments_capacity());
+  return false;
+}
+
 void actuatoresCallback(message_t const &msg, void *arg)
 {
 #ifdef DEBUG_ONOFRE
@@ -367,13 +386,9 @@ void Actuator::setup()
 
   rebuildInputHandlers();
 
-#ifndef NO_KNX
+#ifdef WITH_KNX
   if (isKnxSupport())
-  {
-    knx.callback_assign(config.knxIdRegister, knx.GA_to_address(knxAddress[0], knxAddress[1], knxAddress[2]));
-    knx.callback_assign(config.knxIdRegister, knx.GA_to_address(knxAddress[0], knxAddress[1], 0));
-    knx.callback_assign(config.knxIdRegister, knx.GA_to_address(knxAddress[0], 0, 0));
-  }
+    knxUnbound = !knxBindFeature(name, knxAddress[0], knxAddress[1], knxAddress[2]);
 #endif
   ready = true;
 }
@@ -432,7 +447,7 @@ void Actuator::notifyState(StateOrigin origin)
     // Notify by SSW Webpanel
     sendToServerEvents(uniqueId, stateStr.c_str());
   }
-#ifndef NO_KNX
+#ifdef WITH_KNX
   // Notify by KNX
   if (StateOrigin::INTERNAL != origin && StateOrigin::KNX != origin && isKnxSupport())
   {

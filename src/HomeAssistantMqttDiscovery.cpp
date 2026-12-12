@@ -1,3 +1,4 @@
+#include "Features.h"
 #include "HomeAssistantMqttDiscovery.h"
 #include "Mqtt.h"
 #include "ConfigOnofre.h"
@@ -13,7 +14,7 @@ extern ConfigOnofre config;
 
 bool homeAssistantOnline(String topic, String payload)
 {
-  return (topic.compareTo(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/status")) == 0 || topic.compareTo(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefixLegacy) + "/status")) == 0) && payload.compareTo(constantsMqtt::availablePayload) == 0;
+  return (topic.compareTo(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/status"))) == 0 || topic.compareTo(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefixLegacy) + F("/status"))) == 0) && payload.compareTo(constantsMqtt::availablePayload) == 0;
 }
 void createHaSwitch(Actuator &sw)
 {
@@ -23,66 +24,66 @@ void createHaSwitch(Actuator &sw)
   String uniqueId = String(sw.uniqueId);
   JsonDocument doc;
   JsonObject object = doc.to<JsonObject>();
-  object["name"] = sw.name;
-  object["uniq_id"] = uniqueId;
-  object["cmd_t"] = sw.writeTopic().c_str();
-  JsonObject device = object["dev"].to<JsonObject>();
-  device["ids"] = "OnOfre-" + String(config.chipId);
-  device["name"] = config.nodeId;
+  object[F("name")] = sw.name;
+  object[F("uniq_id")] = uniqueId;
+  object[F("cmd_t")] = sw.writeTopic().c_str();
+  JsonObject device = object[F("dev")].to<JsonObject>();
+  device[F("ids")] = String(F("OnOfre-")) + String(config.chipId);
+  device[F("name")] = config.nodeId;
 #ifdef ESP32
   device["mdl"] = "V6 - " + String(config.chipId);
 #endif
 #ifdef ESP8266
-  device["mdl"] = "V5 - " + String(config.chipId);
+  device[F("mdl")] = String(F("V5 - ")) + String(config.chipId);
 #endif
-  device["mf"] = "OnOfre Portugal";
-  device["sw"] = String(VERSION);
-  object["avty_t"] = config.healthTopic;
+  device[F("mf")] = F("OnOfre Portugal");
+  device[F("sw")] = String(VERSION);
+  object[F("avty_t")] = config.healthTopic;
 
   if (sw.isGarage())
   {
-    object["stat_t"] = sw.readTopic().c_str();
-    object["pl_open"] = ActuatorState::OFF_OPEN;
-    object["pl_cls"] = ActuatorState::ON_CLOSE;
-    object["pl_stop"] = ActuatorState::STOP;
-    object["stat_open"] = ActuatorState::OFF_OPEN;
-    object["stat_clsd"] = ActuatorState::ON_CLOSE;
-    object["stat_stopped"] = ActuatorState::STOP;
-    object["dev_cla"] = "garage";
+    object[F("stat_t")] = sw.readTopic().c_str();
+    object[F("pl_open")] = ActuatorState::OFF_OPEN;
+    object[F("pl_cls")] = ActuatorState::ON_CLOSE;
+    object[F("pl_stop")] = ActuatorState::STOP;
+    object[F("stat_open")] = ActuatorState::OFF_OPEN;
+    object[F("stat_clsd")] = ActuatorState::ON_CLOSE;
+    object[F("stat_stopped")] = ActuatorState::STOP;
+    object[F("dev_cla")] = F("garage");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/cover/" + uniqueId + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/cover/") + uniqueId + F("/config")).c_str(), objectStr.c_str(), false);
   }
   else if (sw.isCover())
   {
-    object["pl_open"] = ActuatorState::OFF_OPEN;
-    object["pl_cls"] = ActuatorState::ON_CLOSE;
-    object["pl_stop"] = ActuatorState::STOP;
-    object["dev_cla"] = "shutter";
-    object["pos_open"] = ActuatorState::OFF_OPEN;
-    object["pos_clsd"] = ActuatorState::ON_CLOSE;
-    object["pos_t"] = sw.readTopic().c_str();
-    object["set_pos_t"] = sw.writeTopic().c_str();
+    object[F("pl_open")] = ActuatorState::OFF_OPEN;
+    object[F("pl_cls")] = ActuatorState::ON_CLOSE;
+    object[F("pl_stop")] = ActuatorState::STOP;
+    object[F("dev_cla")] = F("shutter");
+    object[F("pos_open")] = ActuatorState::OFF_OPEN;
+    object[F("pos_clsd")] = ActuatorState::ON_CLOSE;
+    object[F("pos_t")] = sw.readTopic().c_str();
+    object[F("set_pos_t")] = sw.writeTopic().c_str();
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/cover/" + uniqueId + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/cover/") + uniqueId + F("/config")).c_str(), objectStr.c_str(), false);
   }
   else if (sw.isLight() || sw.isSwitch())
   {
-    object["stat_t"] = sw.readTopic().c_str();
-    object["pl_on"] = ActuatorState::ON_CLOSE;
-    object["pl_off"] = ActuatorState::OFF_OPEN;
+    object[F("stat_t")] = sw.readTopic().c_str();
+    object[F("pl_on")] = ActuatorState::ON_CLOSE;
+    object[F("pl_off")] = ActuatorState::OFF_OPEN;
     String family = sw.familyToText();
     family.toLowerCase();
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/" + family + "/" + uniqueId + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/") + family + F("/") + uniqueId + F("/config")).c_str(), objectStr.c_str(), false);
   }
   else if (sw.isGardenValve())
   {
-    object["stat_t"] = sw.readTopic().c_str();
-    object["ic"] = "mdi:pipe-valve";
-    object["pl_on"] = ActuatorState::ON_CLOSE;
-    object["pl_off"] = ActuatorState::OFF_OPEN;
+    object[F("stat_t")] = sw.readTopic().c_str();
+    object[F("ic")] = F("mdi:pipe-valve");
+    object[F("pl_on")] = ActuatorState::ON_CLOSE;
+    object[F("pl_off")] = ActuatorState::OFF_OPEN;
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/switch/" + uniqueId + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/switch/") + uniqueId + F("/config")).c_str(), objectStr.c_str(), false);
   }
   doc.clear();
 }
@@ -214,309 +215,339 @@ void addToHomeAssistant(Sensor &s)
   String objectStr = "";
   JsonDocument doc;
   JsonObject object = doc.to<JsonObject>();
-  object["name"] = s.name;
-  object["uniq_id"] = s.uniqueId;
-  object["stat_t"] = s.readTopic().c_str();
-  object["avty_t"] = config.healthTopic;
-  JsonObject device = object["dev"].to<JsonObject>();
-  device["ids"] = "OnOfre-" + String(config.chipId);
-  device["name"] = config.nodeId;
+  object[F("name")] = s.name;
+  object[F("uniq_id")] = s.uniqueId;
+  object[F("stat_t")] = s.readTopic().c_str();
+  object[F("avty_t")] = config.healthTopic;
+  JsonObject device = object[F("dev")].to<JsonObject>();
+  device[F("ids")] = String(F("OnOfre-")) + String(config.chipId);
+  device[F("name")] = config.nodeId;
 #ifdef ESP32
   device["mdl"] = "V6 - " + String(config.chipId);
 #endif
 #ifdef ESP8266
-  device["mdl"] = "V5 - " + String(config.chipId);
+  device[F("mdl")] = String(F("V5 - ")) + String(config.chipId);
 #endif
-  device["mf"] = "OnOfre Portugal";
-  device["sw"] = String(VERSION);
+  device[F("mf")] = F("OnOfre Portugal");
+  device[F("sw")] = String(VERSION);
   String uniqueId = String(s.uniqueId);
+  // Only the drivers this image has (Features.h): a feature of any other is
+  // kept in the configuration and never loaded, so never announced.
   switch (s.driver)
   {
+#if defined(WITH_SENSORS_BASIC) || defined(WITH_SENSORS_I2C)
+#ifdef WITH_SENSORS_BASIC
   case DHT_11:
   case DHT_21:
   case DHT_22:
+#endif
+#ifdef WITH_SENSORS_I2C
   case SHT4X:
-    object["uniq_id"] = "temperature" + uniqueId;
-    object["unit_of_meas"] = "°C";
-    object["dev_cla"] = "temperature";
-    object["val_tpl"] = "{{value_json.temperature | round(2)}}";
+#endif
+    object[F("uniq_id")] = "temperature" + uniqueId;
+    object[F("unit_of_meas")] = F("°C");
+    object[F("dev_cla")] = F("temperature");
+    object[F("val_tpl")] = F("{{value_json.temperature | round(2)}}");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
 
     objectStr = "";
-    object["uniq_id"] = "humidity" + uniqueId;
-    object["unit_of_meas"] = "%";
-    object["dev_cla"] = "humidity";
-    object["val_tpl"] = "{{value_json.humidity | round(2) }}";
+    object[F("uniq_id")] = "humidity" + uniqueId;
+    object[F("unit_of_meas")] = F("%");
+    object[F("dev_cla")] = F("humidity");
+    object[F("val_tpl")] = F("{{value_json.humidity | round(2) }}");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
 
     break;
+#endif
+#ifdef WITH_WATER_METER
   case LDC1612:
     // Two entities. The total carries device_class water and state_class
     // total_increasing, which is exactly what Home Assistant's water dashboard
     // looks for — with those two it appears there on its own, with daily and
     // monthly consumption, and no template or helper to write.
-    object["uniq_id"] = "water" + uniqueId;
-    object["name"] = String(s.name) + " total";
-    object["unit_of_meas"] = "L";
-    object["dev_cla"] = "water";
-    object["stat_cla"] = "total_increasing";
-    object["val_tpl"] = "{{ value_json.liters | round(0) }}";
-    object["ic"] = "mdi:water";
+    object[F("uniq_id")] = "water" + uniqueId;
+    object[F("name")] = String(s.name) + F(" total");
+    object[F("unit_of_meas")] = F("L");
+    object[F("dev_cla")] = F("water");
+    object[F("stat_cla")] = F("total_increasing");
+    object[F("val_tpl")] = F("{{ value_json.liters | round(0) }}");
+    object[F("ic")] = F("mdi:water");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
 
     objectStr = "";
-    object["uniq_id"] = "waterflow" + uniqueId;
-    object["name"] = String(s.name) + " caudal";
-    object["unit_of_meas"] = "L/min";
-    object["dev_cla"] = "volume_flow_rate";
-    object["stat_cla"] = "measurement";
-    object["val_tpl"] = "{{ value_json.flow | round(1) }}";
-    object["ic"] = "mdi:water-pump";
+    object[F("uniq_id")] = "waterflow" + uniqueId;
+    object[F("name")] = String(s.name) + F(" caudal");
+    object[F("unit_of_meas")] = F("L/min");
+    object[F("dev_cla")] = F("volume_flow_rate");
+    object[F("stat_cla")] = F("measurement");
+    object[F("val_tpl")] = F("{{ value_json.flow | round(1) }}");
+    object[F("ic")] = F("mdi:water-pump");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
     break;
+#endif
+#ifdef WITH_SENSORS_I2C
   case LTR303X:
-    object["uniq_id"] = uniqueId;
-    object["unit_of_meas"] = "lx";
-    object["dev_cla"] = "illuminance";
-    object["val_tpl"] = "{{value_json.lux  | round(2) }}";
+    object[F("uniq_id")] = uniqueId;
+    object[F("unit_of_meas")] = F("lx");
+    object[F("dev_cla")] = F("illuminance");
+    object[F("val_tpl")] = F("{{value_json.lux  | round(2) }}");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
     break;
+#endif
+#ifdef WITH_SENSORS_BASIC
   case HCSR04:
-    object["uniq_id"] = uniqueId;
-    object["unit_of_meas"] = "cm";
-    object["dev_cla"] = "distance";
-    object["val_tpl"] = "{{value_json.distance}}";
+    object[F("uniq_id")] = uniqueId;
+    object[F("unit_of_meas")] = F("cm");
+    object[F("dev_cla")] = F("distance");
+    object[F("val_tpl")] = F("{{value_json.distance}}");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
     break;
+#endif
+#ifdef WITH_TOFSENSE
   case TOFSENSE:
     // Two entities. The distance is the measurement; the signal strength is
     // what says whether to believe it, and without it a reading taken off a
     // dark or angled surface looks exactly like a good one.
-    object["uniq_id"] = uniqueId;
-    object["unit_of_meas"] = "cm";
-    object["dev_cla"] = "distance";
-    object["stat_cla"] = "measurement";
-    object["val_tpl"] = "{{value_json.distance | round(1) }}";
+    object[F("uniq_id")] = uniqueId;
+    object[F("unit_of_meas")] = F("cm");
+    object[F("dev_cla")] = F("distance");
+    object[F("stat_cla")] = F("measurement");
+    object[F("val_tpl")] = F("{{value_json.distance | round(1) }}");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
 
     objectStr = "";
-    object["uniq_id"] = "strength" + uniqueId;
-    object["name"] = String(s.name) + " sinal";
+    object[F("uniq_id")] = "strength" + uniqueId;
+    object[F("name")] = String(s.name) + F(" sinal");
     object.remove("unit_of_meas");
     object.remove("dev_cla");
-    object["stat_cla"] = "measurement";
-    object["val_tpl"] = "{{ value_json.strength }}";
-    object["ic"] = "mdi:signal";
-    object["ent_cat"] = "diagnostic";
+    object[F("stat_cla")] = F("measurement");
+    object[F("val_tpl")] = F("{{ value_json.strength }}");
+    object[F("ic")] = F("mdi:signal");
+    object[F("ent_cat")] = F("diagnostic");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
     break;
+#endif
+#ifdef WITH_TMF882X
   case TMF882X:
-    object["uniq_id"] = uniqueId;
-    object["unit_of_meas"] = "mm";
-    object["dev_cla"] = "level";
-    object["val_tpl"] = "{{value_json.distance}}";
+    object[F("uniq_id")] = uniqueId;
+    object[F("unit_of_meas")] = F("mm");
+    object[F("dev_cla")] = F("level");
+    object[F("val_tpl")] = F("{{value_json.distance}}");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
     break;
+#endif
+#if defined(WITH_LD2410) || defined(WITH_PRESENCE_LD)
+#ifdef WITH_LD2410
   case LD2410:
+#endif
   // The LD2412 publishes the LD2410's own keys, so it is announced the same way.
+#ifdef WITH_PRESENCE_LD
   case LD2412:
-    object["name"] = "Movimento";
-    object["uniq_id"] = uniqueId + "motion";
-    object["dev_cla"] = "motion";
-    object["pl_on"] = Payloads::motionOnPayload;
-    object["pl_off"] = Payloads::motionOffPayload;
-    object["val_tpl"] = "{{value_json.motion}}";
+#endif
+    object[F("name")] = F("Movimento");
+    object[F("uniq_id")] = uniqueId + F("motion");
+    object[F("dev_cla")] = F("motion");
+    object[F("pl_on")] = Payloads::motionOnPayload;
+    object[F("pl_off")] = Payloads::motionOffPayload;
+    object[F("val_tpl")] = F("{{value_json.motion}}");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/binary_sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/binary_sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
     delay(1);
-    object["name"] = "Presença";
-    object["uniq_id"] = uniqueId + "occupancy";
-    object["dev_cla"] = "occupancy";
-    object["pl_on"] = Payloads::motionOnPayload;
-    object["pl_off"] = Payloads::motionOffPayload;
-    object["val_tpl"] = "{{value_json.occupancy}}";
+    object[F("name")] = F("Presença");
+    object[F("uniq_id")] = uniqueId + F("occupancy");
+    object[F("dev_cla")] = F("occupancy");
+    object[F("pl_on")] = Payloads::motionOnPayload;
+    object[F("pl_off")] = Payloads::motionOffPayload;
+    object[F("val_tpl")] = F("{{value_json.occupancy}}");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/binary_sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
-    delay(1);
-
-    object["name"] = "Distancia alvo parado";
-    object["uniq_id"] = uniqueId + "stationaryTargetDistance";
-    object["unit_of_meas"] = "cm";
-    object["dev_cla"] = "distance";
-    object["val_tpl"] = "{{value_json.stationaryTargetDistance}}";
-    serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/binary_sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
     delay(1);
 
-    object["name"] = "Energia alvo parado";
-    object["uniq_id"] = uniqueId + "stationaryTargetEnergy";
-    object["unit_of_meas"] = "%";
-    object["dev_cla"] = "power_factor";
-    object["val_tpl"] = "{{value_json.stationaryTargetEnergy}}";
+    object[F("name")] = F("Distancia alvo parado");
+    object[F("uniq_id")] = uniqueId + F("stationaryTargetDistance");
+    object[F("unit_of_meas")] = F("cm");
+    object[F("dev_cla")] = F("distance");
+    object[F("val_tpl")] = F("{{value_json.stationaryTargetDistance}}");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
     delay(1);
 
-    object["name"] = "Energia alvo em movimento";
-    object["uniq_id"] = uniqueId + "movingTargetEnergy";
-    object["unit_of_meas"] = "%";
-    object["dev_cla"] = "power_factor";
-    object["val_tpl"] = "{{value_json.movingTargetEnergy}}";
+    object[F("name")] = F("Energia alvo parado");
+    object[F("uniq_id")] = uniqueId + F("stationaryTargetEnergy");
+    object[F("unit_of_meas")] = F("%");
+    object[F("dev_cla")] = F("power_factor");
+    object[F("val_tpl")] = F("{{value_json.stationaryTargetEnergy}}");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
     delay(1);
 
-    object["name"] = "Distancia alvo em movimento";
-    object["uniq_id"] = uniqueId + "movingTargetDistance";
-    object["unit_of_meas"] = "cm";
-    object["dev_cla"] = "distance";
-    object["val_tpl"] = "{{value_json.movingTargetDistance}}";
+    object[F("name")] = F("Energia alvo em movimento");
+    object[F("uniq_id")] = uniqueId + F("movingTargetEnergy");
+    object[F("unit_of_meas")] = F("%");
+    object[F("dev_cla")] = F("power_factor");
+    object[F("val_tpl")] = F("{{value_json.movingTargetEnergy}}");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
+    delay(1);
+
+    object[F("name")] = F("Distancia alvo em movimento");
+    object[F("uniq_id")] = uniqueId + F("movingTargetDistance");
+    object[F("unit_of_meas")] = F("cm");
+    object[F("dev_cla")] = F("distance");
+    object[F("val_tpl")] = F("{{value_json.movingTargetDistance}}");
+    serializeJson(object, objectStr);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
     delay(1);
     break;
+#endif
+#ifdef WITH_PRESENCE_LD
   case LD2420:
-    object["name"] = "Movimento";
-    object["uniq_id"] = uniqueId + "motion";
-    object["dev_cla"] = "motion";
-    object["pl_on"] = Payloads::motionOnPayload;
-    object["pl_off"] = Payloads::motionOffPayload;
-    object["val_tpl"] = "{{value_json.motion}}";
+    object[F("name")] = F("Movimento");
+    object[F("uniq_id")] = uniqueId + F("motion");
+    object[F("dev_cla")] = F("motion");
+    object[F("pl_on")] = Payloads::motionOnPayload;
+    object[F("pl_off")] = Payloads::motionOffPayload;
+    object[F("val_tpl")] = F("{{value_json.motion}}");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/binary_sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/binary_sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
     delay(1);
 
-    object["name"] = "Presença";
-    object["uniq_id"] = uniqueId + "occupancy";
-    object["dev_cla"] = "occupancy";
-    object["pl_on"] = Payloads::presenceOnPayload;
-    object["pl_off"] = Payloads::presenceOffPayload;
-    object["val_tpl"] = "{{value_json.occupancy}}";
+    object[F("name")] = F("Presença");
+    object[F("uniq_id")] = uniqueId + F("occupancy");
+    object[F("dev_cla")] = F("occupancy");
+    object[F("pl_on")] = Payloads::presenceOnPayload;
+    object[F("pl_off")] = Payloads::presenceOffPayload;
+    object[F("val_tpl")] = F("{{value_json.occupancy}}");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/binary_sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/binary_sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
     delay(1);
 
-    object["name"] = "Distancia alvo";
-    object["uniq_id"] = uniqueId + "distance";
-    object["unit_of_meas"] = "cm";
-    object["dev_cla"] = "distance";
-    object["val_tpl"] = "{{value_json.distance}}";
+    object[F("name")] = F("Distancia alvo");
+    object[F("uniq_id")] = uniqueId + F("distance");
+    object[F("unit_of_meas")] = F("cm");
+    object[F("dev_cla")] = F("distance");
+    object[F("val_tpl")] = F("{{value_json.distance}}");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
     delay(1);
     break;
+#endif
+#ifdef WITH_SENSORS_BASIC
   case RAIN:
-    object["uniq_id"] = uniqueId;
-    object["ic"] = "mdi:weather-pouring";
-    object["val_tpl"] = "{{value_json.rain}}";
+    object[F("uniq_id")] = uniqueId;
+    object[F("ic")] = F("mdi:weather-pouring");
+    object[F("val_tpl")] = F("{{value_json.rain}}");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
     break;
   case PIR:
-    object["uniq_id"] = uniqueId;
-    object["dev_cla"] = "motion";
-    object["pl_on"] = Payloads::motionOnPayload;
-    object["pl_off"] = Payloads::motionOffPayload;
-    object["val_tpl"] = "{{value_json.motion}}";
+    object[F("uniq_id")] = uniqueId;
+    object[F("dev_cla")] = F("motion");
+    object[F("pl_on")] = Payloads::motionOnPayload;
+    object[F("pl_off")] = Payloads::motionOffPayload;
+    object[F("val_tpl")] = F("{{value_json.motion}}");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/binary_sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/binary_sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
     break;
   case DOOR:
-    object["uniq_id"] = uniqueId;
-    object["dev_cla"] = "door";
-    object["pl_on"] = Payloads::windowDoornOnPayload;
-    object["pl_off"] = Payloads::windowDoornOffPayload;
-    object["val_tpl"] = "{{value_json.state}}";
+    object[F("uniq_id")] = uniqueId;
+    object[F("dev_cla")] = F("door");
+    object[F("pl_on")] = Payloads::windowDoornOnPayload;
+    object[F("pl_off")] = Payloads::windowDoornOffPayload;
+    object[F("val_tpl")] = F("{{value_json.state}}");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/binary_sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/binary_sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
     break;
   case WINDOW:
-    object["uniq_id"] = uniqueId;
-    object["dev_cla"] = "window";
-    object["pl_on"] = Payloads::windowDoornOnPayload;
-    object["pl_off"] = Payloads::windowDoornOffPayload;
-    object["val_tpl"] = "{{value_json.state}}";
+    object[F("uniq_id")] = uniqueId;
+    object[F("dev_cla")] = F("window");
+    object[F("pl_on")] = Payloads::windowDoornOnPayload;
+    object[F("pl_off")] = Payloads::windowDoornOffPayload;
+    object[F("val_tpl")] = F("{{value_json.state}}");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/binary_sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/binary_sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
     break;
   case DS18B20:
-    object["uniq_id"] = uniqueId;
-    object["unit_of_meas"] = "°C";
-    object["dev_cla"] = "temperature";
-    object["val_tpl"] = "{{value_json.temperature | round(2)}}";
+    object[F("uniq_id")] = uniqueId;
+    object[F("unit_of_meas")] = F("°C");
+    object[F("dev_cla")] = F("temperature");
+    object[F("val_tpl")] = F("{{value_json.temperature | round(2)}}");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
     break;
+#endif
+#ifdef WITH_PZEM
   case PZEM_004T_V03:
-    object["name"] = String(s.name) + " Power";
-    object["uniq_id"] = "p" + uniqueId;
-    object["unit_of_meas"] = "W";
-    object["dev_cla"] = "power";
-    object["stat_cla"] = "measurement";
-    object["val_tpl"] = "{{value_json.power | round(2)}}";
+    object[F("name")] = String(s.name) + F(" Power");
+    object[F("uniq_id")] = "p" + uniqueId;
+    object[F("unit_of_meas")] = F("W");
+    object[F("dev_cla")] = F("power");
+    object[F("stat_cla")] = F("measurement");
+    object[F("val_tpl")] = F("{{value_json.power | round(2)}}");
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
 
-    object["name"] = String(s.name) + " Current";
-    object["uniq_id"] = "c" + uniqueId;
-    object["unit_of_meas"] = "A";
-    object["stat_cla"] = "measurement";
-    object["dev_cla"] = "current";
-    object["val_tpl"] = "{{value_json.current | round(2)}}";
+    object[F("name")] = String(s.name) + F(" Current");
+    object[F("uniq_id")] = "c" + uniqueId;
+    object[F("unit_of_meas")] = F("A");
+    object[F("stat_cla")] = F("measurement");
+    object[F("dev_cla")] = F("current");
+    object[F("val_tpl")] = F("{{value_json.current | round(2)}}");
     objectStr.clear();
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
 
-    object["name"] = String(s.name) + " Voltage";
-    object["uniq_id"] = "v" + uniqueId;
-    object["unit_of_meas"] = "V";
-    object["dev_cla"] = "voltage";
-    object["stat_cla"] = "measurement";
-    object["val_tpl"] = "{{value_json.voltage | round(2)}}";
+    object[F("name")] = String(s.name) + F(" Voltage");
+    object[F("uniq_id")] = "v" + uniqueId;
+    object[F("unit_of_meas")] = F("V");
+    object[F("dev_cla")] = F("voltage");
+    object[F("stat_cla")] = F("measurement");
+    object[F("val_tpl")] = F("{{value_json.voltage | round(2)}}");
     objectStr.clear();
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
 
-    object["name"] = String(s.name) + " Power Factor";
+    object[F("name")] = String(s.name) + F(" Power Factor");
     object.remove("unit_of_meas");
-    object["dev_cla"] = "power_factor";
-    object["stat_cla"] = "measurement";
-    object["uniq_id"] = "pf" + uniqueId;
-    object["val_tpl"] = "{{value_json.powerFactor | round(2)}}";
+    object[F("dev_cla")] = F("power_factor");
+    object[F("stat_cla")] = F("measurement");
+    object[F("uniq_id")] = "pf" + uniqueId;
+    object[F("val_tpl")] = F("{{value_json.powerFactor | round(2)}}");
     objectStr.clear();
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
 
-    object["name"] = String(s.name) + " Frequency";
-    object["uniq_id"] = "f" + uniqueId;
-    object["unit_of_meas"] = "Hz";
-    object["dev_cla"] = "frequency";
-    object["stat_cla"] = "measurement";
-    object["val_tpl"] = "{{value_json.frequency}}";
+    object[F("name")] = String(s.name) + F(" Frequency");
+    object[F("uniq_id")] = "f" + uniqueId;
+    object[F("unit_of_meas")] = F("Hz");
+    object[F("dev_cla")] = F("frequency");
+    object[F("stat_cla")] = F("measurement");
+    object[F("val_tpl")] = F("{{value_json.frequency}}");
     objectStr.clear();
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
 
-    object["name"] = String(s.name) + " Energy";
-    object["uniq_id"] = "e" + uniqueId;
-    object["unit_of_meas"] = "kWh";
-    object["dev_cla"] = "energy";
-    object["stat_cla"] = "total_increasing";
-    object["val_tpl"] = "{{value_json.energy | round(2)}}";
+    object[F("name")] = String(s.name) + F(" Energy");
+    object[F("uniq_id")] = "e" + uniqueId;
+    object[F("unit_of_meas")] = F("kWh");
+    object[F("dev_cla")] = F("energy");
+    object[F("stat_cla")] = F("total_increasing");
+    object[F("val_tpl")] = F("{{value_json.energy | round(2)}}");
     objectStr.clear();
     serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
     break;
-#ifndef NO_HAN
+#endif
+#ifdef WITH_HAN
   case HAN:
 #ifndef EASYHAN_B5
     // The EasyHAN board has no SHT4x: these two would never get a value.
@@ -897,7 +928,7 @@ void removeFromHomeAssistant(String family, String uniqueId)
 #ifdef DEBUG_ONOFRE
   Log.notice("%s REMOVE FROM HA %s" CR, tags::discovery, uniqueId.c_str());
 #endif
-  publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/" + family + "/" + uniqueId + "/config").c_str(), "\0", false);
+  publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/") + family + F("/") + uniqueId + F("/config")).c_str(), "\0", false);
 }
 void initHomeAssistantDiscovery()
 {
@@ -947,35 +978,35 @@ namespace
    */
   void haEntityNaming(JsonObject &object)
   {
-    object["has_entity_name"] = true;
+    object[F("has_entity_name")] = true;
   }
 
   void haDevice(JsonObject &object)
   {
-    JsonObject device = object["dev"].to<JsonObject>();
-    device["ids"] = "OnOfre-" + String(config.chipId);
-    device["name"] = config.nodeId;
+    JsonObject device = object[F("dev")].to<JsonObject>();
+    device[F("ids")] = String(F("OnOfre-")) + String(config.chipId);
+    device[F("name")] = config.nodeId;
 #ifdef ESP32
     device["mdl"] = "V6 - " + String(config.chipId);
 #endif
 #ifdef ESP8266
-    device["mdl"] = "V5 - " + String(config.chipId);
+    device[F("mdl")] = String(F("V5 - ")) + String(config.chipId);
 #endif
-    device["mf"] = "OnOfre Portugal";
-    device["sw"] = String(VERSION);
+    device[F("mf")] = F("OnOfre Portugal");
+    device[F("sw")] = String(VERSION);
   }
 
   String zoneClockAvailabilityTopic(const char *uniqueId)
   {
-    return String("onofre/") + config.chipId + "/irrigation/" + uniqueId + "/clock";
+    return String("onofre/") + config.chipId + F("/irrigation/") + uniqueId + F("/clock");
   }
 
   void publishHaConfig(const char *domain, const String &uniqueId, JsonDocument &doc)
   {
     String objectStr;
     serializeJson(doc, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/" +
-                         domain + "/" + uniqueId + "/config")
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/") +
+                         domain + F("/") + uniqueId + F("/config"))
                       .c_str(),
                   objectStr.c_str(), false);
   }
@@ -991,10 +1022,6 @@ namespace
 
 void createHaIrrigation()
 {
-#ifdef NO_IRRIGATION
-  // This firmware carries no scheduler (see Irrigation.cpp): nothing to describe.
-  return;
-#else
   if (!mqttConnected() || !deviceHasValves())
     return;
 
@@ -1006,35 +1033,55 @@ void createHaIrrigation()
       continue;
     JsonDocument doc;
     JsonObject object = doc.to<JsonObject>();
-    const String uniqueId = String(sw.uniqueId) + "_closes";
-    object["name"] = String(sw.name) + " fecha a";
-    object["uniq_id"] = uniqueId;
-    object["stat_t"] = config.irrigationStateTopic;
-    object["val_tpl"] = String("{{ (value_json.clocks | selectattr('zone','eq','") +
-                        sw.uniqueId + "') | map(attribute='closesAt') | first | default('') }}";
-    object["dev_cla"] = "timestamp";
-    object["ic"] = "mdi:timer-sand";
+    const String uniqueId = String(sw.uniqueId) + F("_closes");
+    object[F("name")] = String(sw.name) + F(" fecha a");
+    object[F("uniq_id")] = uniqueId;
+    object[F("stat_t")] = config.irrigationStateTopic().c_str();
+    object[F("val_tpl")] = String("{{ (value_json.clocks | selectattr('zone','eq','") +
+                        sw.uniqueId + F("') | map(attribute='closesAt') | first | default('') }}");
+    object[F("dev_cla")] = F("timestamp");
+    object[F("ic")] = F("mdi:timer-sand");
     // Two conditions, both required: the device has to be there AND the valve has
     // to be open. A closed valve has no closing time, and inventing one — or
     // keeping the last — would be a dashboard that lies.
-    JsonArray availability = object["avty"].to<JsonArray>();
+    JsonArray availability = object[F("avty")].to<JsonArray>();
     JsonObject deviceAvailable = availability.add<JsonObject>();
-    deviceAvailable["t"] = config.healthTopic;
+    deviceAvailable[F("t")] = config.healthTopic;
     JsonObject clockAvailable = availability.add<JsonObject>();
-    clockAvailable["t"] = zoneClockAvailabilityTopic(sw.uniqueId);
-    object["avty_mode"] = "all";
+    clockAvailable[F("t")] = zoneClockAvailabilityTopic(sw.uniqueId);
+    object[F("avty_mode")] = F("all");
     haEntityNaming(object);
     haDevice(object);
     publishHaConfig("sensor", uniqueId, doc);
   }
 
+#ifndef WITH_IRRIGATION
+  // No scheduler in this image (Irrigation.cpp): the valves and their closing
+  // time stay, and the entities of the scheduler a previous image described go
+  // away rather than linger as buttons that do nothing.
+  // Formats in flash (PSTR): static RAM is what the ESP8266 is short of.
+  char topic[96];
+  const char *const prefix = constantsMqtt::homeAssistantAutoDiscoveryPrefix;
+  snprintf_P(topic, sizeof(topic), PSTR("%s/binary_sensor/%s_irrigation_running/config"), prefix, config.chipId);
+  publishOnMqtt(topic, "", false);
+  snprintf_P(topic, sizeof(topic), PSTR("%s/button/%s_irrigation_stop/config"), prefix, config.chipId);
+  publishOnMqtt(topic, "", false);
+  snprintf_P(topic, sizeof(topic), PSTR("%s/number/%s_irrigation_max_zones/config"), prefix, config.chipId);
+  publishOnMqtt(topic, "", false);
+  for (uint8_t id = 1; id <= 8; id++)
+  {
+    snprintf_P(topic, sizeof(topic), PSTR("%s/button/%s_irrigation_run_%u/config"), prefix, config.chipId,
+               (unsigned)id);
+    publishOnMqtt(topic, "", false);
+  }
+#else
   {
     JsonDocument doc;
     JsonObject object = doc.to<JsonObject>();
     const String uniqueId = chip + "_irrigation_running";
     object["name"] = "A regar";
     object["uniq_id"] = uniqueId;
-    object["stat_t"] = config.irrigationStateTopic;
+    object["stat_t"] = config.irrigationStateTopic().c_str();
     object["val_tpl"] = "{{ 'ON' if value_json.running else 'OFF' }}";
     object["dev_cla"] = "running";
     object["avty_t"] = config.healthTopic;
@@ -1049,7 +1096,7 @@ void createHaIrrigation()
     const String uniqueId = chip + "_irrigation_stop";
     object["name"] = "Parar rega";
     object["uniq_id"] = uniqueId;
-    object["cmd_t"] = config.irrigationWriteTopic;
+    object["cmd_t"] = config.irrigationWriteTopic().c_str();
     object["pl_prs"] = "STOP";
     object["ic"] = "mdi:water-off";
     object["avty_t"] = config.healthTopic;
@@ -1064,9 +1111,9 @@ void createHaIrrigation()
     const String uniqueId = chip + "_irrigation_max_zones";
     object["name"] = "Setores em simultâneo";
     object["uniq_id"] = uniqueId;
-    object["cmd_t"] = config.irrigationWriteTopic;
+    object["cmd_t"] = config.irrigationWriteTopic().c_str();
     object["cmd_tpl"] = "MAX:{{ value | int }}";
-    object["stat_t"] = config.irrigationStateTopic;
+    object["stat_t"] = config.irrigationStateTopic().c_str();
     object["val_tpl"] = "{{ value_json.maxConcurrentZones }}";
     object["min"] = 1;
     object["max"] = kMaxConcurrentZones;
@@ -1103,7 +1150,7 @@ void createHaIrrigation()
     JsonObject object = doc.to<JsonObject>();
     object["name"] = "Regar programa " + String(id);
     object["uniq_id"] = uniqueId;
-    object["cmd_t"] = config.irrigationWriteTopic;
+    object["cmd_t"] = config.irrigationWriteTopic().c_str();
     object["pl_prs"] = "RUN:" + String(id);
     object["ic"] = "mdi:sprinkler-variant";
     object["avty_t"] = config.healthTopic;
@@ -1123,7 +1170,7 @@ void publishIrrigationHomeAssistantState()
   irrigation.statusJson(root);
   String payload;
   serializeJson(doc, payload);
-  publishOnMqtt(config.irrigationStateTopic, payload.c_str(), true);
+  publishOnMqtt(config.irrigationStateTopic(), payload.c_str(), true);
 
   // The per-zone availability that decides whether a closing time exists at all.
   for (auto &sw : config.actuatores)

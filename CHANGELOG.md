@@ -6,7 +6,115 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
-- M5Stack Unit C6L (Stamp C6LoRa: ESP32-C6, 16 MB of flash, SX1262 LoRa radio) as a water meter over Wi-Fi: env `ESP32C6_UNITC6L_WATER`, OTA variant `ESP32-C6-UNITC6L`, its own partition table (`partitions_custom_c6_unitc6l.csv`, two 4 MB slots). The LDC1612 goes on the Grove port (GPIO5 SDA, GPIO4 SCL), which are the only pins the panel offers. Flavor: base + water meter, Wi-Fi set up over Bluetooth, and a fresh board comes up as a water meter (`WATER_METER_MODE`). The LoRa radio is not used yet: at boot it is reset and put into cold sleep with its LNA and antenna switch unpowered, and the display is held in reset (`include/UnitC6L.h`, host test `tools/test_unit_c6l.cpp`). The LoRa link (fallback when Wi-Fi fails) is a later release. No other build changes.
+- M5Stack Unit C6L (Stamp C6LoRa: ESP32-C6, 16 MB of flash, SX1262 LoRa radio) as a water meter over Wi-Fi: env `ESP32C6_UNITC6L_WATER` (and `ESP32C6_UNITC6L_WATER_DEBUG`, with the logs on USB), OTA variant `ESP32-C6-UNITC6L`, its own partition table (`partitions_custom_c6_unitc6l.csv`, two 4 MB slots). The LDC1612 goes on the Grove port (GPIO5 SDA, GPIO4 SCL), which are the only pins the panel offers. Flavor: `FEATURES_EXPLICIT` with `WITH_WATER_METER` only (no KNX library linked), Wi-Fi set up over Bluetooth (advertised as `ONOFRE<chipId>`, as the apps look for), and a fresh board comes up as a water meter (`WATER_METER_MODE`). Image 1,980,510 B of a 4,194,304 B slot. The LoRa radio is not used yet: at boot it is reset and put into cold sleep with its LNA and antenna switch unpowered (`include/UnitC6L.h`, host test `tools/test_unit_c6l.cpp`). The LoRa link (fallback when Wi-Fi fails) is a later release. No other build changes.
+- Unit C6L display (0.66" SSD1306, 64x48, SPI, set up as M5GFX does for this board): the Wi-Fi signal (four bars and «-67 dBm», or «sem Wi-Fi»), the total in litres in double height («438940 L», or «—» when the LDC1612 has given no reading in the last 5 s) and, while water runs, the flow («12.5 L/min»). Redrawn every 2 s from the sensor loop, never waiting; dims after a minute with nothing changing. Text and pixels in `include/UnitC6LScreen.h`, host test `tools/test_unit_c6l_screen.cpp`.
+
+### Para testers
+
+- Placa nova: a M5Stack Unit C6L já pode ser contador de água por Wi-Fi, com o sensor na ficha Grove e o Wi-Fi configurado pela app por Bluetooth.
+- O ecrã da placa mostra o sinal do Wi-Fi, o total em litros e, com a água a correr, o caudal; sem leitura do sensor mostra «—».
+- O rádio LoRa ainda fica desligado.
+
+## [9.258] - 2026-12-11
+
+### Added
+
+- Local panel, MQTT card: «Procurar servidores» finds the MQTT brokers on the device's network. `POST /mqtt/discover` starts a search (`?sweep=1` adds a sweep) and `GET /mqtt/discover` reads its state (`state` idle/searching/done/offline, `step`, `progress`, `canSweep`, `sweep`, `brokers[]` with `host`, `port`, `name`, `via` and `auth` anonymous/password); both authorized like every other panel route. The search asks mDNS for `_mqtt._tcp`, then for `_home-assistant._tcp` and tries port 1883 on every Home Assistant found (where Mosquitto usually runs), and on request (ESP32 family only) tries port 1883 on every address of the device's own /24 (a wider subnet is cut to the device's /24), eight connections at a time, about ten seconds. Every candidate must answer an MQTT 3.1.1 CONNECT (client id `onofre-find`, no credentials) with a CONNACK to be listed; CONNACK 0 is shown as «sem palavra-passe», a refusal as «pede utilizador». Picking a broker fills the server and port; nothing is saved by the search. ESP32 family: its own task (`MQTT-Find`, 6 KB stack, ended with the search); ESP8266: one bounded step per `loop()` pass (an mDNS query up to 1 s, a probe under 1.6 s), no sweep, and the result list (240 B) is allocated only on the first search. Pure logic in `include/MqttBrokerProbe.h`, host test `tools/test_mqtt_broker_probe.cpp` (+ `.py` with the source contracts).
+- BTF SP803E (`ESP32_SP803E_RELEASE`, #209): the strip is created on first boot. New template `LED_STRIP_BOARD` (id 11, appended) builds the strip on `LED_STRIP_PIN` (GPIO16) as WS2812B, 60 LEDs, GRB, brightness 255, keeping a strip already in `/led.json`; with `-D LED_STRIP_MODE` the setup portal asks only for Wi-Fi and name. An SP803E set up on 9.250-9.253 with no template and no features gets the strip at boot; one with any feature stays as it is. Template ids go through `templateAvailable()`. `/led.json` gains `sd` (setup done; absent = true), `/config` gains `ledSetupDone` and `/ledstate` `setupDone`. Panel: «Configura a tua fita» wizard (type, LED count, colour order, current limit) while `ledSetupDone` is false, and a «Fita LED» template where the build has `ledStripPin`.
+
+### Changed
+
+- ESP8266 static RAM: `ESP8266_RELEASE` 45,712 → 40,768 B (−4,944; 9,232 B headroom, −7,192 since 9.256 with the KNX change below), `ESP8266-HAN_RELEASE` 44,456 → 40,908 B (−3,548), with no change in behaviour or in any JSON or MQTT payload. The keys and texts of the Home Assistant discovery (−1,580 B), of `GET /config`, the backup, the restore and the stored file (−416 B), and of the web server and CloudIO replies, routes and log lines (−1,348 B; new `deviceLogP()`) are read from flash; our AsyncWebServer fork keeps its HTTP reason phrases in flash (pinned `dd6ac1c`, −636 B); the six device-wide topics are built when used instead of held in 128-byte fields (−964 B). New host test `tools/test_payload_golden.py` builds the real payload code on the host and compares `GET /config` (panel and cloud), the backup, the stored file, a staged restore, the Home Assistant discovery and the device topics byte for byte with output captured from master; `tools/test_async_web_reason.py` checks the status phrases. Source contracts read flash literals through `tools/firmware_source.py`.
+
+### Fixed
+
+- KNX: a 4th actuator with a KNX address was silently deaf. The KNX library (our fork `brunohorta82/esp-knx-ip`, now pinned at `461e01e`) kept 10 group-address bindings and every KNX feature took three (a/l/m, a/l/0, a/0/0), repeats included. The library now returns the existing binding for a repeated address, so features on the same line or area share them; the table is sized with `-D MAX_CALLBACK_ASSIGNMENTS=48` for 16 KNX features with distinct areas and lines (`include/KnxBindings.h`, `kMaxFeatures`), 4 bytes a slot instead of 6; a telegram to a shared address calls the callback once instead of once per feature. A feature that still does not fit writes a line to the device log and gets `knxFull: true` in `GET /config` (panel only, absent otherwise), and the panel says so under its KNX address. Also fixed in the library: reusing a freed slot returned the wrong id, and `callback_unassign()` checked the wrong table. Stored configurations are unchanged. The library tables the firmware never uses (callbacks beyond the one it registers, configs, feedbacks, own config space) go to their minimum with `-D MAX_CALLBACKS=1 -D MAX_CONFIGS=1 -D MAX_FEEDBACKS=1 -D MAX_CONFIG_SPACE=0x10` (the library never loads them from EEPROM). Static RAM `ESP8266_RELEASE` 47,960 → 45,712 B (−2,248: +208 for the larger binding table and its log line, −2,456 for the unused tables); `ESP8266-HAN_RELEASE` has no KNX and is unchanged. Host test `tools/test_knx_bindings.py` builds the pinned library with 4+ features, repeats and a full table.
+
+### Para testers
+
+- Na placa BTF SP803E, a fita passa a ser criada logo no primeiro arranque: a configuração inicial só pede o Wi-Fi e o nome.
+- Depois aparece o assistente «Configura a tua fita», para escolher o tipo de fita, o número de LEDs, a ordem das cores e o limite de corrente.
+- No painel da placa, no cartão «MQTT local», há um botão «Procurar servidores»: encontra o servidor MQTT da casa sem teres de escrever o endereço.
+- Encontra os servidores que se anunciam na rede e o MQTT que corre na mesma máquina do Home Assistant.
+- Se não encontrar nada, nas placas ESP32 aparece «Procurar em toda a rede», que experimenta todos os endereços e demora uns dez segundos.
+- Tocar num servidor da lista só preenche o endereço e a porta: falta meter o utilizador e a palavra-passe (quando pede) e carregar em Guardar.
+- KNX: uma placa com 4 ou mais relés com endereço KNX deixava os últimos surdos ao bus; agora aceita até 16 funções KNX.
+- Se ainda assim faltar lugar, o painel mostra o aviso por baixo do endereço KNX dessa função e o registo da placa diz qual foi.
+- ESP8266 com a imagem normal: tem cerca de 7 KB de RAM livre a mais, por isso deve ficar mais estável com muitas funções, Home Assistant e cloud ligados ao mesmo tempo.
+- No Home Assistant, no painel, na cópia de segurança e no restauro não deve mudar nada; se alguma entidade ou campo aparecer diferente, é um erro a reportar.
+
+## [9.257] - 2026-12-11
+
+### Changed
+
+- The irrigation scheduler now exists only on the OnOfre Rega (`ESP32C6_IRRIGATION`, OTA variant `ESP32-C6`, and its debug env). It is opt-in in `include/Features.h` (`-D WITH_IRRIGATION`; `NO_IRRIGATION` is refused) and leaves every other image: the generic ESP8266, the ESP32 (8 MB, 4M, SP803E), the C3 and the other C6 images (ESP8266-HAN already had none). Garden valves and the rain sensor stay where their drivers are, as plain relays and sensors. A stored schedule is kept untouched on those images: never rewritten, carried in `GET /config` and the backup as stored, shown read-only in the panel as unavailable in this version, and run again on an image that has the scheduler; the valve interlock keeps the stored «zones at once» limit. Home Assistant loses the scheduler's entities there (running, stop, zones at once, one button per programme); each valve's closing-time sensor stays.
+- `ESP8266_RELEASE` (and `ESP8266_TEST`/`ESP8266_DEBUG`), OTA variant `ESP8266`, no longer carries the HAN reader or the PZEM's OLED display (nor the SSD1306/Adafruit GFX libraries); it is now `FEATURES_EXPLICIT`, naming every other module it had. HAN boards use the `ESP8266-HAN` image. A HAN meter stored on a generic ESP8266 is kept as unsupported (#194); none is configured in production. Image 824,560 → 788,608 B (−35,952), static RAM 49,632 → 47,960 B (−1,672; 2,040 B headroom).
+- `tools/check_flavor_symbols.py` checks the generic ESP8266 for HAN, OLED and irrigation-scheduler symbols, every ESP32-family image but the Rega for scheduler symbols, and that the Rega has them; the firmware size workflow runs it after every build (C6 included). New host test `tools/test_irrigation_kept.py`.
+
+### Fixed
+
+- ESP32 family, over-the-air update (local panel «Procurar atualização» / «Atualizar para a …», `/auto-update`, and the cloud's `UPDATE`): a board could stall after writing the new image and stay unreachable until its power was cut (a thermostat with `DEYE_SOLARMAN`, SHT4x, LTR303 and the ESP-NOW boiler link did so on 9.249 → 9.255 and again on 9.255 → 9.256). Before the download the firmware now also closes the local and cloud MQTT connections, holds the Deye Solarman and Deye BLE readers (new polls refused, one in flight given up to 8 s) and takes ESP-NOW down; `loop()` runs under the task watchdog with a panic for the whole update (90 s between progress callbacks, `include/OtaWatchdog.h`), the TLS handshake is capped at 30 s, and `HTTPUpdate` no longer restarts by itself: the firmware restarts with a restart report («atualizacao concluida» / «atualizacao falhou») under a 10 s watchdog deadline. Every outcome ends in a restart, a failure with its reason journaled for the panel as on the ESP8266; a reset in the middle comes back as «Atualização interrompida: o equipamento reiniciou a meio». ESP8266 path unchanged. Host test `tools/test_ota_esp32_recovery.py`.
+- Local panel, Sistema › Firmware: removed the note saying «Procurar atualização» installs an official firmware without the LED strip. It was shown to every board, strip or not, and the official ESP32 images carry the strip.
+
+### Para testers
+
+- A partir desta versão, num ESP32, «Atualizar para a…» acaba com a placa a reiniciar sozinha na versão nova, mesmo com Deye, sensores e termostato ESP-NOW; deixa de ser preciso desligá-la da corrente.
+- As placas que ainda estão numa versão anterior podem encravar mais uma vez nesta atualização; desligar e voltar a ligar termina-a, já com a versão nova instalada.
+- Se a atualização falhar, a placa reinicia na versão que tinha e o painel mostra o motivo; se encravar a meio, reinicia sozinha ao fim de um minuto e meio.
+- Desapareceu o aviso de que «Procurar atualização» instala um firmware sem a fita LED, que aparecia em todas as placas e não era verdade.
+- O agendador de rega passa a existir só na placa OnOfre Rega; nas outras placas as válvulas continuam a funcionar como relés.
+- Os programas de rega já guardados ficam na placa e aparecem no painel como indisponíveis nesta versão; voltam a correr numa placa Rega.
+- A imagem normal do ESP8266 deixa de ter o ecrã OLED do PZEM.
+- A imagem normal do ESP8266 deixa de ter o leitor HAN; as placas HAN usam a imagem HAN do ESP8266.
+- Quem tiver um contador HAN numa placa com a imagem normal deve instalar a imagem HAN em «Atualizar por ficheiro» (Sistema › Firmware).
+
+## [9.256] - 2026-12-11
+
+### Added
+
+- LD2410 and LD2412 presence radars: their own tuning from the device's local panel. At start-up (and after every write) the firmware reads the radar's configuration (LD2410 0x61; LD2412 0x11/0x12/0x13/0x14) and `GET /config` shows it read-only to the panel as `radarReported` (`read`, `gates`, `gateCm`, `maxMovingGate`, `maxStillGate`, `idle`, `move[]`, `still[]`). New optional feature fields, all additive and all «leave the radar alone» when absent: `radarMaxGate` (maximum range as a gate; 0.75 m per gate on the LD2410, 2-8; the LD2412's own resolution, 3-14), `radarIdle` (seconds without presence, 0-65535), `radarPreset` (LD2410 only: `normal` = factory thresholds, `sensitive` = −5, `outdoor` = +10 on gates 6-8) and `radarAdvanced` with `radarMove[]`/`radarStill[]` (per-gate thresholds). The radar is written only when it could be read and only where it differs (LD2410: one 0x60 and one 0x64 per changed gate; LD2412: 0x02/0x03/0x04), each exchange between enable-config and end-config, so its flash is not rewritten on every boot; a save applies at once. A configuration without the fields leaves the radar exactly as before. Panel and backup only: the cloud payload does not carry the fields. ESP32 only; the ESP8266 image does not change. Pure logic in `include/Ld24Config.h`, host test `tools/test_ld24_config.cpp`. Static RAM unchanged on every image; flash +6.1 KB (`ESP32_RELEASE`), +7.1 KB (`ESP32_4M_RELEASE`), +7.7 KB (`ESP32C3_LED_RELEASE`), +10.0 KB (`ESP32C6_WATER`), +1.2 KB (`ESP8266_RELEASE`, panel only).
+
+### Fixed
+
+- LD2410: `radar.begin()` was read the wrong way round, logging «Ld2410 error» when the radar answered (and skipping that pass) and nothing when it did not.
+
+### Para testers
+
+- No painel local da placa, os radares de presença LD2410 e LD2412 passam a ter «Alcance máximo», escolhido em metros, e «Tempo sem presença», em segundos.
+- No LD2410 há também «Sensibilidade» com três escolhas: Normal (a de fábrica), Sensível e Exterior, esta para radares ao ar livre que disparam sozinhos ao fundo do alcance.
+- Em «Avançado» dá para afinar o limiar de cada zona de distância, separado para movimento e para presença parada.
+- As placas que já existem ficam exatamente como estão: tudo começa em «Não mexer» e o radar só muda quando se altera um valor e se grava.
+- A placa lê a configuração do radar ao arrancar e mostra-a por baixo dos campos; ao gravar, só escreve o que for diferente e aplica logo.
+
+## [9.255] - 2026-12-11
+
+### Fixed
+
+- LTR303 illuminance sensor: `lux` now reports real lux; it used to read about 96 times too low. The sensor was set to 48X gain and then put back to 1X by the library's power-up write, and its 50 ms integration time was divided as if 100 ms; the channel ratio was an integer division (always 0) and the second datasheet formula had the wrong sign. The calculation now lives in `include/Ltr303Lux.h` (LTR-303ALS-01 datasheet, Appendix A) and the LTR303 library is no longer a dependency. The gain now follows the light (1X to 96X, one step per sample, 100 ms integration, up to about 64k lux); a saturated sample is not published. The payload keeps its keys: `gain` (the ALS_CONTR gain code, now changing with the light), `ch0` and `ch1` (raw counts) and `lux`. ESP8266 static RAM −48 B.
+
+### Para testers
+
+- O sensor de iluminação (LTR303) passa a indicar os lux reais; os valores anteriores eram muito mais baixos do que a luz verdadeira (cerca de 96 vezes).
+- As automações e os limites no Home Assistant que usem os lux deste sensor podem precisar de ser ajustados aos novos valores.
+
+## [9.254] - 2026-12-11
+
+### Added
+
+- BTF SP803E (`ESP32_SP803E_RELEASE`) comes up as a strip controller: the new `-D LED_STRIP_MODE` selects the new template `LED_STRIP_BOARD` (id 11, appended after `THERMOSTAT`, so no stored id moves) at first boot. That template creates the board's strip on `LED_STRIP_PIN` (GPIO16) as an addressable WS2812B, 60 LEDs, GRB, brightness 255, the same defaults as «Nova função → Fita LED», and keeps a strip already stored in `/led.json`. With `templateId` set, the setup portal and `/api/info` report `needsTemplate: false`, so first setup asks only for Wi-Fi and a name. An SP803E already set up on 9.250–9.253 with no template and no functions takes its strip on the first boot of this image; a board with any function keeps exactly what it has. The template is offered (panel «Predefinições» «Fita LED», `POST /templates/change?t=11`, restore) only on builds with `LED_STRIP` and a build-fixed `LED_STRIP_PIN` (`LED_STRIP_TEMPLATE` in `LedStrip.h`); `LED_STRIP_MODE` without them is a build error. It is not offered in the captive form.
+- Strip first-run wizard in the panel, «Configura a tua fita»: shown on opening the panel while `GET /config` has `ledSetupDone: false`, with the strip type (one-wire types; clocked and PWM strips stay in the strip's cog because they need more pins), LED count, colour order (picking a chip suggests its usual order) and current limit. «Guardar e concluir» sends them with `setupDone: true` to `POST /led/set`; «Usar predefinição» sends only `setupDone: true`; either is stored on the device, so no browser asks again. The strip's `/led.json` gains `sd` (setup done), read as `true` when absent, so a strip saved before this version never shows the wizard; it turns `true` on the wizard's answer or on any edit of the strip's type, pins, LED count, colour order or limit. `/ledstate` gains `setupDone` and `/config` gains `ledSetupDone` (read-only, additive; only while a strip exists).
+
+### Fixed
+
+- LED strip: a preset slot can be emptied. A JSON command `{"clearPreset": N}` (1–8, on the cloud topic and on `onofre/<chip>/led/set`) marks the slot free, puts its name back to «Preset N» with the factory look of a free slot, forgets it as the active slot (`ps` 0) and as the boot preset, saves `/led_presets.json` and republishes the state, where the slot now reads `""` in `presets[]`. Out-of-range slots are ignored. Until now a slot could only be overwritten; only a factory reset freed it.
+- LED strip: `{"ledCount": N}` is taken as `{"leds": N}` (1–600, segments refitted, `/led.json` saved), the name the apps use for the strip length.
+
+- LED strip: on and off from the iOS app. The strip now takes the apps' numeric dialect as a bare payload, as every other light on firmware 9.0 and later does: `100` on, `0` off, `102` toggle (spaces around it ignored), on the cloud topic and on `onofre/<chip>/led/set`. It took only `ON`/`OFF` and JSON, and `100`/`0` parsed as JSON numbers with no keys, so a tap did nothing. `ON`/`OFF` and `{"state":...}` are unchanged.
+
+### Changed
+
+- Every template id is now checked by one function, `templateAvailable()` (`Templates.h`), in `templateSelect()`, `POST /templates/change` and restore, instead of numeric upper bounds in three files.
+- `ESP8266-HAN_RELEASE` (and `ESP8266-HAN_DEBUG`), OTA variant `ESP8266-HAN`, now carries the base and the HAN meter reader only: no relays, switches, covers, gate or valves and their buttons, no KNX, PZEM, DHT/DS18B20/HC-SR04/PIR/door/window/rain, SHT4x/LTR303 sensors (the HAN report still reads the board's own SHT4x), irrigation scheduler, OLED, LD24xx, TMF882x, water meter or TOFSense, and none of their libraries. Image 822,272 → 735,792 B; static RAM 49,728 → 44,456 B (headroom 272 → 5,544 B). The modules of an image are now chosen in one place, `include/Features.h`: an env with `-D FEATURES_EXPLICIT` carries only the `-D WITH_<MODULE>` it names, every other env keeps exactly the modules it had (the `NO_<MODULE>` flags still apply there). Every build of the HAN env checks its ELF for symbols of a module it leaves out (`tools/check_flavor_symbols.py`). A stored feature whose module is not in the image (a relay, KNX address or DHT on a board that used the HAN image as a relay board) is kept in the configuration as it was, shown greyed out, and runs again on the `ESP8266` image. `GET /config` gains `modules`, the optional modules of the image (additive); the panel offers only their functions and templates, and hides «Nova função» when there is nothing to add. Other images: code unchanged, +544 B on `ESP8266_RELEASE` for the panel and the `modules` list, static RAM unchanged.
 
 ### Removed
 
@@ -14,7 +122,15 @@ All notable changes to this project are documented in this file.
 
 ### Para testers
 
-- Placa nova: a M5Stack Unit C6L já pode ser contador de água por Wi-Fi, com o sensor na ficha Grove e o Wi-Fi configurado pela app; o rádio LoRa e o ecrã da placa ainda ficam desligados.
+- A imagem HAN do ESP8266 passa a só ler o contador.
+- Quem usa uma placa HAN para relés, KNX ou sensores deve instalar a imagem normal do ESP8266 em «Atualizar por ficheiro»; a configuração mantém-se.
+- SP803E: depois de gravar, a configuração inicial já não pede predefinição (só Wi-Fi e nome) e a fita fica logo criada no GPIO16 (WS2812B, 60 LEDs, GRB).
+- Fita LED: ligar e desligar pela app iOS volta a funcionar.
+- Ao abrir o painel da SP803E aparece «Configura a tua fita» (tipo, número de LEDs, ordem das cores e limite de corrente); «Usar predefinição» mantém a fita como está. Não volta a aparecer depois de responder.
+- A imagem HAN do ESP8266 passa a só ler o contador (e o sensor de temperatura e humidade da própria placa), por isso fica muito mais leve e com mais memória livre.
+- Quem usa uma placa HAN para relés, KNX ou sensores deve instalar a imagem normal do ESP8266 em «Atualizar por ficheiro» (painel da placa, Sistema › Firmware); a configuração mantém-se e as funções voltam.
+- Até lá, as funções que a imagem HAN não tem ficam guardadas na placa e aparecem a cinzento como indisponíveis; na app deixam de aparecer, com as partilhas e a Alexa, até a placa voltar à imagem normal.
+- O painel da placa passa a mostrar só as funções e os modelos que a imagem instalada suporta.
 
 ## [9.253] - 2026-12-11
 

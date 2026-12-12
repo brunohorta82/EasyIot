@@ -1,3 +1,4 @@
+#include "Features.h"
 #include "Sensors.h"
 #include "DeviceLog.h"
 #include "HomeAssistantMqttDiscovery.h"
@@ -6,37 +7,99 @@
 #include "Ld2412.h"
 #include "Mqtt.h"
 #include "CoreWiFi.h"
+// Each driver library only where its module is in the image (Features.h).
+// Kept in the order they always had: the order decides where the linker puts
+// shared inline code, and an image that did not change must not move.
+#ifdef WITH_SENSORS_BASIC
 #include <DallasTemperature.h>
+#endif
+#ifdef WITH_PZEM
 #include <PZEM004Tv30.h>
 #include <PZEM004T.h>
+#endif
 #include "CloudIO.h"
-#include <DallasTemperature.h>
 #include "HanOnofre.hpp"
 #include "HanLink.h"
 #include "HanPace.h"
+// The ESP8266 HAN board reads its own SHT4x for the meter's report.
+#if defined(WITH_SENSORS_I2C) || (defined(ESP8266) && defined(WITH_HAN))
 #include <SensirionI2cSht4x.h>
-#include <LTR303.h>
+#endif
+#ifdef WITH_SENSORS_I2C
+#include "Ltr303Lux.h"
+#endif
+#ifdef WITH_SENSORS_BASIC
 #include "DHT.h"
 #include <NewPing.h>
+#endif
+#if defined(ESP8266) && defined(WITH_HAN)
+#include <SoftwareSerial.h>
+#endif
 #include <vector>
 #include <new> // std::nothrow
 #ifdef ESP32
 #include <OpenTherm.h>
-// NO_LD2410 / NO_TMF882X leave a driver and its library out of a build that
+// Without WITH_LD2410 / WITH_TMF882X (Features.h) a build leaves a driver and its library out where it
 // has no room for it (ESP32C6_DEYE_8M); the feature is then unsupported there.
-#ifndef NO_LD2410
+#ifdef WITH_LD2410
 #include <ld2410.h>
 #endif
-#ifndef NO_TMF882X
+#ifdef WITH_TMF882X
 #include "SparkFun_TMF882X_Library.h"
 #endif
 #endif
 // OpenTherm ot(1, 2);
 extern ConfigOnofre config;
 
+#ifdef WITH_SENSORS_I2C
+// LTR-303 register access. The lux formula and the gain choice are in
+// include/Ltr303Lux.h; the LTR303 library is no longer used (see there why).
+namespace ltr303
+{
+  bool writeRegister(uint8_t address, uint8_t reg, uint8_t value)
+  {
+    Wire.beginTransmission(address);
+    Wire.write(reg);
+    Wire.write(value);
+    return Wire.endTransmission() == 0;
+  }
+
+  bool readRegister(uint8_t address, uint8_t reg, uint8_t &value)
+  {
+    Wire.beginTransmission(address);
+    Wire.write(reg);
+    if (Wire.endTransmission(false) != 0)
+      return false;
+    if (Wire.requestFrom(address, static_cast<uint8_t>(1)) != 1)
+      return false;
+    value = static_cast<uint8_t>(Wire.read());
+    return true;
+  }
+
+  // Both channels in one read from 0x88 to 0x8B, the order the datasheet asks
+  // for: the sensor holds the four data registers from the first byte to the
+  // last, so CH0 and CH1 come from the same measurement.
+  bool readChannels(uint8_t address, uint16_t &ch0, uint16_t &ch1)
+  {
+    Wire.beginTransmission(address);
+    Wire.write(REG_DATA_CH1_0);
+    if (Wire.endTransmission(false) != 0)
+      return false;
+    if (Wire.requestFrom(address, static_cast<uint8_t>(4)) != 4)
+      return false;
+    uint8_t b[4];
+    for (uint8_t i = 0; i < 4; i++)
+      b[i] = static_cast<uint8_t>(Wire.read());
+    ch1 = static_cast<uint16_t>(b[0] | (b[1] << 8));
+    ch0 = static_cast<uint16_t>(b[2] | (b[3] << 8));
+    return true;
+  }
+} // namespace ltr303
+#endif
+
 namespace
 {
-#if defined(ESP8266)
+#if defined(ESP8266) && defined(WITH_PZEM)
 // The PZEM's serial port, built once per boot and kept. It used to be built for
 // every reading -- every five seconds -- and each time SoftwareSerial allocated
 // ~2.5 KB of buffers (2564 bytes) and freed them at the end of the read. That
@@ -104,8 +167,17 @@ void releaseSensorDriversForUpdate()
 
 namespace
 {
+#elif defined(ESP8266)
+} // namespace
+
+// Nothing to release: no PZEM reader in this image.
+void releaseSensorDriversForUpdate() {}
+
+namespace
+{
 #endif
 
+#ifdef WITH_SENSORS_BASIC
 struct DallasBus
 {
   unsigned int pin;
@@ -132,6 +204,7 @@ static DallasTemperature *getDallasForPin(unsigned int pin)
   dallasBuses.push_back(bus);
   return dallasBuses.back().dallas;
 }
+#endif
 } // namespace
 FeatureTopic Sensor::readTopic()
 {
@@ -142,7 +215,7 @@ FeatureTopic Sensor::cloudIOreadTopic()
   return FeatureTopic(config.cloudIOUsername, config.chipId, familyToText().c_str(), uniqueId, "metrics");
 }
 
-#ifndef NO_HAN
+#ifdef WITH_HAN
 namespace
 {
   /** Why the meter's clock was not read, for the payload's "status". Kept in
@@ -204,7 +277,7 @@ namespace
 } // namespace
 #endif
 
-#if defined(ESP32) && !defined(NO_HAN)
+#if defined(ESP32) && defined(WITH_HAN)
 namespace
 {
 #ifdef ONOFRE_HAN_DIR
@@ -434,6 +507,120 @@ void Sensor::publishWaterState()
   notifyState();
 }
 
+#if defined(ESP32) && (defined(WITH_LD2410) || defined(WITH_PRESENCE_LD))
+namespace
+{
+// One command and its answer. Anything else on the line meanwhile (the radar's
+// own reports) is dropped: the exchange is a few milliseconds, the reports come
+// every 100 ms, and the caller resets its report parser afterwards.
+bool radarExchange(Stream &port, ld24::Model model, const ld24::Command &command,
+                   ld24::Reported *into, uint32_t timeoutMs)
+{
+  uint8_t frame[ld24::MAX_FRAME];
+  const size_t length = ld24::encode(command, frame);
+  port.write(frame, length);
+  ld24::AckParser parser;
+  const unsigned long started = millis();
+  while (millis() - started < timeoutMs)
+  {
+    while (port.available())
+    {
+      if (!parser.feed(static_cast<uint8_t>(port.read())) || parser.ack().code != command.code)
+        continue;
+      if (into != nullptr)
+        return ld24::absorb(model, parser.ack(), *into);
+      return parser.ack().ok;
+    }
+    delay(1);
+  }
+  return false;
+}
+
+bool radarRead(Stream &port, ld24::Model model, ld24::Reported &reported)
+{
+  uint8_t codes[4];
+  const size_t count = ld24::readCommands(model, codes);
+  for (size_t i = 0; i < count; i++)
+    if (!radarExchange(port, model, ld24::simple(codes[i]), &reported, 150))
+      return false;
+  return true;
+}
+
+/**
+ * Reads the radar's configuration into sensor.radarReported and, when the user
+ * chose something else, writes only what differs and reads it back. Writes go
+ * to the radar's flash, so nothing is sent when it already has the values, and
+ * nothing at all when the radar could not be read first.
+ *
+ * Blocking, but short: an answer takes a few milliseconds at these baud rates,
+ * and a radar that does not answer costs the two 150 ms tries of the first
+ * command. A full LD2410 write is 13 exchanges.
+ */
+bool syncRadar(Sensor &sensor, Stream &port)
+{
+  const ld24::Model model = sensor.radarModel();
+  while (port.available())
+    port.read();
+  bool enabled = radarExchange(port, model, ld24::enableConfig(), nullptr, 150);
+  if (!enabled)
+    enabled = radarExchange(port, model, ld24::enableConfig(), nullptr, 150);
+  if (!enabled)
+  {
+    radarExchange(port, model, ld24::simple(ld24::CMD_END_CONFIG), nullptr, 100);
+    return false;
+  }
+  ld24::Reported reported;
+  reported.read = radarRead(port, model, reported);
+  if (reported.read && sensor.radarSettings.touchesAnything())
+  {
+    ld24::sanitize(model, sensor.radarSettings);
+    const ld24::Reported target = ld24::desired(model, reported, sensor.radarSettings);
+    const ld24::Plan plan = ld24::plan(model, reported, target);
+    if (plan.any())
+    {
+      ld24::Command commands[10];
+      const size_t count = ld24::commandsFor(model, plan, target, commands, 10);
+      bool written = true;
+      for (size_t i = 0; i < count; i++)
+        written = radarExchange(port, model, commands[i], nullptr, 300) && written;
+      // Rare and worth a line hours later: it changed the radar's own flash.
+      deviceLog("%s: radar, %d escrita(s) %s", sensor.name, static_cast<int>(count),
+                written ? "aplicadas" : "com falhas");
+      ld24::Reported after;
+      after.read = radarRead(port, model, after);
+      reported = after;
+    }
+  }
+  radarExchange(port, model, ld24::simple(ld24::CMD_END_CONFIG), nullptr, 100);
+  sensor.radarReported = reported;
+  return reported.read;
+}
+
+/** Runs a pending sync when it is due. True when it touched the line, so the
+ *  caller resets whatever was parsing the radar's reports. */
+bool runRadarSync(Sensor &sensor, Stream &port)
+{
+  if (!sensor.radarSyncPending || static_cast<long>(millis() - sensor.radarSyncAt) < 0)
+    return false;
+  if (syncRadar(sensor, port))
+  {
+    sensor.radarSyncPending = false;
+  }
+  else if (++sensor.radarSyncTries >= 3)
+  {
+    // A radar that never answers keeps working as before, untuned.
+    sensor.radarSyncPending = false;
+    deviceLog("%s: radar sem resposta a leitura da configuracao", sensor.name);
+  }
+  else
+  {
+    sensor.radarSyncAt = millis() + 15000ul;
+  }
+  return true;
+}
+} // namespace
+#endif
+
 void Sensor::driveMotionOutputs(bool detected)
 {
   if (!hasMotionOutputs())
@@ -481,7 +668,7 @@ void Sensor::loop()
   if (!ready)
     return;
 
-#if defined(ESP32) && !defined(NO_HAN) && defined(ONOFRE_HAN_LED)
+#if defined(ESP32) && defined(WITH_HAN) && defined(ONOFRE_HAN_LED)
   // Ends the blink an answer from the meter started. Up here, ahead of the
   // returns below, so the LED is not left lit when Wi-Fi drops mid-blink.
   if (driver == HAN && initialized)
@@ -559,7 +746,7 @@ void Sensor::loop()
     deyeBleLoop();
     break;
 #endif
-#if defined(ESP32) && !defined(NO_TMF882X)
+#if defined(ESP32) && defined(WITH_TMF882X)
   case TMF882X:
   {
     if (lastRead + delayRead < millis())
@@ -621,6 +808,7 @@ void Sensor::loop()
   }
   break;
 #endif
+#ifdef WITH_SENSORS_BASIC
   case DHT_11:
   case DHT_21:
   case DHT_22:
@@ -742,6 +930,8 @@ void Sensor::loop()
     }
   }
   break;
+#endif
+#ifdef WITH_WATER_METER
   case LDC1612:
   {
     // Fifty samples a second, and not one per loop iteration.
@@ -797,6 +987,7 @@ void Sensor::loop()
     // of a target never reads anywhere near zero.
     if (value <= 0)
       return;
+    waterLastSample = millis();
 
     if (!waterPrimed)
     {
@@ -1005,6 +1196,8 @@ void Sensor::loop()
     }
   }
   break;
+#endif
+#ifdef WITH_SENSORS_I2C
   case SHT4X:
   {
 
@@ -1044,48 +1237,73 @@ void Sensor::loop()
     if (lastRead + delayRead < millis())
     {
       lastRead = millis();
-      static int gain = 6;
-      static LTR303 light;
+      // The gain the sensor is set to, chosen from the last sample (one sensor
+      // per board, at its fixed address). Integration time stays at 100 ms.
+      static uint8_t ltrGain = ltr303::START_GAIN;
+      const uint8_t address = static_cast<uint8_t>(hwAddress);
       if (!isInitialized())
       {
-        light.begin();
-        light.setControl(gain, false, false);
-        light.setMeasurementRate(1, 3);
-        light.setPowerUp();
+        ltrGain = ltr303::START_GAIN;
+        ltr303::writeRegister(address, ltr303::REG_MEAS_RATE, ltr303::measRateByte(ltr303::INTEGRATION, ltr303::REPEAT_RATE));
+        // Gain and active mode in one write: a separate power-up write of 0x01
+        // would set the gain back to 1X.
+        ltr303::writeRegister(address, ltr303::REG_CONTR, ltr303::controlByte(ltrGain));
         return;
       }
-
-      unsigned int data0, data1;
-      double lux;
-      if (light.getData(data0, data1))
+      // A sensor that lost power is back in standby at 1X: set it again.
+      uint8_t control = 0;
+      if (!ltr303::readRegister(address, ltr303::REG_CONTR, control))
+        return;
+      if (control != ltr303::controlByte(ltrGain))
       {
-        if (light.getLux(gain, 0, data0, data1, lux))
-        {
-          if (millis() < 25000)
-          {
-#ifdef DEBUG_ONOFRE
-            Log.notice("%s LTR303 Calibration " CR, tags::sensors);
-#endif
-            return;
-          }
-          JsonDocument doc;
-          JsonObject obj = doc.to<JsonObject>();
-          state.clear();
-          obj["gain"] = gain;
-          obj["ch0"] = data0;
-          obj["ch1"] = data1;
-          obj["lux"] = lux;
-          serializeJson(doc, state);
-          doc.clear();
-          notifyState();
-#ifdef DEBUG_ONOFRE
-          Log.notice("%s %s " CR, tags::sensors, state.c_str());
-#endif
-        }
+        ltr303::writeRegister(address, ltr303::REG_CONTR, ltr303::controlByte(ltrGain));
+        return;
       }
+      // Only data measured with the gain the lux is divided by.
+      uint8_t status = 0;
+      if (!ltr303::readRegister(address, ltr303::REG_STATUS, status) ||
+          !ltr303::statusValid(status) || ltr303::statusGain(status) != ltrGain)
+        return;
+      uint16_t ch0 = 0, ch1 = 0;
+      if (!ltr303::readChannels(address, ch0, ch1))
+        return;
+      const uint8_t gain = ltrGain;
+      float lux = 0.0f;
+      const bool measured = ltr303::computeLux(ch0, ch1, gain, ltr303::INTEGRATION, lux);
+      // Automatic gain: at most one step per sample, the new gain applies from
+      // the next one. A saturated sample is not published.
+      const uint8_t next = ltr303::nextGain(ch0, ch1, gain);
+      if (next != gain && ltr303::writeRegister(address, ltr303::REG_CONTR, ltr303::controlByte(next)))
+        ltrGain = next;
+      if (!measured)
+        return;
+      if (millis() < 25000)
+      {
+#ifdef DEBUG_ONOFRE
+        Log.notice("%s LTR303 Calibration " CR, tags::sensors);
+#endif
+        return;
+      }
+      JsonDocument doc;
+      JsonObject obj = doc.to<JsonObject>();
+      state.clear();
+      // Raw values: gain is the ALS_CONTR gain code (0..3 = 1X..8X, 6 = 48X,
+      // 7 = 96X), ch0 and ch1 the counts at that gain and 100 ms.
+      obj["gain"] = gain;
+      obj["ch0"] = ch0;
+      obj["ch1"] = ch1;
+      obj["lux"] = roundf(lux * 100.0f) / 100.0f;
+      serializeJson(doc, state);
+      doc.clear();
+      notifyState();
+#ifdef DEBUG_ONOFRE
+      Log.notice("%s %s " CR, tags::sensors, state.c_str());
+#endif
     }
   }
   break;
+#endif
+#ifdef WITH_SENSORS_BASIC
   case DS18B20:
   {
     if (lastRead + delayRead < millis())
@@ -1128,8 +1346,9 @@ void Sensor::loop()
     }
   }
   break;
+#endif
 
-#ifndef NO_HAN
+#ifdef WITH_HAN
   case HAN:
   {
     static ModbusMaster *modbus;
@@ -1283,7 +1502,7 @@ void Sensor::loop()
   }
   break;
 #endif
-#if defined(ESP32) && !defined(NO_LD2410)
+#if defined(ESP32) && defined(WITH_LD2410)
   case LD2410:
   {
     static ld2410 radar;
@@ -1301,13 +1520,20 @@ void Sensor::loop()
 
         Serial1.begin(256000, SERIAL_8N1, inputs[0], inputs[1]);
         delay(500);
-        if (radar.begin(Serial1))
+        // begin() asks for the firmware version and is true when the radar
+        // answered. A radar that did not may still report, so reading goes on.
+        if (!radar.begin(Serial1))
         {
-#ifdef DEBUG_ONOFRE
-          Log.error("Ld2410 error " CR, tags::sensors);
-#endif
-          return;
+          deviceLog("%s: LD2410 nao respondeu ao arranque", name);
         }
+        requestRadarSync();
+      }
+      if (runRadarSync(*this, Serial1))
+      {
+        // The exchange took bytes off the line under the library's parser:
+        // start it afresh rather than let it finish a frame with them.
+        radar = ld2410();
+        radar.begin(Serial1, false);
       }
       lastRead = millis();
 
@@ -1369,6 +1595,7 @@ void Sensor::loop()
   }
 #endif
 #ifdef ESP32
+#ifdef WITH_PRESENCE_LD
   case LD2420:
   {
     // Hi-Link LD2420 in its default "simple" output mode (115200 8N1).
@@ -1474,7 +1701,6 @@ void Sensor::loop()
   }
   break;
 
-#ifdef ESP32
   case LD2412:
   {
     // Hi-Link LD2412 (115200 8N1). It reports by itself, in frames of the
@@ -1492,8 +1718,13 @@ void Sensor::loop()
       seen = ld2412::Report();
       lastFrame = 0;
       lastRead = millis();
+      // Give the radar a second after power-up before asking for its settings.
+      requestRadarSync(1000ul);
       return;
     }
+
+    if (runRadarSync(*this, Serial1))
+      parser = ld2412::Parser();
 
     while (Serial1.available())
     {
@@ -1558,6 +1789,7 @@ void Sensor::loop()
   break;
 #endif
 
+#ifdef WITH_TOFSENSE
   case TOFSENSE:
   {
     // Nooploop TOFSense over UART, in the factory active-output mode: the
@@ -1753,8 +1985,10 @@ void Sensor::loop()
     }
   }
   break;
+#endif
 
 #endif
+#ifdef WITH_PZEM
   case PZEM_004T_V03:
     if (lastRead + delayRead < millis())
     {
@@ -1828,7 +2062,7 @@ void Sensor::loop()
       serializeJson(doc, state);
       doc.clear();
       notifyState();
-#ifndef NO_OLED_DISPLAY
+#ifdef WITH_OLED
       if (config.display != NULL)
       {
         config.display->clearDisplay();
@@ -1984,7 +2218,7 @@ void Sensor::loop()
       serializeJson(doc, state);
       doc.clear();
       notifyState();
-#ifndef NO_OLED_DISPLAY
+#ifdef WITH_OLED
       if (config.display != NULL)
       {
         config.display->clearDisplay();
@@ -2020,6 +2254,7 @@ void Sensor::loop()
 #endif
     }
     break;
+#endif
 #ifndef ESP32
   case TMF882X:
   case LD2410:

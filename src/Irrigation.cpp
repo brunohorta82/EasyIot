@@ -1,3 +1,4 @@
+#include "Features.h"
 #include "Irrigation.h"
 #include "ConfigOnofre.h"
 #include "DeviceClock.h"
@@ -27,7 +28,7 @@ namespace
   }
 }
 
-#ifndef NO_IRRIGATION
+#ifdef WITH_IRRIGATION
 void Irrigation::load()
 {
   if (!LittleFS.exists(configFilenames::irrigation))
@@ -199,6 +200,7 @@ void Irrigation::json(JsonVariant &root)
 {
   JsonVariant irr = root["irrigation"].to<JsonObject>();
   jsonBody(irr);
+  keptSchedule(irr);
 }
 
 void Irrigation::jsonBody(JsonVariant &irr)
@@ -268,7 +270,7 @@ void Irrigation::statusJson(JsonVariant &root)
   }
 }
 
-#ifndef NO_IRRIGATION
+#ifdef WITH_IRRIGATION
 bool Irrigation::command(const char *payload)
 {
   if (payload == nullptr)
@@ -308,7 +310,7 @@ const IrrigationProgram *Irrigation::running() const
   return &programs[runningProgram];
 }
 
-#ifndef NO_IRRIGATION
+#ifdef WITH_IRRIGATION
 bool Irrigation::raining() const
 {
   for (auto &s : config.sensors)
@@ -378,7 +380,7 @@ void Irrigation::clearRuntime()
   nextZone = 0;
 }
 
-#ifndef NO_IRRIGATION
+#ifdef WITH_IRRIGATION
 void Irrigation::startPendingZones()
 {
   const IrrigationProgram *p = running();
@@ -433,7 +435,7 @@ void Irrigation::stop()
   clearRuntime();
 }
 
-#ifndef NO_IRRIGATION
+#ifdef WITH_IRRIGATION
 bool Irrigation::runProgram(uint8_t programId)
 {
   for (size_t i = 0; i < programs.size(); i++)
@@ -546,11 +548,36 @@ void Irrigation::loop()
 }
 #else
 
-// NO_IRRIGATION leaves the scheduler out of single-purpose firmware (the Deye
-// bridge) that has no flash to spare. The class keeps its interface, so the
-// panel, the cloud and Home Assistant code build unchanged: the device reports an
-// empty, idle schedule and refuses every edit and command.
-void Irrigation::load() {}
+// Without WITH_IRRIGATION the scheduler is left out of the image: only the
+// OnOfre Rega carries it (Features.h). The class keeps
+// its interface, so the panel, the cloud and Home Assistant code build
+// unchanged: nothing runs, and every edit and command is refused.
+//
+// A board that had a schedule keeps it. The file is never written here, its
+// programs go into GET /config and the backup exactly as stored (keptSchedule),
+// and they run again when the board gets an image with the scheduler. The
+// garden valves stay plain relays; how many may be open at once is a property
+// of the installation, so the interlock in Actuator::changeState keeps the
+// stored limit instead of falling back to one.
+void Irrigation::load()
+{
+  if (!LittleFS.exists(configFilenames::irrigation))
+    return;
+  File file = LittleFS.open(configFilenames::irrigation, "r");
+  JsonDocument filter;
+  filter["enabled"] = true;
+  filter["skipOnRain"] = true;
+  filter["maxConcurrentZones"] = true;
+  JsonDocument doc;
+  const DeserializationError error = deserializeJson(doc, file, DeserializationOption::Filter(filter));
+  file.close();
+  if (error)
+    return;
+  enabled = doc["enabled"] | enabled;
+  skipOnRain = doc["skipOnRain"] | skipOnRain;
+  const unsigned int limit = doc["maxConcurrentZones"] | 1u;
+  maxConcurrentZones = limit < 1u ? 1 : (limit > kMaxConcurrentZones ? kMaxConcurrentZones : (uint8_t)limit);
+}
 
 bool Irrigation::save() { return true; }
 
@@ -561,4 +588,20 @@ bool Irrigation::command(const char *) { return false; }
 bool Irrigation::runProgram(uint8_t) { return false; }
 
 void Irrigation::loop() {}
+
+bool Irrigation::keptSchedule(JsonVariant &irr) const
+{
+  if (!LittleFS.exists(configFilenames::irrigation))
+    return false;
+  File file = LittleFS.open(configFilenames::irrigation, "r");
+  JsonDocument filter;
+  filter["programs"] = true;
+  JsonDocument doc;
+  const DeserializationError error = deserializeJson(doc, file, DeserializationOption::Filter(filter));
+  file.close();
+  if (error || !doc["programs"].is<JsonArray>())
+    return false;
+  irr["programs"].set(doc["programs"].as<JsonArrayConst>());
+  return true;
+}
 #endif

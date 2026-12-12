@@ -5,10 +5,11 @@
  * M5Stack Unit C6L (Stamp C6LoRa: ESP32-C6 with 16 MB of flash, an SX1262 LoRa
  * radio, a 0.66" SSD1306 display and a PI4IOE5V6408 I/O expander).
  *
- * This build uses the board as a Wi-Fi water meter and nothing else, so the
- * radio and the display are parked: every line that reaches them is given a
- * level, the radio is reset and put into cold sleep, and it stays there. The
- * LoRa link itself is not in this firmware.
+ * This build uses the board as a Wi-Fi water meter, so at boot the radio and
+ * the display are parked: every line that reaches them is given a level, the
+ * radio is reset and put into cold sleep, and it stays there. The display is
+ * brought out of reset later by src/UnitC6LDisplay.cpp. The LoRa link itself
+ * is not in this firmware.
  *
  * Why it needs code at all: the radio's reset, its antenna switch and its LNA
  * enable hang off the I/O expander, whose pins come up as inputs. Until they
@@ -112,7 +113,8 @@ Parked parkRadioAndDisplay(Hal &hal)
   hal.pinOutput(IO_OLED_CS, true);
   hal.pinOutput(IO_LORA_SCK, false);
   hal.pinOutput(IO_LORA_MOSI, false);
-  // The display stays in reset (panel off), its data/command line low.
+  // The display stays in reset (panel off), its data/command line low, until
+  // src/UnitC6LDisplay.cpp brings it up.
   hal.pinOutput(IO_OLED_RST, false);
   hal.pinOutput(IO_OLED_DC, false);
   hal.pinOutput(IO_BUZZER, false);
@@ -160,7 +162,7 @@ Parked parkRadioAndDisplay(Hal &hal)
 }
 
 #if defined(UNIT_C6L) && !defined(UNIT_C6L_HOST_TEST)
-/** Arduino side: parks the radio and the display. Call once, before Wire is
+/** Arduino side: parks the radio and holds the display in reset. Call once, before Wire is
  *  started on the Grove port. */
 Parked parkAtBoot();
 #endif

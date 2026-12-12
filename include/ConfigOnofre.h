@@ -1,4 +1,5 @@
 #pragma once
+#include "Features.h"
 #include "LedStrip.h"
 #if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "Boiler.h"
@@ -15,10 +16,24 @@
 #ifdef DEBUG_ONOFRE
 #include <ArduinoLog.h>
 #endif
-// NO_OLED_DISPLAY drops the PZEM status display for boards with no flash to spare.
-#ifndef NO_OLED_DISPLAY
+// Without WITH_OLED (Features.h), the build drops the PZEM status display for boards with no flash to spare.
+#ifdef WITH_OLED
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
+#endif
+#ifndef WITH_ACTUATORS
+/** The actuator list of an image built without actuators: always empty, known
+ *  to be empty by the compiler. It has the read side of std::vector only: nothing can be added. */
+struct NoActuators
+{
+  Actuator *begin() const { return nullptr; }
+  Actuator *end() const { return nullptr; }
+  size_t size() const { return 0; }
+  bool empty() const { return true; }
+  void clear() {}
+  // Only ever handed end(): nothing is found in an empty list.
+  void erase(Actuator *) {}
+};
 #endif
 /** Why the device last restarted, in plain text. Available in release builds too. */
 String deviceResetReason();
@@ -34,6 +49,20 @@ enum class ConfigUpdateResult : uint8_t
   PIN_CONFLICT = 4,
   BUSY = 5,
   PERSISTENCE_FAILED = 6
+};
+
+/** A device-wide topic, "<user or onofre>/<chip>/<suffix>", built on demand.
+ *  Pass it where a const char * is read during the call (publish, subscribe,
+ *  strcmp); for a JSON value use c_str(), which ArduinoJson copies. */
+struct DeviceTopic
+{
+  char text[128];
+  DeviceTopic(PGM_P format, const char *first, const char *chipId)
+  {
+    snprintf_P(text, sizeof(text), format, first, chipId);
+  }
+  const char *c_str() const { return text; }
+  operator const char *() const { return text; }
 };
 
 class ConfigOnofre
@@ -55,16 +84,20 @@ public:
   char cloudIOUsername[40];
   char cloudIOPassword[64];
   bool cloudIOReady{false};
-  char cloudIOhealthTopic[128];
-  char cloudIOwriteTopic[128];
+  // The device-wide topics are built when used, from cloudIOUsername and
+  // chipId, as the feature topics are: six 128-byte copies kept for the whole
+  // uptime were RAM an ESP8266 could not spare. The cloud MQTT session only
+  // starts after the cloud configuration is applied, so every cloud use sees
+  // the topic the copies used to hold.
+  DeviceTopic cloudIOhealthTopic() const;
+  DeviceTopic cloudIOwriteTopic() const;
   // Irrigation is a device-wide thing, not a feature: the cycle spans several
   // valves and the schedule belongs to none of them. So it gets its own pair.
-  char cloudIOIrrigationStatusTopic[128];
-  char cloudIOIrrigationWriteTopic[128];
+  DeviceTopic cloudIOIrrigationStatusTopic() const;
+  DeviceTopic cloudIOIrrigationWriteTopic() const;
   // The same pair on the local broker, which is where Home Assistant listens.
-  char irrigationStateTopic[128];
-  char irrigationWriteTopic[128];
-  char cloudIOreadTopic[128];
+  DeviceTopic irrigationStateTopic() const;
+  DeviceTopic irrigationWriteTopic() const;
   // WIFI
   char wifiSSID[32];
   char wifiSecret[64];
@@ -79,9 +112,17 @@ public:
   char accessPointPassword[64];
   char apiUser[32];
   char apiPassword[64];
+#ifdef WITH_ACTUATORS
   std::vector<Actuator> actuatores;
+#else
+  // An image without actuators (Features.h): the list is empty at compile time,
+  // so every loop over it, and every Actuator method only those loops call,
+  // drops out of the image. Nothing can add to it: a stored actuator is kept
+  // in the file as it was (StoredFeatures.h) and never loaded.
+  NoActuators actuatores;
+#endif
   std::vector<Sensor> sensors;
-#ifndef NO_OLED_DISPLAY
+#ifdef WITH_OLED
   Adafruit_SSD1306 *display = NULL;
 #endif
 

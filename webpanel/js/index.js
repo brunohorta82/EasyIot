@@ -18,20 +18,21 @@ const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g,
   (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 /* Drivers the firmware can create, grouped for the picker. `pins` is how many
-   GPIOs prepareNewFeature() expects — the form follows it. */
+   GPIOs prepareNewFeature() expects — the form follows it. `m` is the firmware
+   module the driver needs (include/Features.h): see hasModule(). */
 const DRIVERS = [
   { g: "Luzes e tomadas", items: [
-    { v: 7, t: "LIGHT_PUSH", n: "Luz · botão de pressão", pins: 1 },
-    { v: 8, t: "LIGHT_LATCH", n: "Luz · interruptor", pins: 1 },
-    { v: 1, t: "SWITCH_PUSH", n: "Tomada · botão de pressão", pins: 1 },
-    { v: 2, t: "SWITCH_LATCH", n: "Tomada · interruptor", pins: 1 },
+    { v: 7, m: "actuators", t: "LIGHT_PUSH", n: "Luz · botão de pressão", pins: 1 },
+    { v: 8, m: "actuators", t: "LIGHT_LATCH", n: "Luz · interruptor", pins: 1 },
+    { v: 1, m: "actuators", t: "SWITCH_PUSH", n: "Tomada · botão de pressão", pins: 1 },
+    { v: 2, m: "actuators", t: "SWITCH_LATCH", n: "Tomada · interruptor", pins: 1 },
   ]},
   { g: "Estores e portões", items: [
-    { v: 3, t: "COVER_SINGLE_PUSH", n: "Estore · um botão", pins: 1 },
-    { v: 4, t: "COVER_DUAL_PUSH", n: "Estore · dois botões", pins: 2 },
-    { v: 5, t: "COVER_DUAL_LATCH", n: "Estore · dois interruptores", pins: 2 },
-    { v: 9, t: "GARAGE_PUSH", n: "Portão", pins: 1 },
-    { v: 10, t: "GARDEN_VALVE", n: "Válvula de rega", pins: 1 },
+    { v: 3, m: "actuators", t: "COVER_SINGLE_PUSH", n: "Estore · um botão", pins: 1 },
+    { v: 4, m: "actuators", t: "COVER_DUAL_PUSH", n: "Estore · dois botões", pins: 2 },
+    { v: 5, m: "actuators", t: "COVER_DUAL_LATCH", n: "Estore · dois interruptores", pins: 2 },
+    { v: 9, m: "actuators", t: "GARAGE_PUSH", n: "Portão", pins: 1 },
+    { v: 10, m: "actuators", t: "GARDEN_VALVE", n: "Válvula de rega", pins: 1 },
   ]},
   { g: "Iluminação LED", items: [
     { v: 200, t: "LED_STRIP", n: "Fita LED (WS2812 / WS2813 / WS2815)", pins: 1 },
@@ -40,22 +41,22 @@ const DRIVERS = [
     { v: 201, t: "BOILER", n: "Aquecimento Central (Caldeira)", pins: 2, l: ["PINO 1-WIRE (DS18B20)", "PINO BOMBA (RELÉ)"] },
   ]},
   { g: "Sensores", items: [
-    { v: 111, t: "DHT_11", n: "DHT11 · temperatura e humidade", pins: 1 },
-    { v: 121, t: "DHT_21", n: "DHT21 · temperatura e humidade", pins: 1 },
-    { v: 122, t: "DHT_22", n: "DHT22 · temperatura e humidade", pins: 1 },
-    { v: 90, t: "DS18B20", n: "DS18B20 · temperatura", pins: 1 },
-    { v: 84, t: "DOOR", n: "Sensor de porta", pins: 1 },
-    { v: 85, t: "WINDOW", n: "Sensor de janela", pins: 1 },
-    { v: 82, t: "PIR", n: "Movimento (PIR)", pins: 1 },
-    { v: 83, t: "RAIN", n: "Chuva", pins: 1 },
-    { v: 93, t: "HCSR04", n: "Distância (HC-SR04)", pins: 2 },
-    { v: 95, t: "LDC1612", n: "Contador de água (LDC1612)", pins: 2 },
-    { v: 94, t: "LD2410", n: "Presença (LD2410)", pins: 2, l: ["PINO RX", "PINO TX"] },
-    { v: 96, t: "LD2420", n: "Presença (LD2420)", pins: 2, l: ["PINO RX", "PINO TX"] },
-    { v: 100, t: "LD2412", n: "Presença (LD2412)", pins: 2, l: ["PINO RX", "PINO TX"] },
-    { v: 97, t: "TOFSENSE", n: "Distância laser (TOFSense)", pins: 2, l: ["PINO RX", "PINO TX"] },
-    { v: 71, t: "PZEM_004T_V03", n: "Contador PZEM v3", pins: 2 },
-    { v: 72, t: "PZEM_004T_V01", n: "Contador PZEM v1", pins: 2 },
+    { v: 111, m: "sensors_basic", t: "DHT_11", n: "DHT11 · temperatura e humidade", pins: 1 },
+    { v: 121, m: "sensors_basic", t: "DHT_21", n: "DHT21 · temperatura e humidade", pins: 1 },
+    { v: 122, m: "sensors_basic", t: "DHT_22", n: "DHT22 · temperatura e humidade", pins: 1 },
+    { v: 90, m: "sensors_basic", t: "DS18B20", n: "DS18B20 · temperatura", pins: 1 },
+    { v: 84, m: "sensors_basic", t: "DOOR", n: "Sensor de porta", pins: 1 },
+    { v: 85, m: "sensors_basic", t: "WINDOW", n: "Sensor de janela", pins: 1 },
+    { v: 82, m: "sensors_basic", t: "PIR", n: "Movimento (PIR)", pins: 1 },
+    { v: 83, m: "sensors_basic", t: "RAIN", n: "Chuva", pins: 1 },
+    { v: 93, m: "sensors_basic", t: "HCSR04", n: "Distância (HC-SR04)", pins: 2 },
+    { v: 95, m: "water_meter", t: "LDC1612", n: "Contador de água (LDC1612)", pins: 2 },
+    { v: 94, m: "ld2410", t: "LD2410", n: "Presença (LD2410)", pins: 2, l: ["PINO RX", "PINO TX"] },
+    { v: 96, m: "presence_ld", t: "LD2420", n: "Presença (LD2420)", pins: 2, l: ["PINO RX", "PINO TX"] },
+    { v: 100, m: "presence_ld", t: "LD2412", n: "Presença (LD2412)", pins: 2, l: ["PINO RX", "PINO TX"] },
+    { v: 97, m: "tofsense", t: "TOFSENSE", n: "Distância laser (TOFSense)", pins: 2, l: ["PINO RX", "PINO TX"] },
+    { v: 71, m: "pzem", t: "PZEM_004T_V03", n: "Contador PZEM v3", pins: 2 },
+    { v: 72, m: "pzem", t: "PZEM_004T_V01", n: "Contador PZEM v1", pins: 2 },
     // No pins: it reads the inverter's Solarman logger over the LAN (ESP32 only).
     { v: 98, t: "DEYE_SOLARMAN", n: "Inversor Deye (por IP)", pins: 0 },
     // No pins either: it reads the inverter's WiBLE logger over Bluetooth
@@ -141,10 +142,28 @@ function driverLabel(token) {
   return EXTRA_DRIVER_LABELS[token] || token;
 }
 const TEMPLATES = [
-  { v: 1, n: "Duas luzes" }, { v: 2, n: "Duas tomadas" }, { v: 3, n: "Estore" },
-  { v: 4, n: "Portão" }, { v: 5, n: "Contador HAN" }, { v: 6, n: "Rega" },
-  { v: 7, n: "Contador de água" }, { v: 9, n: "Aquecimento Central" }, { v: 10, n: "Termostato" },
+  { v: 1, m: "actuators", n: "Duas luzes" }, { v: 2, m: "actuators", n: "Duas tomadas" },
+  { v: 3, m: "actuators", n: "Estore" }, { v: 4, m: "actuators", n: "Portão" },
+  { v: 5, m: "han", n: "Contador HAN" }, { v: 6, m: "irrigation", n: "Rega" },
+  { v: 7, m: "water_meter", n: "Contador de água" }, { v: 9, n: "Aquecimento Central" }, { v: 10, n: "Termostato" },
+  { v: 11, n: "Fita LED" },
 ];
+/* Which presets this firmware can apply: the boiler ones need BOILER_SUPPORT, and
+   "Fita LED" a board whose strip pin is its own (ledStripPin, the SP803E). */
+function templateOffered(t) {
+  if (!hasModule(t.m)) return false;
+  if (t.v === 9 || t.v === 10) return typeof config !== "undefined" && config && config.boilerSupport === true;
+  if (t.v === 11) return typeof config !== "undefined" && config && config.ledSupport === true && config.ledStripPin != null;
+  return true;
+}
+/* Whether this firmware image carries a module. A newer /config lists the
+   modules of the image (`modules`); an older firmware does not, and carries
+   them all. A driver or template with no `m` belongs to the base. */
+function hasModule(m) {
+  if (!m) return true;
+  const mods = typeof config !== "undefined" && config && Array.isArray(config.modules) ? config.modules : null;
+  return !mods || mods.indexOf(m) >= 0;
+}
 
 /* Inline so the panel keeps working with no network: an icon set is the first
    thing a remote stylesheet would take away. */
@@ -209,6 +228,11 @@ function renderIrrigationTab() {
     { enabled: true, skipOnRain: true, maxConcurrentZones: 1, programs: [] };
   irrDirty = false;
   $("irr-save").disabled = true;
+  // Without the scheduler in the image the programs are only shown: they stay
+  // stored on the board and run again on an image that has it.
+  const sched = hasModule("irrigation");
+  $("irr-programs-note").classList.toggle("hide", !sched);
+  $("irr-prog-btns").classList.toggle("hide", !sched);
   renderIrrStatus();
   renderIrrZones();
   renderIrrPrograms();
@@ -261,6 +285,12 @@ function refreshIrrRunning() {
 }
 
 function renderIrrStatus() {
+  if (!hasModule("irrigation")) {
+    $("irr-status").innerHTML = '<div class="card irr-state"><div class="note" style="margin:0">' +
+      "O agendador de rega não está disponível nesta versão do firmware. " +
+      "As válvulas continuam a abrir e fechar à mão, como qualquer relé.</div></div>";
+    return;
+  }
   const run = irrigation.running;
   const rain = (config.features || []).find((f) => f.driver === "RAIN");
   const raining = rain ? /rain/i.test(String(rain.state)) : false;
@@ -407,6 +437,17 @@ function cssEscape(value) {
 
 function renderIrrPrograms() {
   const list = irrigation.programs || [];
+  if (!hasModule("irrigation")) {
+    $("irr-programs").innerHTML = list.length
+      ? list.map((prog, i) => '<div class="card irr-prog unsupported"><div class="irr-prog-head"><b>Programa ' +
+          (i + 1) + '</b><span class="feature-badge kind-unsupported">INDISPONÍVEL</span></div>' +
+          '<div class="note">' + ((prog.zones || []).length && prog.weekdays ? programSummary(prog) : "Sem zonas ou dias.") +
+          "</div></div>").join("") +
+        '<p class="note" style="margin:10px 2px 0">Não disponível nesta versão do firmware. Os programas ficam ' +
+        "guardados no equipamento e voltam a correr numa versão com rega.</p>"
+      : '<div class="note">O agendador de rega não está disponível nesta versão do firmware.</div>';
+    return;
+  }
   $("irr-programs").innerHTML = list.length ? list.map((prog, i) => {
     // A program with no zones or no days is silently dead; say so where the
     // total would be, which is where the eye already goes.
@@ -550,8 +591,8 @@ async function stopIrrigation() {
 /* The device answers first and performs the update in its main loop. The safe
    updater temporarily stops the web server, so a missed poll means only "still
    unavailable" — never success. Success is confirmed only after the restarted
-   firmware answers; ESP8266 failures are shown after its controlled recovery
-   reboot restores the journaled error. */
+   firmware answers; a failure is shown after the controlled recovery reboot
+   restores the journaled error, on every target. */
 function followUpdate() {
   const bar = $("ota-bar");
   const fill = bar.querySelector("i");
@@ -881,6 +922,7 @@ async function load() {
   fillNewFeatureForm();
   renderIrrigationTab();
   wireFeatureEvents();
+  ledWizardMaybe();
 }
 
 function renderHeader() {
@@ -1672,6 +1714,106 @@ function ledCloseModal() {
   if (ledPeekRaf) { cancelAnimationFrame(ledPeekRaf); ledPeekRaf = 0; }
   ledSig = "";
 }
+
+/* ---------------- first-run strip wizard ---------------- */
+/* A strip the firmware made on its own (the SP803E's LED_STRIP_BOARD template) starts as
+   a WS2812B with 60 LEDs in GRB and /config says ledSetupDone: false. The panel asks
+   once for what differs between strips. Both buttons send setupDone to the strip, so
+   the answer is kept on the device and no browser asks again. The data pin is the
+   board's own and is not asked: clocked and PWM strips, which need more pins, are
+   set from the strip's cog afterwards. */
+var ledWizardShown = false;
+const LW_MAX_LEDS = 600;
+function ledWizardMaybe() {
+  if (ledWizardShown || config.ledSupport !== true || !config.ledStrip || config.ledSetupDone !== false) return;
+  ledWizardShown = true;
+  ledWizardOpen();
+}
+async function ledWizardOpen() {
+  if ($("lw-modal")) return;
+  let s;
+  try { s = await api("/ledstate"); } catch (e) { ledWizardShown = false; return; }
+  if (!s || s.setupDone !== false) return;
+  const info = s.typeInfo || [];
+  const oneWire = info.map((t, i) => i).filter((i) => info[i][0] === 0);
+  const opts = (list, v) => list.map((o) => '<option value="' + o[0] + '"' + (o[0] === v ? " selected" : "") + ">" + esc(o[1]) + "</option>").join("");
+  const pin = (s.pins && s.pins.length ? s.pins : [s.pin])[0];
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.id = "lw-modal";
+  bg.innerHTML =
+    '<div class="modal" role="dialog" aria-modal="true" aria-label="Configura a tua fita">' +
+    '<div class="modal-head"><b>Configura a tua fita</b></div>' +
+    '<p class="note" style="margin:0 2px 12px">A fita já está criada no GPIO' + esc(pin) + " como " +
+    esc((s.types || [])[s.stripType] || "WS2812B") + " com " + esc(s.leds) + " LEDs. Confirma os dados da tua fita " +
+    "ou fica com a predefinição; podes mudar tudo depois na roda dentada da fita.</p>" +
+    '<div class="field"><label>TIPO DE FITA</label><select id="lw-type">' +
+    opts(oneWire.map((i) => [i, (s.types || [])[i] || String(i)]), s.stripType) + "</select></div>" +
+    '<div class="row2"><div class="field"><label>NÚMERO DE LEDS</label><input id="lw-n" type="number" min="1" max="' +
+    LW_MAX_LEDS + '" inputmode="numeric" value="' + esc(s.leds) + '"></div>' +
+    '<div class="field"><label>ORDEM DAS CORES</label><select id="lw-ord">' +
+    opts((s.orders || []).map((n, i) => [i, n]), s.colorOrder) + "</select></div></div>" +
+    '<div class="field"><label>LIMITE DE CORRENTE (A, VAZIO = SEM LIMITE)</label><input id="lw-lm" inputmode="decimal" placeholder="ex.: 2,5" value="' +
+    (s.limit ? String(s.limit / 1000).replace(".", ",") : "") + '"></div>' +
+    '<p class="note" id="lw-msg" style="margin:0 2px 10px"></p>' +
+    '<div class="btns"><button type="button" class="btn p" data-lw="save">Guardar e concluir</button>' +
+    '<button type="button" class="btn" data-lw="skip">Usar predefinição</button></div></div>';
+  document.body.appendChild(bg);
+  ledWizardInfo = info;
+}
+var ledWizardInfo = [];
+/* The firmware's command for each button: "skip" only marks the question answered. */
+function ledWizardCommand(skip) {
+  if (skip) return { setupDone: true };
+  const n = parseInt($("lw-n").value, 10);
+  if (!(n >= 1 && n <= LW_MAX_LEDS)) return { err: "O número de LEDs vai de 1 a " + LW_MAX_LEDS + "." };
+  const raw = String($("lw-lm").value || "").trim().replace(",", ".");
+  const amps = raw ? parseFloat(raw) : 0;
+  if (!(amps >= 0 && amps <= 20)) return { err: "O limite de corrente vai de 0 a 20 A (vazio = sem limite)." };
+  return { stripType: +$("lw-type").value, leds: n, colorOrder: +$("lw-ord").value, limit: Math.round(amps * 1000), setupDone: true };
+}
+async function ledWizardFinish(skip) {
+  const msg = $("lw-msg");
+  if (!msg) return;
+  const o = ledWizardCommand(skip);
+  if (o.err) { msg.className = "note err"; msg.textContent = o.err; return; }
+  const buttons = document.querySelectorAll("#lw-modal [data-lw]");
+  buttons.forEach((b) => { b.disabled = true; });
+  msg.className = "note";
+  msg.textContent = "A guardar…";
+  // The strip starts a few seconds after boot and answers 409 until it has.
+  const until = Date.now() + 20000;
+  for (;;) {
+    try {
+      await api("/led/set", { method: "POST", body: JSON.stringify(o) });
+      break;
+    } catch (e) {
+      if (e && e.status === 409 && Date.now() < until) { await new Promise((r) => setTimeout(r, 1500)); continue; }
+      buttons.forEach((b) => { b.disabled = false; });
+      msg.className = "note err";
+      msg.textContent = "Não foi possível guardar na fita — tenta outra vez.";
+      return;
+    }
+  }
+  config.ledSetupDone = true;
+  if (o.leds !== undefined && config.ledStrip) config.ledStrip.leds = o.leds;
+  const m = $("lw-modal");
+  if (m) m.remove();
+  renderOverview();
+  // The reply carries the state before the main loop applied the command.
+  setTimeout(() => { ledBusy = 0; ledGet(); }, 400);
+  toast(skip ? "Predefinição da fita mantida" : "Fita configurada", "ok");
+}
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-lw]");
+  if (b && !b.disabled) ledWizardFinish(b.dataset.lw === "skip");
+});
+document.addEventListener("change", (ev) => {
+  // Each chip has a usual colour order; picking the chip suggests it.
+  if (ev.target.id !== "lw-type") return;
+  const ti = ledWizardInfo[+ev.target.value];
+  if (ti && ti[2] != null && $("lw-ord")) $("lw-ord").value = ti[2];
+});
 document.addEventListener("click", (ev) => {
   if (ev.target.closest("[data-led-cog]")) { ledOpenModal(); return; }
   if (ev.target.closest("[data-led-close]") || ev.target.id === "led-modal") { ledCloseModal(); return; }
@@ -2840,7 +2982,7 @@ function renderPinout() {
   $("pin-right").innerHTML = draw(all.slice(half), true);
   $("pin-board").textContent = config.backupVariant || config.mcu || "—";
   $("pin-mcu").textContent = (usable.length + inputOnly.length) + " pinos";
-  $("tpl-btns").innerHTML = TEMPLATES.filter((t) => (typeof config !== "undefined" && config && config.boilerSupport === true) || (t.v !== 9 && t.v !== 10)).map((t) =>
+  $("tpl-btns").innerHTML = TEMPLATES.filter(templateOffered).map((t) =>
     '<button class="btn" data-tpl="' + t.v + '">' + esc(t.n) + "</button>").join("");
 }
 
@@ -2985,6 +3127,57 @@ function motionEditor(f, i) {
     'Só desliga o que foi este sensor a ligar: uma luz que já estava acesa fica como estava. Até ' + MOTION_MAX_OUTPUTS + ' saídas.</p>';
 }
 
+// The LD2410 / LD2412's own tuning, kept in the radar's flash. Every field
+// starts as «Não mexer»: the radar keeps what it has. The firmware reads the
+// radar at start-up (radarReported) and writes only what differs.
+const RADAR_DRIVERS = ["LD2410", "LD2412"];
+const RADAR_PRESETS = [["", "Não mexer"], ["normal", "Normal (de fábrica)"],
+  ["sensitive", "Sensível (limiares −5)"], ["outdoor", "Exterior (+10 a partir de 4,5 m)"]];
+function radarMetres(gate, cm) {
+  return (gate * cm / 100).toLocaleString("pt-PT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " m";
+}
+function radarEditor(f, i) {
+  const r = f.radarReported;
+  if (!r) return "";
+  const cm = r.gateCm || 75;
+  const attr = (k) => 'data-f="' + k + '" data-i="' + i + '"';
+  const gateSet = f.radarMaxGate > 0 ? f.radarMaxGate : 0;
+  const nowRange = r.read ? " (agora " + radarMetres(r.maxMovingGate, cm) + ")" : "";
+  let range = '<option value="0"' + (gateSet ? "" : " selected") + ">Não mexer" + nowRange + "</option>";
+  for (let g = r.minMaxGate || 2; g <= (r.maxMaxGate || 8); g++) {
+    range += '<option value="' + g + '"' + (g === gateSet ? " selected" : "") + ">" + radarMetres(g, cm) + "</option>";
+  }
+  const idleSet = f.radarIdle != null && f.radarIdle >= 0;
+  const presets = f.driver === "LD2410" ?
+    '<div class="field"><label>SENSIBILIDADE</label><select ' + attr("radarPreset") + ">" +
+    RADAR_PRESETS.map((p) => '<option value="' + p[0] + '"' + ((f.radarPreset || "") === p[0] ? " selected" : "") + ">" + p[1] + "</option>").join("") +
+    "</select></div>" : "";
+  let html = '<div class="row2"><div class="field"><label>ALCANCE MÁXIMO</label><select data-num="1" ' + attr("radarMaxGate") + ">" + range + "</select></div>" +
+    '<div class="field"><label>TEMPO SEM PRESENÇA (s, vazio = não mexer)</label>' +
+    '<input type="number" min="0" max="65535" ' + attr("radarIdle") + ' placeholder="' + (r.read ? "agora " + r.idle + " s" : "não mexer") + '" value="' + (idleSet ? f.radarIdle : "") + '"></div></div>' +
+    presets +
+    '<div class="field"><label class="f-check"><input type="checkbox" ' + attr("radarAdvanced") + (f.radarAdvanced ? " checked" : "") + (r.read || f.radarAdvanced ? "" : " disabled") +
+    "> Avançado: limiares por zona</label></div>";
+  if (f.radarAdvanced) {
+    const gates = r.gates || 9;
+    const move = Array.isArray(f.radarMove) ? f.radarMove : (r.move || []);
+    const still = Array.isArray(f.radarStill) ? f.radarStill : (r.still || []);
+    let rows = "";
+    for (let g = 0; g < gates; g++) {
+      const cell = (k, v) => '<input type="number" min="0" max="100" data-f="radarGate" data-i="' + i + '" data-g="' + g + '" data-k="' + k + '" value="' + (v != null ? v : 0) + '">';
+      rows += '<div class="row2" style="grid-template-columns:1.2fr 1fr 1fr;align-items:center"><span class="note" style="margin:0">' +
+        radarMetres(g, cm) + " – " + radarMetres(g + 1, cm) + "</span>" + cell("move", move[g]) + cell("still", still[g]) + "</div>";
+    }
+    html += '<div class="field"><label>LIMIAR POR ZONA (0–100: movimento · parado; mais alto = menos sensível)</label>' + rows + "</div>";
+  }
+  html += '<p class="note" style="margin:0 2px 10px">' + (r.read ?
+    "O radar tem agora: alcance " + radarMetres(r.maxMovingGate, cm) + ", " + r.idle + " s sem presença" +
+    (r.move ? ", limiares de movimento " + r.move.join("/") + ", parado " + r.still.join("/") : "") + ". " :
+    "O radar ainda não respondeu à leitura da configuração. ") +
+    "Só é escrito no radar o que for diferente do que ele já tem.</p>";
+  return html;
+}
+
 function deyeBleEditor(f, i) {
   const attr = (k) => 'data-f="' + k + '" data-i="' + i + '"';
   return '<div class="row2"><div class="field"><label>ENDEREÇO BLUETOOTH DO LOGGER</label>' +
@@ -3007,6 +3200,12 @@ function deyeBleEditor(f, i) {
 }
 const DEYE_BLE_FIELDS = { deyeBleAddress: "address", deyeBleName: "name", deyeBleModel: "model", deyeBleSlaveId: "slave", deyeBleInterval: "interval", deyeBleKeep: "keep" };
 
+// The firmware sets knxFull on a feature whose KNX group addresses did not fit
+// in the KNX library's table (16 features with distinct lines and areas).
+const KNX_FULL_NOTE = '<p class="note err" style="margin:6px 2px 0">' +
+  'O KNX desta função não ficou ativo: a placa já ouve o máximo de endereços KNX. ' +
+  'Põe as funções na mesma área e linha, ou tira o KNX a uma delas, e reinicia.</p>';
+
 function renderFeatures() {
   const feats = config.features || [];
   const led = config.ledStrip || null;
@@ -3026,7 +3225,8 @@ function renderFeatures() {
     '<input type="number" min="0" max="31" data-led-knx="area" value="' + (led.area || 0) + '">' +
     '<input type="number" min="0" max="7" data-led-knx="line" value="' + (led.line || 0) + '">' +
     '<input type="number" min="0" max="255" data-led-knx="member" value="' + (led.member || 0) + '"></div>' +
-    '<p class="note" style="margin:6px 2px 0">Liga/desliga a fita e devolve o estado ao bus. 0 / 0 / 0 = sem KNX.</p></div>' +
+    '<p class="note" style="margin:6px 2px 0">Liga/desliga a fita e devolve o estado ao bus. 0 / 0 / 0 = sem KNX.</p>' +
+    (led.knxFull ? KNX_FULL_NOTE : "") + '</div>' +
     '<p class="note" style="margin:0 2px 10px">Liga e desliga-se no mosaico da Visão geral; a rodinha desse mosaico abre a cor, o brilho e os efeitos. ' +
     'Para mudar o pino, remove a função e cria-a de novo.</p>' +
     '<div class="feature-card-actions"><button class="btn d" data-led-del="1">Remover função</button></div></div>';
@@ -3073,6 +3273,7 @@ function renderFeatures() {
         'Os litros por volta estão marcados na face do contador — no Itron Aquadis+ é ' +
         '<b>HF 1L</b>.</p>' : "") +
       (PRESENCE_DRIVERS.indexOf(f.driver) >= 0 ? motionEditor(f, i) : "") +
+      (RADAR_DRIVERS.indexOf(f.driver) >= 0 ? radarEditor(f, i) : "") +
       (f.driver === "DEYE_SOLARMAN" ? deyeEditor(f, i) : "") +
       (f.driver === "DEYE_BLE" ? deyeBleEditor(f, i) : "") +
       (f.driver === "GARAGE_PUSH" ? '<div class="field"><label class="f-check"><input type="checkbox" data-f="sensorInverted" data-i="' + i + '"' +
@@ -3084,7 +3285,7 @@ function renderFeatures() {
         '<input type="number" min="0" max="31" data-f="area" data-i="' + i + '" value="' + (f.area || 0) + '">' +
         '<input type="number" min="0" max="7" data-f="line" data-i="' + i + '" value="' + (f.line || 0) + '">' +
         '<input type="number" min="0" max="255" data-f="member" data-i="' + i + '" value="' + (f.member || 0) + '">' +
-        "</div></div>" : "") +
+        "</div>" + (f.knxFull ? KNX_FULL_NOTE : "") + "</div>" : "") +
       '<div class="feature-card-actions"><button class="btn d" data-del="' + esc(f.id) + '">Remover função</button></div></div>';
   }).join("") + bCard + ledCard + unsupportedCards : '<div class="note">Ainda não há funções configuradas.</div>';
 }
@@ -3203,9 +3404,17 @@ function fillNewFeatureForm() {
     // The inverter reader is ESP32-only: an ESP8266 reports no deyeSupport.
     .map((g) => ({ g: g.g, items: g.items.filter((d) => (d.v !== DEYE_DRIVER || config.deyeSupport === true) &&
       // The Bluetooth reader only where the firmware carries the Bluetooth stack.
-      (d.v !== DEYE_BLE_DRIVER || config.deyeBleSupport === true)) }));
+      (d.v !== DEYE_BLE_DRIVER || config.deyeBleSupport === true) &&
+      // Only the modules this image carries (the HAN image has none to add).
+      hasModule(d.m)) }))
+    .filter((g) => g.items.length > 0);
   sel.innerHTML = drivers.map((g) => '<optgroup label="' + esc(g.g) + '">' +
     g.items.map((d) => '<option value="' + d.v + '">' + esc(d.n) + "</option>").join("") + "</optgroup>").join("");
+  // Nothing this image can add: no form, rather than one that only fails.
+  const canAdd = drivers.length > 0;
+  $("nf-sec").classList.toggle("hide", !canAdd);
+  $("nf-card").classList.toggle("hide", !canAdd);
+  if (!canAdd) return;
   // Every usable pin is listed; an occupied one names its owner instead of
   // disappearing, so it is clear what is in the way.
   fillNewFeaturePins(false);
@@ -3367,7 +3576,7 @@ function configError(e) {
 const READ_ONLY_CONFIG_FIELDS = ["chipId", "mqttConnected", "cloudConfigured", "cloudConnected",
   "clockSynced", "clockNow", "ota", "freeHeap", "heapFrag", "maxFreeBlock", "uptime", "bootId",
   "resetReason", "sketchSize", "freeSketchSpace", "usablePins", "inputOnlyPins", "outInPins",
-  "ledSupport", "ledStripPin", "boilerSupport", "deyeSupport", "deyeBleSupport", "firmware", "buildDate", "mcu",
+  "ledSupport", "ledStripPin", "ledSetupDone", "boilerSupport", "deyeSupport", "deyeBleSupport", "modules", "firmware", "buildDate", "mcu",
   "mac", "signal", "backupVariant", "irrigation", "unsupportedFeatures"];
 
 async function save() {
@@ -3977,6 +4186,36 @@ document.addEventListener("change", (ev) => {
       }
       return;
     }
+    if (key === "radarMaxGate" || key === "radarIdle" || key === "radarPreset" || key === "radarAdvanced" || key === "radarGate") {
+      const feat = config.features[i];
+      if (!feat) return;
+      if (key === "radarMaxGate") {
+        // 0 tells the firmware to stop touching the range.
+        feat.radarMaxGate = parseInt(f.value, 10) || 0;
+      } else if (key === "radarIdle") {
+        // Empty is «não mexer», sent as -1.
+        feat.radarIdle = f.value === "" ? -1 : Math.min(65535, Math.max(0, parseInt(f.value, 10) || 0));
+      } else if (key === "radarPreset") {
+        feat.radarPreset = f.value;
+      } else if (key === "radarAdvanced") {
+        feat.radarAdvanced = f.checked;
+        if (f.checked) {
+          // Start from what the radar has, so turning it on changes nothing yet.
+          const r = feat.radarReported || {};
+          if (!Array.isArray(feat.radarMove)) feat.radarMove = (r.move || []).slice();
+          if (!Array.isArray(feat.radarStill)) feat.radarStill = (r.still || []).slice();
+        }
+        markDirty();
+        renderFeatures();
+        return;
+      } else {
+        const list = f.dataset.k === "still" ? "radarStill" : "radarMove";
+        if (!Array.isArray(feat[list])) feat[list] = [];
+        feat[list][parseInt(f.dataset.g, 10)] = Math.min(100, Math.max(0, parseInt(f.value, 10) || 0));
+      }
+      markDirty();
+      return;
+    }
     if (key === "motionOffDelay") {
       if (config.features[i]) {
         config.features[i].motionOffDelay = Math.min(86400, Math.max(0, parseInt(f.value, 10) || 0));
@@ -4190,4 +4429,89 @@ document.addEventListener("DOMContentLoaded", () => {
       else { renderIrrStatus(); renderIrrZones(); }
     }).catch(() => {});
   }, 15000);
+});
+
+/* ---------------- MQTT broker search ----------------
+   "Procurar servidores" in the local MQTT card. The device looks for brokers
+   advertised over mDNS and on any Home Assistant it finds, checks each with an
+   MQTT CONNECT, and lists the ones that answered. Picking one fills the server
+   and port; nothing is saved until the user saves. When nothing turns up, the
+   ESP32 family can also try port 1883 across the whole network. */
+let mqttFindTimer = null;
+
+function mqttFindRender(s) {
+  const box = $("s-mqttFound");
+  box.classList.remove("hide");
+  if (!s || s.state === "offline") {
+    box.innerHTML = '<div class="note err">A placa não está ligada ao Wi-Fi: não há rede onde procurar.</div>';
+    return;
+  }
+  const list = Array.isArray(s.brokers) ? s.brokers : [];
+  let h = "";
+  if (list.length) {
+    h += '<div class="note">Encontrei ' + (list.length === 1 ? "este servidor" : "estes servidores") +
+      '. Toca num para o escolher e depois guarda.</div><div class="btns" style="margin-top:8px">';
+    list.forEach((b) => {
+      const label = (b.name ? b.name + " · " : "") + b.host + ":" + b.port +
+        (b.auth === "anonymous" ? " · sem palavra-passe" : " · pede utilizador");
+      h += '<button type="button" class="btn" data-mqtt-pick="' + esc(b.host) + '" data-mqtt-port="' +
+        esc(b.port) + '" data-mqtt-auth="' + esc(b.auth) + '">' + esc(label) + "</button>";
+    });
+    h += "</div>";
+  }
+  if (s.state === "searching") {
+    const steps = { mdns: "a procurar na rede", homeassistant: "a procurar o Home Assistant",
+      sweep: "a experimentar todos os endereços (" + (s.progress || 0) + "%)", probe: "a confirmar os servidores" };
+    h += '<div class="note">' + esc(steps[s.step] || "a procurar") + "…</div>";
+  } else if (!list.length) {
+    h += '<div class="note">' + (s.sweep
+      ? "Não encontrei nenhum servidor MQTT na rede. Escreve o endereço à mão."
+      : "Não encontrei nenhum servidor anunciado na rede.") + "</div>";
+  }
+  if (s.state === "done" && s.canSweep && !s.sweep) {
+    h += '<div class="btns" style="margin-top:8px"><button type="button" class="btn" id="s-mqttSweep">' +
+      "Procurar em toda a rede</button></div>" +
+      '<div class="note">Experimenta a porta 1883 em todos os endereços da rede; demora uns dez segundos.</div>';
+  }
+  box.innerHTML = h;
+}
+
+async function mqttFindStart(sweep) {
+  clearTimeout(mqttFindTimer);
+  const btn = $("s-mqttFind");
+  btn.disabled = true;
+  try {
+    let s = await api("/mqtt/discover" + (sweep ? "?sweep=1" : ""), { method: "POST" });
+    mqttFindRender(s);
+    // A search is a few seconds (a sweep about ten); poll until it ends, with
+    // a ceiling so a board that stops answering does not keep the page busy.
+    const deadline = Date.now() + 40000;
+    while (s && s.state === "searching" && Date.now() < deadline) {
+      await new Promise((resolve) => { mqttFindTimer = setTimeout(resolve, 700); });
+      s = await api("/mqtt/discover");
+      mqttFindRender(s);
+    }
+  } catch (e) {
+    toast("Não consegui procurar servidores: " + (e.message || e), "err");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+document.addEventListener("click", (ev) => {
+  const t = ev.target;
+  if (!(t instanceof Element)) return;
+  if (t.id === "s-mqttFind") { mqttFindStart(false); return; }
+  if (t.id === "s-mqttSweep") { mqttFindStart(true); return; }
+  const pick = t.closest("[data-mqtt-pick]");
+  if (!pick) return;
+  $("s-mqttHost").value = pick.getAttribute("data-mqtt-pick");
+  $("s-mqttPort").value = pick.getAttribute("data-mqtt-port") || 1883;
+  markDirty();
+  if (pick.getAttribute("data-mqtt-auth") === "anonymous") {
+    toast("Servidor escolhido. Carrega em Guardar.", "ok");
+  } else {
+    toast("Servidor escolhido. Mete o utilizador e a palavra-passe e carrega em Guardar.", "ok");
+    $("s-mqttUser").focus();
+  }
 });

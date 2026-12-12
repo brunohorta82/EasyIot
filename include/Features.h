@@ -1,0 +1,119 @@
+#pragma once
+// Which optional modules this image carries: the one place that decides.
+//
+// Every source file that asks whether a module is in the build includes this
+// header first and tests WITH_<MODULE>; nothing tests the build flags directly
+// (tools/test_features.py holds the code to that).
+//
+// An env chooses its modules in one of two ways:
+//
+//   * Legacy (every env that does not define FEATURES_EXPLICIT): every module
+//     is in unless the env opts it out with the NO_<MODULE> flag it has always
+//     used. This keeps each of those images exactly as it was. The one
+//     exception is the irrigation scheduler, which is opt-in in both modes
+//     (see below).
+//
+//   * Explicit (-D FEATURES_EXPLICIT): nothing is in but the base and the
+//     modules the env names with -D WITH_<MODULE>. The NO_<MODULE> flags mean
+//     nothing there and are refused, so an env cannot mix the two.
+//
+// The base is always in: Wi-Fi, MQTT, the cloud, the local web panel, OTA,
+// Home Assistant discovery, the restart report, configuration, backup and
+// restore. A stored feature whose module is not in the image is kept in the
+// configuration exactly as it was stored, shown greyed out in the panel, and
+// runs again when the board gets an image that has the module (StoredFeatures.h).
+//
+// Modules:
+//   WITH_ACTUATORS      relays, switches, lights, covers, gate, garden valves,
+//                       and the buttons that drive them
+//   WITH_KNX            the KNX/IP stack (esp-knx-ip)
+//   WITH_HAN            the HAN (Modbus) energy meter reader
+//   WITH_IRRIGATION     the irrigation scheduler (needs WITH_ACTUATORS: it
+//                       drives garden valves). Opt-in everywhere, legacy envs
+//                       included: only the OnOfre Rega (ESP32C6_IRRIGATION and
+//                       its debug env) names it, Bruno, 11 Dec 2026.
+//                       Elsewhere the garden valves stay
+//                       plain relays and a stored schedule is kept untouched
+//                       (Irrigation.cpp).
+//   WITH_OLED           the PZEM's SSD1306 status display
+//   WITH_PZEM           PZEM-004T v1 and v3 energy meters
+//   WITH_SENSORS_BASIC  DHT, DS18B20, HC-SR04 and the binary inputs (PIR,
+//                       door, window, rain)
+//   WITH_SENSORS_I2C    SHT4x and LTR303
+//   WITH_PRESENCE_LD    LD2420 and LD2412 radars
+//   WITH_LD2410         LD2410 radar (its own library)
+//   WITH_TMF882X        TMF882x time-of-flight (its own library)
+//   WITH_WATER_METER    LDC1612 water meter
+//   WITH_TOFSENSE       Nooploop TOFSense rangefinder
+//
+// LED_STRIP, BOILER_SUPPORT and DEYE_BLE_SUPPORT are still opt-in flags of
+// their own; they move here when their envs are converted.
+
+#ifndef FEATURES_EXPLICIT
+
+#ifndef NO_ACTUATORS
+#define WITH_ACTUATORS
+#endif
+#ifndef NO_KNX
+#define WITH_KNX
+#endif
+#ifndef NO_HAN
+#define WITH_HAN
+#endif
+// No default for WITH_IRRIGATION: an env that carries the scheduler says
+// -D WITH_IRRIGATION, and NO_IRRIGATION no longer means anything.
+#ifdef NO_IRRIGATION
+#error "NO_IRRIGATION is gone: the irrigation scheduler is opt-in (-D WITH_IRRIGATION)"
+#endif
+#ifndef NO_OLED_DISPLAY
+#define WITH_OLED
+#endif
+#ifndef NO_PZEM
+#define WITH_PZEM
+#endif
+#ifndef NO_SENSORS_BASIC
+#define WITH_SENSORS_BASIC
+#endif
+#ifndef NO_SENSORS_I2C
+#define WITH_SENSORS_I2C
+#endif
+#ifndef NO_PRESENCE_LD
+#define WITH_PRESENCE_LD
+#endif
+#ifndef NO_LD2410
+#define WITH_LD2410
+#endif
+#ifndef NO_TMF882X
+#define WITH_TMF882X
+#endif
+#ifndef NO_WATER_METER
+#define WITH_WATER_METER
+#endif
+#ifndef NO_TOFSENSE
+#define WITH_TOFSENSE
+#endif
+
+#else // FEATURES_EXPLICIT
+
+#if defined(NO_ACTUATORS) || defined(NO_KNX) || defined(NO_HAN) || defined(NO_IRRIGATION) ||       \
+    defined(NO_OLED_DISPLAY) || defined(NO_PZEM) || defined(NO_SENSORS_BASIC) ||                     \
+    defined(NO_SENSORS_I2C) || defined(NO_PRESENCE_LD) || defined(NO_LD2410) || defined(NO_TMF882X) || \
+    defined(NO_WATER_METER) || defined(NO_TOFSENSE)
+#error "FEATURES_EXPLICIT: name the modules with -D WITH_<MODULE>; NO_<MODULE> flags are not read here"
+#endif
+
+#endif // FEATURES_EXPLICIT
+
+// A first-boot template needs the module it sets up.
+#if defined(HAN_MODE) && !defined(WITH_HAN)
+#error "HAN_MODE needs the HAN reader (WITH_HAN)"
+#endif
+#if defined(IRRIGATION_MODE) && !defined(WITH_IRRIGATION)
+#error "IRRIGATION_MODE needs the irrigation scheduler (WITH_IRRIGATION)"
+#endif
+#if defined(WITH_IRRIGATION) && !defined(WITH_ACTUATORS)
+#error "WITH_IRRIGATION drives garden valves: it needs WITH_ACTUATORS"
+#endif
+#if defined(LED_STRIP) && defined(FEATURES_EXPLICIT)
+#error "LED_STRIP is not converted to FEATURES_EXPLICIT yet"
+#endif

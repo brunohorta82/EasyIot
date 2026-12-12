@@ -6,13 +6,14 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import unittest
+import firmware_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def source(path: str) -> str:
-    return (ROOT / path).read_text(encoding="utf-8")
+    return firmware_source.read(ROOT / path)
 
 
 def block_after(text: str, pattern: str, limit: int = 2400) -> str:

@@ -83,5 +83,7 @@ deye::StartResult startPoll(const char *owner, const PollRequest &request);
 bool pollInFlight(const char *owner);
 /** Hands over the finished poll for `owner`, exactly once. */
 bool takeResult(const char *owner, deye::PollResult &result);
+/** As deye::holdForUpdate(), for the Bluetooth reader. */
+bool holdForUpdate(uint32_t waitMs);
 } // namespace deyeble
 #endif

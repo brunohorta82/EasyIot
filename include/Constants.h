@@ -1,5 +1,8 @@
 #include "Arduino.h"
 #pragma once
+// Stored ids: a new template goes at the end, never between two others.
+// LED_STRIP_BOARD is the board's own strip (SP803E); only builds whose strip pin is
+// fixed by the build offer it (templateAvailable()).
 enum Template
 {
     NO_TEMPLATE,
@@ -13,6 +16,7 @@ enum Template
     TOF_DISTANCE,
     BOILER,
     THERMOSTAT,
+    LED_STRIP_BOARD,
 };
 namespace constantsMqtt
 {

@@ -75,10 +75,12 @@ class UnitC6LBuildContracts(unittest.TestCase):
         for flag in ("-D UNIT_C6L", "-D ONOFRE_I2C_SDA=5", "-D ONOFRE_I2C_SCL=4", "-D WATER_METER_MODE",
                      f"""-D ONOFRE_OTA_VARIANT='"{VARIANT}"'""", "-D CORE_DEBUG_LEVEL=0", "-fno-exceptions"):
             self.assertIn(flag, flags)
-        # Flavor plan: base + water meter only.
-        for flag in ("-D NO_KNX", "-D NO_IRRIGATION", "-D NO_OLED_DISPLAY", "-D NO_TMF882X",
-                     "-D NO_LD2410", "-D NO_HAN"):
-            self.assertIn(flag, flags)
+        # Flavor plan: base + water meter only, named explicitly.
+        self.assertIn("${flavor_unitc6l_water.build_flags}", flags)
+        flavor = [line.strip() for line in _ini()["flavor_unitc6l_water"]["build_flags"].splitlines()
+                  if line.strip()]
+        self.assertEqual(flavor, ["-D FEATURES_EXPLICIT", "-D WITH_WATER_METER"])
+        self.assertNotIn("NO_", flags)
         self.assertNotIn("LED_STRIP", flags)
         self.assertNotIn("deye_ble", flags)
         # No LoRa library yet: the link is a later phase.
@@ -93,7 +95,7 @@ class UnitC6LBuildContracts(unittest.TestCase):
     def test_board_flags_are_not_a_global_change(self) -> None:
         ini = _ini()
         for name in ini.sections():
-            if name == ENV:
+            if name in (ENV, ENV + "_DEBUG", "flavor_unitc6l_water"):
                 continue
             flags = ini[name].get("build_flags", "")
             for flag in ("UNIT_C6L", "WATER_METER_MODE", VARIANT):
@@ -129,6 +131,32 @@ class UnitC6LBuildContracts(unittest.TestCase):
         board = constants.split("#elif defined(UNIT_C6L)", 1)[1].split("#else", 1)[0]
         pins = {int(p) for p in re.findall(r"\d+", re.search(r"\{([^}]*)\}", board).group(1))}
         self.assertEqual(pins, {4, 5})
+
+    def test_debug_env_keeps_the_logs_and_bluetooth(self) -> None:
+        debug = _ini()[ENV + "_DEBUG"]
+        self.assertEqual(debug["extends"].strip(), ENV)
+        self.assertIn("-D LEGACY_PROVISON", debug["build_unflags"])
+        self.assertNotIn("DEBUG_ONOFRE", debug["build_unflags"])
+
+    def test_a_fresh_board_advertises_its_bluetooth_name(self) -> None:
+        # init() is the first-boot path (no stored file); without the name the
+        # board advertised as "" and the apps' "ONOFRE" prefix never matched.
+        config = _read("src", "ConfigOnofre.cpp")
+        init = config.split("ConfigOnofre &ConfigOnofre::init()", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('snprintf(provisionId, sizeof(provisionId), "ONOFRE%s", chipId);', init)
+
+    def test_a_blank_file_system_is_mounted_after_formatting(self) -> None:
+        main = _read("src", "main.cpp")
+        body = main.split("void startFileSystem()", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("!LittleFS.format() || !LittleFS.begin()", body)
+
+    def test_display_runs_under_the_sensor_lease(self) -> None:
+        config = _read("src", "ConfigOnofre.cpp")
+        body = config.split("void ConfigOnofre::loopSensors()", 1)[1].split("\n}\n", 1)[0]
+        self.assertLess(body.index("unitc6l::displayLoop(sensors)"), body.rindex("endFeatureAccess()"))
+        driver = _read("src", "UnitC6LDisplay.cpp")
+        self.assertTrue(driver.startswith("#ifdef UNIT_C6L"))
+        self.assertNotIn("delay(", driver)
 
     def test_header_pins_match_the_build(self) -> None:
         header = _read("include", "UnitC6L.h")

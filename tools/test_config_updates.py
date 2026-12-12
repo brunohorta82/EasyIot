@@ -12,6 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import unittest
+import firmware_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -111,26 +112,26 @@ def esp32_branches(block: str) -> tuple[str, str]:
 class ConfigUpdateSourceContracts(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.header = CONFIG_HEADER.read_text(encoding="utf-8")
-        cls.config = CONFIG_SOURCE.read_text(encoding="utf-8")
-        cls.constants = CONSTANTS_HEADER.read_text(encoding="utf-8")
-        cls.actuator_header = ACTUATOR_HEADER.read_text(encoding="utf-8")
-        cls.actuator = ACTUATOR_SOURCE.read_text(encoding="utf-8")
-        cls.sensor_header = SENSOR_HEADER.read_text(encoding="utf-8")
-        cls.sensor = SENSOR_SOURCE.read_text(encoding="utf-8")
-        cls.main = MAIN_SOURCE.read_text(encoding="utf-8")
-        cls.wifi = CORE_WIFI_SOURCE.read_text(encoding="utf-8")
-        cls.templates = TEMPLATES_SOURCE.read_text(encoding="utf-8")
-        cls.server = WEB_SERVER.read_text(encoding="utf-8")
-        cls.cloud = CLOUD_SOURCE.read_text(encoding="utf-8")
-        cls.panel = WEB_PANEL.read_text(encoding="utf-8")
-        cls.panel_html = WEB_PANEL_HTML.read_text(encoding="utf-8")
-        cls.persistence = PERSISTENCE_SOURCE.read_text(encoding="utf-8")
-        cls.irrigation = IRRIGATION_SOURCE.read_text(encoding="utf-8")
-        cls.sensors = SENSORS_SOURCE.read_text(encoding="utf-8")
-        cls.homeassistant = HOME_ASSISTANT_SOURCE.read_text(encoding="utf-8")
-        cls.mqtt = MQTT_SOURCE.read_text(encoding="utf-8")
-        cls.device_log = DEVICE_LOG_SOURCE.read_text(encoding="utf-8")
+        cls.header = firmware_source.read(CONFIG_HEADER)
+        cls.config = firmware_source.read(CONFIG_SOURCE)
+        cls.constants = firmware_source.read(CONSTANTS_HEADER)
+        cls.actuator_header = firmware_source.read(ACTUATOR_HEADER)
+        cls.actuator = firmware_source.read(ACTUATOR_SOURCE)
+        cls.sensor_header = firmware_source.read(SENSOR_HEADER)
+        cls.sensor = firmware_source.read(SENSOR_SOURCE)
+        cls.main = firmware_source.read(MAIN_SOURCE)
+        cls.wifi = firmware_source.read(CORE_WIFI_SOURCE)
+        cls.templates = firmware_source.read(TEMPLATES_SOURCE)
+        cls.server = firmware_source.read(WEB_SERVER)
+        cls.cloud = firmware_source.read(CLOUD_SOURCE)
+        cls.panel = firmware_source.read(WEB_PANEL)
+        cls.panel_html = firmware_source.read(WEB_PANEL_HTML)
+        cls.persistence = firmware_source.read(PERSISTENCE_SOURCE)
+        cls.irrigation = firmware_source.read(IRRIGATION_SOURCE)
+        cls.sensors = firmware_source.read(SENSORS_SOURCE)
+        cls.homeassistant = firmware_source.read(HOME_ASSISTANT_SOURCE)
+        cls.mqtt = firmware_source.read(MQTT_SOURCE)
+        cls.device_log = firmware_source.read(DEVICE_LOG_SOURCE)
 
     def assertOrdered(self, source: str, *needles: str) -> None:  # noqa: N802
         cursor = -1
@@ -311,13 +312,13 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             expected_count,
             r"case\s+PZEM_004T_V03\s*:\s*"
             r"case\s+PZEM_004T_V01\s*:\s*"
-            # A driver a build leaves out (NO_*) has no count there: unknown, refused.
-            r"(?:#ifndef\s+NO_HAN\s*)?case\s+HAN\s*:\s*(?:#endif\s*)?"
+            # A driver a build leaves out (Features.h) has no count there: unknown, refused.
+            r"(?:#ifdef\s+WITH_HAN\s*)?case\s+HAN\s*:\s*(?:#endif\s*)?"
             r"case\s+LTR303X\s*:\s*"
             r"case\s+SHT4X\s*:\s*"
-            r"(?:#ifndef\s+NO_TMF882X\s*)?case\s+TMF882X\s*:\s*(?:#endif\s*)?"
+            r"(?:#ifdef\s+WITH_TMF882X\s*)?case\s+TMF882X\s*:\s*(?:#endif\s*)?"
             r"case\s+HCSR04\s*:\s*"
-            r"(?:#ifndef\s+NO_LD2410\s*)?case\s+LD2410\s*:\s*(?:#endif\s*)?"
+            r"(?:#ifdef\s+WITH_LD2410\s*)?case\s+LD2410\s*:\s*(?:#endif\s*)?"
             r"case\s+LD2420\s*:\s*"
             r"case\s+LD2412\s*:\s*"
             r"case\s+LDC1612\s*:\s*"
@@ -361,7 +362,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         # off unless set, and an app that does not know it must not clear it.
         self.assertIn("bool sensorInverted{false};", self.actuator_header)
         self.assertIn("return (high != sensorInverted) ? OFF_OPEN : ON_CLOSE;", self.actuator_header)
-        actuator = ACTUATOR_SOURCE.read_text()
+        actuator = firmware_source.read(ACTUATOR_SOURCE)
         self.assertIn("a.state = a.garageStateFromSensor(digitalRead(btn.getPin()));", actuator)
         self.assertIn("state = garageStateFromSensor(digitalRead(inputs[0]));", actuator)
         self.assertNotIn("? OFF_OPEN : ON_CLOSE", actuator)
@@ -369,13 +370,13 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         update = block_after(self.config, r"ConfigUpdateResult ConfigOnofre::update\(JsonObject &root, JsonVariant &responseRoot\)")
         self.assertIn("if (invertedValue.is<bool>())", update)
         self.assertIn("else if (inputsChanged || driverChanged || gateSensorFlipped)", update)
-        panel = WEB_PANEL.read_text()
+        panel = firmware_source.read(WEB_PANEL)
         self.assertIn('data-f="sensorInverted"', panel)
 
     def test_cloud_can_flip_a_gate_sensor_and_nothing_else(self) -> None:
         # The apps reach a board only through the cloud. The one remote config
         # command is a gate's sensor sense: never pins, never a whole config.
-        cloud = CLOUD_SOURCE.read_text()
+        cloud = firmware_source.read(CLOUD_SOURCE)
         self.assertIn('strncmp(command.payload, "SENSOR_INVERTED:", 16) == 0', cloud)
         self.assertIn("config.setGarageSensorInverted(command.payload + 16)", cloud)
         setter = block_after(self.config, r"ConfigUpdateResult ConfigOnofre::setGarageSensorInverted\(const char \*argument\)")
@@ -509,8 +510,8 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         hcsr04 = sensor_loop[
             sensor_loop.index("case HCSR04:") : sensor_loop.index("case HAN:")
         ]
-        # Only the guard that leaves HAN out of the Deye bridge build may follow.
-        self.assertRegex(hcsr04, r"}\s*break\s*;\s*(?:#ifndef\s+NO_HAN\s*)?$")
+        # Only the guards of the modules around it (Features.h) may follow.
+        self.assertRegex(hcsr04, r"}\s*break\s*;\s*(?:#endif\s*)?(?:#ifdef\s+WITH_HAN\s*)?$")
 
     def test_sensor_runtime_topology_guards_fail_closed_before_pin_access(self) -> None:
         topology = block_after(
@@ -995,8 +996,10 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
     def test_every_template_upper_bound_tracks_the_last_enum_member(self) -> None:
         # Adding WATER_METER meant raising four separate upper bounds, spread
         # over three files, and missing any one of them rejected the template
-        # with a message that named no reason. Pin them all to the last member
-        # so the next template addition fails here instead of in the field.
+        # with a message that named no reason. Every id now goes through one
+        # check, templateAvailable(), which names each template and the builds
+        # that offer it; the only numeric bound left (restore, before the id is
+        # cast) must be the last enum member.
         members = [
             m.strip()
             for m in self.constants[
@@ -1007,51 +1010,34 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             if m.strip()
         ]
         last = members[-1]
-        # BOILER and THERMOSTAT only exist in builds with BOILER_SUPPORT, so every
-        # bound comes in a pair: THERMOSTAT under that flag, and the last member
-        # before BOILER in the #else branch that every other build compiles.
-        boiler_only = members[members.index("BOILER"):]
-        self.assertEqual(boiler_only, ["BOILER", "THERMOSTAT"],
-                         "a template was added after the boiler-only ones; "
-                         "decide which builds offer it and update this test")
-        last_general = members[members.index("BOILER") - 1]
+        self.assertEqual(members[members.index("BOILER"):], ["BOILER", "THERMOSTAT", "LED_STRIP_BOARD"],
+                         "a template was added at the end; decide which builds offer it "
+                         "in templateAvailable() and update this test")
+
+        available = self.templates[self.templates.index("bool templateAvailable(int templateId)"):]
+        available = available[: available.index("\n}\n")]
+        for member in members[1:]:
+            self.assertIn(f"case Template::{member}:", available, f"templateAvailable() must name {member}")
+        self.assertRegex(
+            available,
+            r"#if defined\(ESP32\) && defined\(BOILER_SUPPORT\)\s*\n\s*case Template::BOILER:\s*\n\s*case Template::THERMOSTAT:",
+        )
+        self.assertRegex(available, r"#ifdef LED_STRIP_TEMPLATE\s*\n\s*case Template::LED_STRIP_BOARD:")
 
         bound = re.compile(
             r">\s*(?:static_cast\s*<\s*unsigned int\s*>\s*\(\s*)?Template::(\w+)"
         )
-        gated = re.compile(
-            r"#if defined\(ESP32\) && defined\(BOILER_SUPPORT\)\s*\n"
-            r"(?P<boiler>[^#]*)#else\s*\n(?P<general>[^#]*)#endif"
-        )
-        checked = 0
         for name, source in (
             ("WebServer.cpp", self.server),
             ("ConfigOnofre.cpp", self.config),
             ("Templates.cpp", self.templates),
         ):
-            pairs = 0
-            for block in gated.finditer(source):
-                in_boiler = bound.findall(block.group("boiler"))
-                in_general = bound.findall(block.group("general"))
-                if not in_boiler and not in_general:
-                    continue
-                pairs += 1
-                self.assertEqual(in_boiler, [last],
-                                 f"{name}: boiler builds must bound templates at Template::{last}")
-                self.assertEqual(in_general, [last_general],
-                                 f"{name}: other builds must bound templates at Template::{last_general}")
-            # A bound outside such a pair applies to every build alike.
-            ungated = gated.sub("", source)
-            for found in bound.findall(ungated):
-                self.assertEqual(
-                    found,
-                    last_general,
-                    f"{name} bounds templates at Template::{found} for every build, "
-                    f"but the templates every build has now end at Template::{last_general}",
-                )
-                checked += 1
-            checked += pairs
-        self.assertGreaterEqual(checked, 3)
+            for found in bound.findall(source):
+                self.assertEqual(found, last, f"{name} bounds templates at Template::{found}, not at Template::{last}")
+        select = self.templates[self.templates.index("bool templateSelect("):]
+        self.assertIn("!templateAvailable(_template)", select[:600])
+        self.assertIn("!templateAvailable(templateId)", self.server)
+        self.assertIn("!templateAvailable(templateValue.as<int>())", self.config)
 
     def test_the_water_meter_template_is_offered_in_both_places(self) -> None:
         # A fresh board is configured from the captive portal, whose template
@@ -1069,9 +1055,9 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         water_id = [x.strip() for x in water_id if x.strip()].index("WATER_METER")
         self.assertEqual(water_id, 7)
 
-        portal = CAPTIVE_PORTAL_HEADER.read_text(encoding="utf-8")
+        portal = firmware_source.read(CAPTIVE_PORTAL_HEADER)
         self.assertIn(f"<option value='{water_id}'>", portal)
-        self.assertRegex(self.panel, r"\{\s*v:\s*7\s*,\s*n:\s*\"Contador de água\"")
+        self.assertRegex(self.panel, r"\{\s*v:\s*7\s*,\s*(?:m:\s*\"water_meter\"\s*,\s*)?n:\s*\"Contador de água\"")
 
     def test_web_requests_wait_for_the_lease_instead_of_failing_once(self) -> None:
         # Measured on a C6: the feature loops hold the lease for 1-3ms at a
@@ -2037,17 +2023,24 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             routines,
             r"if\s*\(\s*config\.takeAutoUpdateRequest\s*\(\s*\)\s*\)",
         )
+        # ESP32 family: the outcome is journaled (cleared on success) and the
+        # board restarts under the update watchdog. Reopening the listener
+        # instead left boards that had stopped their network clients for the
+        # update with no way back but a power cut.
         self.assertOrdered(
             ota,
+            "performUpdate();",
+            "#ifndef ESP8266",
+            "clearOtaFailureJournal();",
+            'restartAfterUpdate("atualizacao concluida");',
+            "storeOtaFailureForRestart()",
+            'restartAfterUpdate("atualizacao falhou");',
+            "#else",
             "config.endFeatureAccess();",
-            "#ifdef ESP8266",
             "storeOtaFailureForRestart()",
             "config.requestRestart(",
-            "#else",
-            "if (!startWebserver())",
-            "storeOtaFailureForRestart();",
-            "config.requestRestart(",
         )
+        self.assertNotIn("startWebserver()", ota)
         self.assertNotIn("config.requestReloadWifi();", ota)
 
     def test_esp8266_ota_closes_listener_and_journals_failure(self) -> None:
@@ -2059,7 +2052,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             "server.end();",
         )
 
-        store = block_after(self.server, r"bool\s+storeOtaFailureForRestart\s*\(")
+        store = block_after(self.server, r"static\s+bool\s+storeOtaFailureTextForRestart\s*\(")
         self.assertOrdered(
             store,
             'LittleFS.open(kOtaFailureTempPath, "w")',
@@ -2275,11 +2268,11 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
     def test_irrigation_reaches_the_apps_over_its_own_topic(self) -> None:
         # Irrigation is device-wide: the cycle spans valves and the schedule
         # belongs to none of them, so it cannot travel on a feature topic.
-        self.assertIn('"%s/%s/irrigation/status"', self.cloud)
-        self.assertIn('"%s/%s/irrigation/set"', self.cloud)
+        self.assertIn('PSTR("%s/%s/irrigation/status")', self.config)
+        self.assertIn('PSTR("%s/%s/irrigation/set"), cloudIOUsername', self.config)
         publish = block_after(self.cloud, r"void notifyIrrigationToCloudIO\(\)")
         # Retained: an app opening after the cycle started must still see it.
-        self.assertIn("mqttClient.publish(config.cloudIOIrrigationStatusTopic, 0, true", publish)
+        self.assertIn("mqttClient.publish(config.cloudIOIrrigationStatusTopic(), 0, true", publish)
         # One payload for both audiences, so the cloud and Home Assistant cannot
         # describe the same garden differently.
         self.assertIn("irrigation.statusJson(root)", publish)
@@ -2329,7 +2322,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         self.assertIn('object["has_entity_name"] = true;', naming)
         # And the local broker is where Home Assistant listens, so the command
         # topic has to be subscribed there.
-        self.assertIn("subscribeOnMqtt(config.irrigationWriteTopic)", self.mqtt)
+        self.assertIn("subscribeOnMqtt(config.irrigationWriteTopic())", self.mqtt)
         self.assertIn("irrigation.command(payload_as_string)", self.mqtt)
         # A valve moving republishes; so does a schedule save, which moves none.
         self.assertIn("if (isGardenValve())\n        notifyIrrigation();", self.actuator)
