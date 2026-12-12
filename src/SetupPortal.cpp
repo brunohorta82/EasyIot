@@ -177,6 +177,7 @@ const char kTemplateWaterMeter[] PROGMEM = "Contador de água";
 const char kTemplateTofDistance[] PROGMEM = "Distância laser";
 const char kTemplateBoiler[] PROGMEM = "Aquecimento Central";
 const char kTemplateThermostat[] PROGMEM = "Termostato";
+const char kTemplateLedStrip[] PROGMEM = "Fita LED";
 const char *const kTemplateNames[] PROGMEM = {
     kTemplateNone,       // NO_TEMPLATE
     kTemplateDualLight,  // DUAL_LIGHT
@@ -189,14 +190,15 @@ const char *const kTemplateNames[] PROGMEM = {
     kTemplateTofDistance, // TOF_DISTANCE
     kTemplateBoiler,     // BOILER
     kTemplateThermostat, // THERMOSTAT
+    kTemplateLedStrip,   // LED_STRIP_BOARD
 };
-static_assert(sizeof(kTemplateNames) / sizeof(kTemplateNames[0]) == Template::THERMOSTAT + 1,
+static_assert(sizeof(kTemplateNames) / sizeof(kTemplateNames[0]) == Template::LED_STRIP_BOARD + 1,
               "one display name per Template value");
 
 // A flash pointer on the ESP8266: wrap it in JSON_PGM().
 const char *templateName(int templateId)
 {
-  if (templateId < 0 || templateId > Template::THERMOSTAT)
+  if (templateId < 0 || templateId > Template::LED_STRIP_BOARD)
     return kTemplateNone;
   return static_cast<const char *>(pgm_read_ptr(&kTemplateNames[templateId]));
 }
@@ -257,7 +259,7 @@ void handleInfo(AsyncWebServerRequest *request)
   JsonArray templates = doc[JSON_KEY("templates")].to<JsonArray>();
   // Exactly the ids the HTML portal accepts on first setup, so the app can
   // never offer one that POST /api/wifi would then refuse.
-  for (int id = Template::NO_TEMPLATE + 1; id <= Template::THERMOSTAT; id++)
+  for (int id = Template::NO_TEMPLATE + 1; id <= Template::LED_STRIP_BOARD; id++)
   {
     if (!isCaptiveTemplateAllowed(id))
       continue;
@@ -555,6 +557,10 @@ void endJoin(Context *context, WifiState result, bool dropStation)
     WiFi.disconnect();
     WiFi.enableSTA(false);
   }
+#ifdef ESP32
+  // Hand the station back to JustWifi with its strongest-AP scan.
+  setStationScanStrongest(true);
+#endif
   if (context->justWifiPaused)
     jw.enableSTA(true);
   Lock lock(context);
@@ -592,6 +598,13 @@ void startJoin(Context *context, uint32_t now)
   // stored, by ConfigOnofre::persist().
   WiFi.persistent(false);
   WiFi.setAutoReconnect(true);
+#ifdef ESP32
+  // The trial join keeps the fast scan: with the hint it goes straight to the
+  // strongest sighting, and a full sweep would take the soft AP the app is on
+  // off its channel for longer. The board restarts after a confirmed join and
+  // then reconnects with the strongest-AP scan.
+  setStationScanStrongest(false);
+#endif
   const char *password = context->pending.password[0] != '\0' ? context->pending.password : nullptr;
   if (hinted)
     WiFi.begin(context->pending.ssid, password, channel, bssid);

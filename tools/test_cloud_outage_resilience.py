@@ -12,11 +12,12 @@ import re
 import sys
 import unittest
 from pathlib import Path
+import firmware_source
 
 ROOT = Path(__file__).resolve().parent.parent
-CLOUD = (ROOT / "src" / "CloudIO.cpp").read_text(encoding="utf-8")
-MAIN = (ROOT / "src" / "main.cpp").read_text(encoding="utf-8")
-DEVICE_LOG = (ROOT / "src" / "DeviceLog.cpp").read_text(encoding="utf-8")
+CLOUD = firmware_source.read(ROOT / "src" / "CloudIO.cpp")
+MAIN = firmware_source.read(ROOT / "src" / "main.cpp")
+DEVICE_LOG = firmware_source.read(ROOT / "src" / "DeviceLog.cpp")
 
 
 def block_after(source: str, pattern: str) -> str:
@@ -133,7 +134,11 @@ class CloudOutageResilience(unittest.TestCase):
         # cloud task. Two writers racing on nextLine lose a line and can leave
         # the index past the end.
         self.assertIn("SemaphoreHandle_t logMutex", DEVICE_LOG)
+        # deviceLog() and deviceLogP() both write through appendLine().
         for fn in (r"void\s+deviceLog\s*\(const char \*format",
+                   r"void\s+deviceLogP\s*\(PGM_P format"):
+            self.assertIn("appendLine(", block_after(DEVICE_LOG, fn))
+        for fn in (r"void\s+appendLine\s*\(bool flashFormat",
                    r"String\s+deviceLogText\s*\(\s*\)",
                    r"void\s+deviceLogClear\s*\(\s*\)"):
             self.assertIn("LogGuard guard;", block_after(DEVICE_LOG, fn))

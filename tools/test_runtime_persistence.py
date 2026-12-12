@@ -6,13 +6,14 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import unittest
+import firmware_source
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def source(path: str) -> str:
-    return (ROOT / path).read_text(encoding="utf-8")
+    return firmware_source.read(ROOT / path)
 
 
 def block_after(text: str, pattern: str, limit: int = 2400) -> str:
@@ -87,7 +88,8 @@ class RuntimePersistenceContracts(unittest.TestCase):
         self.assertIn("reportControlPersistenceFailure(StateOrigin::KNX", knx)
 
     def test_initial_and_discovery_saves_are_explicitly_checked(self) -> None:
-        init = block_after(self.config, r"ConfigOnofre\s*&ConfigOnofre::init\s*\(")
+        # init() holds every first-boot template, so it outgrew the default window.
+        init = block_after(self.config, r"ConfigOnofre\s*&ConfigOnofre::init\s*\(", limit=4000)
         self.assertIn("if (!persist())", init)
         self.assertIn("configuracao inicial nao guardada", init)
         self.assertIn("descoberta PZEM nao guardada", self.config)

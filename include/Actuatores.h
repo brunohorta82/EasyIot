@@ -1,4 +1,5 @@
 #pragma once
+#include "Features.h"
 #include "Arduino.h"
 #include "Constants.h"
 #include <Button2.h>
@@ -9,6 +10,12 @@
 #include "FeatureTopic.h"
 
 class Shutters;
+#ifdef WITH_KNX
+/** Binds the group addresses of a KNX feature (KnxBindings.h). Returns false,
+ *  after writing a device-log line, when the library's table was full for any
+ *  of them. Shared by the actuators and the LED strip. */
+bool knxBindFeature(const char *name, uint8_t area, uint8_t line, uint8_t member);
+#endif
 enum ActuatorState
 {
     OFF_OPEN = 0,
@@ -70,6 +77,10 @@ public:
     // KNX
     uint8_t knxAddress[3] = {0, 0, 0};
     int knxSync{0};
+    // Runtime only, never stored: set when the KNX library had no slot left for
+    // one of this feature's group addresses (knxBindFeature), so the panel can
+    // say why the feature does not answer on the bus.
+    bool knxUnbound{false};
     // MQTT and CLOUDIO topics are built on demand (see FeatureTopic.h).
     FeatureTopic readTopic();         // onofre/<chip>/<family>/<id>/state
     FeatureTopic writeTopic();        // onofre/<chip>/<family>/<id>/set
@@ -131,7 +142,7 @@ public:
     };
     constexpr bool isKnxSupport()
     {
-#ifdef NO_KNX
+#ifndef WITH_KNX
         // Firmware built without the KNX stack keeps the stored address but never uses it.
         return false;
 #else

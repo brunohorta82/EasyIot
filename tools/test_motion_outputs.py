@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import firmware_source
 
 ROOT = Path(__file__).resolve().parent.parent
 TEST_SOURCE = ROOT / "tools" / "test_motion_outputs.cpp"
@@ -29,7 +30,7 @@ def _compiler() -> str | None:
 
 
 def _read(*parts: str) -> str:
-    return ROOT.joinpath(*parts).read_text(encoding="utf-8")
+    return firmware_source.read(ROOT.joinpath(*parts))
 
 
 def _block(source: str, signature: str, end: str = "\n}\n") -> str:

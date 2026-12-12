@@ -1,4 +1,5 @@
 #pragma once
+#include "Features.h"
 // Addressable LED strip (WS2812/WS2813/WS2815...) with effects, driven over
 // MQTT and discovered by Home Assistant. Only built with -D LED_STRIP; without
 // the flag everything here is empty and the firmware is unchanged.
@@ -11,12 +12,22 @@ constexpr int kLedStripDriverCode = 200;
 class AsyncWebServerRequest;
 
 /** Does this firmware carry the strip? ESP32, ESP32-C3 and ESP32-C6 only; the ESP8266 has no memory for it.
- *  The strip and KNX build independently: with NO_KNX the strip keeps its stored
+ *  The strip and KNX build independently: without WITH_KNX the strip keeps its stored
  *  KNX address (shown and saved as before) but never touches the KNX stack. */
 #ifdef LED_STRIP
 constexpr bool ledStripSupported() { return true; }
 #else
 constexpr bool ledStripSupported() { return false; }
+#endif
+
+/** The LED_STRIP_BOARD template: a board whose strip pin comes from the build
+ *  (-D LED_STRIP_PIN, the SP803E) can start with its strip already created.
+ *  LED_STRIP_MODE makes that the first-boot configuration. */
+#if defined(LED_STRIP) && defined(LED_STRIP_PIN)
+#define LED_STRIP_TEMPLATE
+#endif
+#if defined(LED_STRIP_MODE) && !defined(LED_STRIP_TEMPLATE)
+#error "LED_STRIP_MODE needs LED_STRIP and the board's LED_STRIP_PIN"
 #endif
 
 #ifdef LED_STRIP
@@ -40,6 +51,10 @@ void ledStripPaletteJson(JsonVariant &root);
 bool ledStripQueueCommand(JsonVariantConst json);
 /** Create the strip feature. 0 = ok; 1 name, 2 bad pin, 5 pin taken, 7 already exists. */
 int ledStripCreate(const char *name, int pin, int count);
+/** The LED_STRIP_BOARD template's strip: WS2812B, LED_STRIP_COUNT LEDs, GRB, on the
+ *  board's pin, waiting for the panel's first-run wizard (ledSetupDone false).
+ *  A strip already stored in /led.json is kept as it is. 0 = ok, else as above. */
+int ledStripCreateDefault();
 /** Remove the feature; the main loop releases the strip itself. */
 void ledStripRemove();
 /** The strip pin the build names with -D LED_STRIP_PIN (SP803E: GPIO16), or -1.
@@ -47,7 +62,7 @@ void ledStripRemove();
 int ledStripBoardPin();
 /** Is this pin the strip's? Keeps any other feature from claiming it. */
 bool ledStripUsesPin(unsigned int pin);
-#ifndef NO_KNX
+#ifdef WITH_KNX
 /** KNX write from the bus. True when the address is the strip's; the main loop applies it. */
 bool ledStripKnxWrite(uint8_t area, uint8_t line, uint8_t member, int value);
 /** KNX read request. True, and fills state with 0/100, when the address is exactly the strip's. */

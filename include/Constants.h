@@ -1,5 +1,8 @@
 #include "Arduino.h"
 #pragma once
+// Stored ids: a new template goes at the end, never between two others.
+// LED_STRIP_BOARD is the board's own strip (SP803E); only builds whose strip pin is
+// fixed by the build offer it (templateAvailable()).
 enum Template
 {
     NO_TEMPLATE,
@@ -13,6 +16,7 @@ enum Template
     TOF_DISTANCE,
     BOILER,
     THERMOSTAT,
+    LED_STRIP_BOARD,
 };
 namespace constantsMqtt
 {
@@ -214,6 +218,12 @@ namespace DefaultPins
     // MAX3485's driver enable, so neither may become a relay or a button.
     // GPIO4/5 stay listed: they are the HAN reader's own RX/TX, claimed by it.
     constexpr unsigned int outputInputPins[] = {0, 1, 4, 5, 10, 11, 18, 19, 20, 21, 22, 23};
+#elif defined(UNIT_C6L)
+    // M5Stack Unit C6L: the Grove port (GPIO5 yellow, GPIO4 white) is all the
+    // board brings out. Every other pin is wired on the board itself: the LoRa
+    // radio and the display (6, 7, 15, 18-23), the I/O expander (3, 8, 10), the
+    // RGB LED (2) and the buzzer (11). A relay on GPIO23 would wake the radio.
+    constexpr unsigned int outputInputPins[] = {4, 5};
 #else
     constexpr unsigned int outputInputPins[] = {0, 1, 2, 3, 4, 5, 10, 11, 18, 19, 20, 21, 22, 23};
 #endif
@@ -290,6 +300,8 @@ namespace constanstsCloudIO
     // boards already in gardens go on updating from the image they run.
 #define ONOFRE_OTA_VARIANT "ESP32-C6"
 #elif defined(ESP32C6)
+    // Every published C6 image names its own variant; ESP32-C6-GENERIC is no
+    // longer published, so a C6 without one (a bench build) gets no updates.
 #define ONOFRE_OTA_VARIANT "ESP32-C6-GENERIC"
 #endif
 #endif

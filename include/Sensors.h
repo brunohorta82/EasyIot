@@ -1,5 +1,9 @@
 #pragma once
+#include "Features.h"
 #include "MotionOutputs.h"
+#ifdef ESP32
+#include "Ld24Config.h"
+#endif
 #include <Arduino.h>
 #include <vector>
 #include "Constants.h"
@@ -7,10 +11,6 @@
 #include <ModbusMaster.h>
 #include <Wire.h>
 
-// HAN_MODE makes the meter the first-boot template; a build without the reader cannot do that.
-#if defined(HAN_MODE) && defined(NO_HAN)
-#error "HAN_MODE needs the HAN reader: do not combine it with NO_HAN"
-#endif
 // LD2412 (100) is the Hi-Link LD2412: the LD2410's frames at 115200 baud, read
 // by include/Ld2412.h. Its number comes after 99; it sits before DEYE_BLE below
 // only because a comment may follow nothing but the last member.
@@ -111,16 +111,16 @@ public:
       return 1;
     case PZEM_004T_V03:
     case PZEM_004T_V01:
-#ifndef NO_HAN
+#ifdef WITH_HAN
     case HAN:
 #endif
     case LTR303X:
     case SHT4X:
-#ifndef NO_TMF882X
+#ifdef WITH_TMF882X
     case TMF882X:
 #endif
     case HCSR04:
-#ifndef NO_LD2410
+#ifdef WITH_LD2410
     case LD2410:
 #endif
     case LD2420:
@@ -152,33 +152,52 @@ public:
   {
     switch (sensorDriver)
     {
+    // Drivers left out of a build (Features.h) fall through to default and are
+    // refused: a stored one is kept as it was, and greyed out in the panel.
+#ifdef WITH_SENSORS_BASIC
     case DHT_11:
     case DHT_21:
     case DHT_22:
+#endif
+#ifdef WITH_PZEM
     case PZEM_004T_V03:
     case PZEM_004T_V01:
-#ifndef NO_HAN
+#endif
+#ifdef WITH_HAN
     case HAN:
 #endif
+#ifdef WITH_SENSORS_I2C
     case LTR303X:
+#endif
+#ifdef WITH_SENSORS_BASIC
     case PIR:
     case RAIN:
     case DOOR:
     case WINDOW:
     case DS18B20:
+#endif
+#ifdef WITH_SENSORS_I2C
     case SHT4X:
-    // Drivers left out of a build (NO_*) fall through to default and are refused.
-#ifndef NO_TMF882X
+#endif
+#ifdef WITH_TMF882X
     case TMF882X:
 #endif
+#ifdef WITH_SENSORS_BASIC
     case HCSR04:
-#ifndef NO_LD2410
+#endif
+#ifdef WITH_LD2410
     case LD2410:
 #endif
+#ifdef WITH_PRESENCE_LD
     case LD2420:
     case LD2412:
+#endif
+#ifdef WITH_WATER_METER
     case LDC1612:
+#endif
+#ifdef WITH_TOFSENSE
     case TOFSENSE:
+#endif
     // DEYE_BLE only in the builds that carry the Bluetooth stack (platformio.ini).
 #ifdef DEYE_BLE_SUPPORT
     case DEYE_BLE:
@@ -284,6 +303,29 @@ public:
   /** Called on every pass with what the sensor sees now. */
   void driveMotionOutputs(bool detected);
 
+#ifdef ESP32
+  /**
+   * LD2410 / LD2412 only: the radar's own tuning (include/Ld24Config.h).
+   * radarSettings is what the user chose in the panel, each field "leave alone"
+   * by default; radarReported is what the radar said it has, read at start-up
+   * and after every write. A sync reads the radar and writes only what differs.
+   */
+  ld24::Settings radarSettings;
+  ld24::Reported radarReported;
+  bool radarSyncPending = false;
+  uint8_t radarSyncTries = 0;
+  unsigned long radarSyncAt = 0ul;
+  bool isTunableRadar() const { return driver == LD2410 || driver == LD2412; }
+  ld24::Model radarModel() const { return driver == LD2412 ? ld24::Model::LD2412 : ld24::Model::LD2410; }
+  /** Asks the loop to read the radar again and apply radarSettings. */
+  void requestRadarSync(unsigned long afterMs = 0ul)
+  {
+    radarSyncPending = true;
+    radarSyncTries = 0;
+    radarSyncAt = millis() + afterMs;
+  }
+#endif
+
   /**
    * Water-meter pickup state (LDC1612 only).
    *
@@ -324,6 +366,9 @@ public:
   long waterLongMaxPrev = 0;
   unsigned long waterLongPeriodStart = 0ul;
   bool waterPrimed = false;
+  /** millis() of the last non-zero LDC1612 sample; 0 before the first. A
+   *  display uses it to tell a live reading from a sensor that went away. */
+  unsigned long waterLastSample = 0;
   long waterResidualMin = 0;
   long waterResidualMax = 0;
   long waterAmplitude = 0;

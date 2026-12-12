@@ -53,7 +53,10 @@ dados (um cabo só de carga não aparece como porta série).
 2. **Apaga a flash e grava:** a tabela de partições é outra, por isso a primeira gravação tem de apagar tudo:
    `pio run -e ESP32_SP803E_RELEASE -t erase` e depois `pio run -e ESP32_SP803E_RELEASE -t upload`.
    O `erase` apaga também as definições do WLED (Wi-Fi incluído).
-3. A placa arranca em modo de configuração (access point) como as outras ESP32; configura o Wi-Fi e cria a fita.
+3. A placa arranca em modo de configuração (access point) como as outras ESP32 e só pede Wi-Fi e nome: a fita já vem
+   criada no GPIO16 como WS2812B com 60 LEDs, ordem GRB (`-D LED_STRIP_MODE`, predefinição «Fita LED»). Ao abrir o painel
+   pela primeira vez aparece **Configura a tua fita** (tipo, número de LEDs, ordem das cores, limite de corrente);
+   **Usar predefinição** deixa a fita como está. Fitas com relógio ou PWM configuram-se depois na roda dentada da fita.
 4. As atualizações seguintes fazem-se por web ou pela nuvem, **dentro do mesmo ambiente** (a variante `ESP32-SP803E`
    só recebe imagens para esta placa); só se volta a apagar para mudar de ambiente.
 

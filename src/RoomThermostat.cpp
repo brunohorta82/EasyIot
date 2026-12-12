@@ -116,6 +116,17 @@ bool espNowEnsureInit(uint8_t preferredChannel)
 #endif
 }
 
+void espNowShutdownForUpdate()
+{
+#ifdef ESP32
+    if (!espNowReady)
+        return;
+    esp_now_unregister_recv_cb();
+    esp_now_deinit();
+    espNowReady = false;
+#endif
+}
+
 bool espNowSendPacket(const uint8_t *destMac, uint8_t channel, const EspNowRoomPacket &pkt)
 {
 #ifdef ESP32

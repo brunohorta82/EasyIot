@@ -60,14 +60,16 @@ class Ld2412WiringTest(unittest.TestCase):
         self.assertIn("  LD2412 = 100,", header)
         numbers = re.findall(r"^\s+[A-Z0-9_]+ = (\d+)", header[header.index("enum SensorDriver"):header.index("};")], re.M)
         self.assertEqual(len(numbers), len(set(numbers)), "no two sensor drivers share a number")
-        self.assertIn('{ v: 100, t: "LD2412", n: "Presença (LD2412)", pins: 2', _read("webpanel", "js", "index.js"))
+        self.assertIn('{ v: 100, m: "presence_ld", t: "LD2412", n: "Presença (LD2412)", pins: 2', _read("webpanel", "js", "index.js"))
 
     def test_known_as_a_two_pin_esp32_presence_sensor(self) -> None:
         header = _read("include", "Sensors.h")
         self.assertIn("case LD2412:\n      return FeatureDrivers::LD2412;", header)
         self.assertIn("case LD2420:\n    case LD2412:\n      return Family::SECURITY;", header)
         self.assertIn("sensorDriver == LD2420 || sensorDriver == LD2412 || sensorDriver == TOFSENSE", header)
-        self.assertEqual(header.count("case LD2420:\n    case LD2412:\n    case LDC1612:\n    case TOFSENSE:"), 2)
+        # Two pins, and supported where the build has the LD24xx module (Features.h).
+        self.assertEqual(header.count("case LD2420:\n    case LD2412:\n    case LDC1612:\n    case TOFSENSE:"), 1)
+        self.assertIn("#ifdef WITH_PRESENCE_LD\n    case LD2420:\n    case LD2412:\n#endif", header)
         self.assertIn('constexpr const char *LD2412{"LD2412"};', _read("include", "Constants.h"))
         self.assertIn("case SensorDriver::LD2420:\n    case SensorDriver::LD2412:", _read("include", "ConfigOnofre.h"))
         templates = _read("src", "Templates.cpp")
@@ -84,12 +86,20 @@ class Ld2412WiringTest(unittest.TestCase):
             self.assertIn('obj["%s"]' % key, block, key)
         # Announced to Home Assistant with the LD2410, whose keys these are.
         discovery = _read("src", "HomeAssistantMqttDiscovery.cpp")
-        self.assertRegex(discovery, r"case LD2410:\s*(?://[^\n]*\s*)?case LD2412:")
+        self.assertRegex(discovery, r"case LD2410:\s*(?:#endif\s*)?(?://[^\n]*\s*)?(?:#ifdef WITH_PRESENCE_LD\s*)?case LD2412:")
 
     def test_only_built_for_esp32(self) -> None:
         loop = _read("src", "Sensors.cpp")
         start = loop.index("  case LD2412:\n  {")
-        self.assertEqual(loop[:start].rstrip().splitlines()[-1].strip(), "#ifdef ESP32")
+        # Inside the ESP32-only block, and only with the LD24xx module (Features.h).
+        stack: list[str] = []
+        for line in loop[:start].splitlines():
+            directive = line.strip()
+            if directive.startswith("#if"):
+                stack.append(directive)
+            elif directive.startswith("#endif") and stack:
+                stack.pop()
+        self.assertEqual(stack, ["#ifdef ESP32", "#ifdef WITH_PRESENCE_LD"])
         self.assertIn("case LD2420:\n  case LD2412:\n    // These drivers are ESP32-only", loop)
 
 
