@@ -25,6 +25,7 @@
 #include "Persistence.h"
 #include "DeviceLog.h"
 #include "StoredFeatures.h"
+#include "FeatureOutputs.h"
 #ifdef ESP32
 #include "DeyeSolarman.h"
 #ifdef DEYE_BLE_SUPPORT
@@ -1517,6 +1518,24 @@ bool isInputModeSupported(Actuator &actuator, unsigned int mode)
   return false;
 }
 
+bool isCoverDriver(ActuatorDriver driver)
+{
+  return driver == ActuatorDriver::COVER_SINGLE_PUSH ||
+         driver == ActuatorDriver::COVER_DUAL_PUSH ||
+         driver == ActuatorDriver::COVER_DUAL_LATCH;
+}
+
+// What drives the actuator once the save is applied: a change of outputs makes
+// it relay-backed (some outputs) or virtual (none); otherwise it stays as is.
+ActuatorControlType nextControlType(const Actuator &actuator,
+                                    const FeaturePinPlan &plan)
+{
+  if (plan.outputs == plan.oldOutputs)
+    return actuator.typeControl;
+  return plan.outputs.empty() ? ActuatorControlType::VIRTUAL
+                              : ActuatorControlType::GPIO_OUTPUT;
+}
+
 ConfigUpdateResult validateActuatorTopology(const Actuator &actuator,
                                             const FeaturePinPlan &plan)
 {
@@ -1528,7 +1547,7 @@ ConfigUpdateResult validateActuatorTopology(const Actuator &actuator,
       plan.inputs.size() != 2)
     return ConfigUpdateResult::PIN_COUNT_MISMATCH;
 
-  if (actuator.typeControl == ActuatorControlType::GPIO_OUTPUT)
+  if (nextControlType(actuator, plan) == ActuatorControlType::GPIO_OUTPUT)
   {
     if ((plan.driver == ActuatorDriver::COVER_SINGLE_PUSH ||
          plan.driver == ActuatorDriver::COVER_DUAL_PUSH ||
@@ -1848,7 +1867,12 @@ ConfigUpdateResult preparePinUpdate(ConfigOnofre &cfg, JsonObject &root,
           return ConfigUpdateResult::INVALID_REQUEST;
         if (outputs == PinArrayRead::VALID)
         {
-          if (pins.size() != plan->oldOutputs.size())
+          // The same number as before, or none (the actuator turns virtual),
+          // or, for one that had none, the relays it needs (it stops being
+          // virtual). New pins are checked as claims below.
+          if (pins.size() != plan->oldOutputs.size() &&
+              !featureoutputs::countChangeAllowed(plan->oldOutputs.size(), pins.size(),
+                                                  isCoverDriver(plan->driver)))
             return ConfigUpdateResult::PIN_COUNT_MISMATCH;
           plan->outputs = pins;
           plan->outputsProvided = true;
@@ -2160,10 +2184,14 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
       const bool virtualControl =
           controlValue.as<unsigned int>() == ActuatorControlType::VIRTUAL;
       const size_t expectedInputs = dualCover ? 2u : singleCover ? 1u : garage ? 2u : 1u;
-      if ((!virtualControl && plan.outputs.size() != (dualCover || singleCover || garage ? 2u : 1u)) ||
+      // A gate made in the panel's «Nova função» has one input (its sensor)
+      // and, with a relay, one output; the template's has two of each.
+      const bool panelGarage = garage && plan.inputs.size() == 1u &&
+                               plan.outputs.size() == (virtualControl ? 0u : 1u);
+      if ((!virtualControl && plan.outputs.size() != (dualCover || singleCover || garage ? 2u : 1u) && !panelGarage) ||
           (virtualControl && !plan.outputs.empty()) ||
           (plan.driver == ActuatorDriver::GARDEN_VALVE && plan.inputs.size() > 1) ||
-          (plan.driver != ActuatorDriver::GARDEN_VALVE && plan.inputs.size() != expectedInputs))
+          (plan.driver != ActuatorDriver::GARDEN_VALVE && plan.inputs.size() != expectedInputs && !panelGarage))
         return ConfigUpdateResult::PIN_COUNT_MISMATCH;
 
       JsonVariantConst upValue = feature[F("upCourseTime")];
@@ -2735,7 +2763,20 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
           if (plan->inputsProvided)
             actuator.inputs = plan->inputs;
           if (plan->outputsProvided)
+          {
+            const ActuatorControlType nextControl = nextControlType(actuator, *plan);
+            // A relay feature turned virtual is no longer offered to Home
+            // Assistant (createHaSwitch() skips virtual ones): take it away.
+            if (actuator.typeControl == ActuatorControlType::GPIO_OUTPUT &&
+                nextControl == ActuatorControlType::VIRTUAL)
+            {
+              removeFromHomeAssistant("light", id);
+              removeFromHomeAssistant("switch", id);
+              removeFromHomeAssistant("cover", id);
+            }
+            actuator.typeControl = nextControl;
             actuator.outputs = plan->outputs;
+          }
 
           if (restartRequiredForActuator)
           {

@@ -6,6 +6,7 @@
 #include "ConfigOnofre.h"
 #include "Irrigation.h"
 #include "LedStrip.h"
+#include "FeatureOutputs.h"
 #if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "Boiler.h"
 #endif
@@ -332,15 +333,20 @@ void prepareActuator(String name, unsigned int output, unsigned int input, Actua
     config.actuatores.push_back(actuator);
 }
 #endif
-int prepareNewFeature(String name, unsigned int input1, unsigned int input2, int driverCode)
+int prepareNewFeature(String name, unsigned int input1, unsigned int input2, int driverCode,
+                      unsigned int output1, unsigned int output2)
 {
     // Reject negative, unknown and inert values before converting an integer
     // supplied by HTTP into an enum used by the actuator runtime.
 #ifdef WITH_ACTUATORS
     if (isSupportedActuatorDriverCode(driverCode))
     {
-        return prepareVirtualSwitch(name, input1, input2, static_cast<ActuatorDriver>(driverCode));
+        return prepareNewActuator(name, input1, input2, output1, output2,
+                                  static_cast<ActuatorDriver>(driverCode));
     }
+#else
+    (void)output1;
+    (void)output2;
 #endif
     if (driverCode < 60)
         return 3;
@@ -524,7 +530,8 @@ int prepareDeyeBle(JsonVariantConst json)
 }
 #endif
 #ifdef WITH_ACTUATORS
-int prepareVirtualSwitch(String name, unsigned int input1, unsigned int input2, ActuatorDriver driver)
+int prepareNewActuator(String name, unsigned int input1, unsigned int input2,
+                       unsigned int output1, unsigned int output2, ActuatorDriver driver)
 {
     Actuator actuator;
     if (!setActuatorName(actuator, name))
@@ -547,12 +554,38 @@ int prepareVirtualSwitch(String name, unsigned int input1, unsigned int input2, 
             return 5;
         actuator.inputs.push_back(input2);
     }
-    actuator.typeControl = ActuatorControlType::VIRTUAL;
-    actuator.outputs.clear();
+    const int outputsResult = featureoutputs::checkNew(
+        DefaultPins::noGPIO, output1, output2, actuator.isCover(), input1,
+        actuator.requireDualInputs() ? input2 : DefaultPins::noGPIO,
+        [](unsigned int pin)
+        { return config.validOutputPin(pin); },
+        [](unsigned int pin)
+        { return config.pinInUse(pin); });
+    if (outputsResult != 0)
+        return outputsResult;
     String idStr;
-    config.generateId(idStr, actuator.name, actuator.driver, input1, sizeof(actuator.uniqueId));
+    if (output1 == DefaultPins::noGPIO)
+    {
+        // No relay: a virtual switch, live at once, exactly as before.
+        actuator.typeControl = ActuatorControlType::VIRTUAL;
+        actuator.outputs.clear();
+        config.generateId(idStr, actuator.name, actuator.driver, input1, sizeof(actuator.uniqueId));
+        strlcpy(actuator.uniqueId, idStr.c_str(), sizeof(actuator.uniqueId));
+        actuator.setup();
+        config.actuatores.push_back(actuator);
+        return 0;
+    }
+    // Relays, built as the templates build them (prepareActuator, prepareCover):
+    // GPIO_OUTPUT, the id taken from the first output, a cover's outputs in
+    // down, up order. Not set up here: like a template, it starts with the
+    // restart POST /features asks for, so its GPIOs, MQTT and cloud topics and
+    // Home Assistant entity come up through the same boot path.
+    actuator.typeControl = ActuatorControlType::GPIO_OUTPUT;
+    actuator.outputs.push_back(output1);
+    if (actuator.isCover())
+        actuator.outputs.push_back(output2);
+    config.generateId(idStr, actuator.name, actuator.driver, output1, sizeof(actuator.uniqueId));
     strlcpy(actuator.uniqueId, idStr.c_str(), sizeof(actuator.uniqueId));
-    actuator.setup();
     config.actuatores.push_back(actuator);
     return 0;
 }
