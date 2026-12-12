@@ -53,17 +53,31 @@ class HanMetricsKeysTests(unittest.TestCase):
         han = case_block(DISCOVERY, "HAN")
         for key in retired:
             self.assertNotIn(f"value_json.{key}", han)
-        table = han[han.index("static const LpSensor"):han.index("for (const LpSensor")]
-        self.assertIn('"Wh"', table)
-        self.assertIn('"varh"', table)
-        self.assertIn('"V"', table)
-        self.assertNotIn("kWh", table)
-        self.assertNotIn("energy", table)
-        loop = han[han.index("for (const LpSensor"):han.index('object["name"] = "Signal"')]
+        # The sensors are a flash table (name, id, unit, device class, key),
+        # NUL separated; the template is built from the key.
+        blob = han[han.index("kLpSensors[] PROGMEM"):]
+        blob = blob[blob.index("=") + 1:blob.index(";")]
+        fields = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', blob)).split("\\0")
+        self.assertEqual(fields.pop(), "", "the table must end in a NUL")
+        self.assertEqual(len(fields) % 5, 0, "each record is five fields")
+        records = [fields[i:i + 5] for i in range(0, len(fields), 5)]
+        self.assertEqual(len(records), 12)
+        for name, uid, unit, device_class, key in records:
+            self.assertTrue(name.startswith("LP "), name)
+            self.assertRegex(uid, r"^lp[a-z0-9]+$")
+            self.assertIn(unit, {"Wh", "varh", "V", ""})
+            self.assertIn(device_class, {"voltage", ""})
+            self.assertEqual(device_class == "voltage", unit == "V", name)
+            self.assertIn(key, PUBLISHED, name)
+        self.assertEqual(len({r[1] for r in records}), 12, "uniq_id prefixes must differ")
+        self.assertNotIn("kWh", blob)
+        self.assertNotIn("energy", blob)
+        loop = han[han.index("while (pgm_read_byte(cursor)"):han.index('object["name"] = "Signal"')]
         self.assertIn('object["stat_cla"] = "measurement"', loop)
         self.assertIn('object.remove("dev_cla")', loop)
-        self.assertIn("value_json.lpImport", han)
-        self.assertIn("value_json.lpVoltage", han)
+        self.assertIn('"{{value_json." + key + "}}"', loop)
+        self.assertIn("lpImport", blob)
+        self.assertIn("lpVoltage", blob)
 
 
 if __name__ == "__main__":
