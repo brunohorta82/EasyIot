@@ -190,6 +190,20 @@ class HanReaderContracts(unittest.TestCase):
         self.assertNotRegex(names, r'return "')
         self.assertIn('return F("Janz GPRS");', names)
 
+    def test_load_profile_is_read_by_its_column_ids(self) -> None:
+        pace = _read("include", "HanPace.h")
+        master = _read("src", "ModbusMaster.cpp")
+        # Index 0 is every configured column (DEF-C44-509). Index 6 is only the
+        # fallback after exception 0x82, which is what a meter that answered
+        # the old request still does.
+        self.assertIn("bus.readLastProfile(pacer.profile.retrieveIndex, 0x01)", pace)
+        self.assertIn("retrieveIndex = 0x06", pace)
+        self.assertIn("readInputRegisters(LOAD_PROFILE_CONFIGURED_MEASUREMENTS, 1)", pace)
+        self.assertEqual(pace.count("readInputRegisters(LOAD_PROFILE_CONFIGURED_MEASUREMENTS"), 1)
+        self.assertIn("hanload::decode(", pace)
+        self.assertIn("hanload::unpackLastProfile", master)
+        self.assertEqual(master.count("u8ModbusADU[2] >> 1"), 2)
+
     def test_request_timeout_stays_two_seconds(self) -> None:
         header = _read("include", "ModbusMaster.h")
         self.assertIn("static const uint16_t ku16MBResponseTimeout = 2000;", header)

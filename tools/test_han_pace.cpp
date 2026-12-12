@@ -39,6 +39,8 @@ struct Request
   uint32_t end;
   uint16_t address; // 0xFFFF = last load-profile entry
   uint8_t result;
+  uint8_t profileIndex; // function 0x44, the column index it asked for
+  uint8_t profileQty;
 };
 
 struct Meter
@@ -56,12 +58,14 @@ struct Meter
   std::vector<Request> log;
   uint16_t buffer[64] = {};
   uint8_t lastIndex = 0;
+  uint8_t refuseProfileIndex = 0xFF; // no 0x44 index is refused
+  uint8_t refuseProfileResult = 0x82;
 
   enum : uint8_t { ku8MBSuccess = 0x00 };
 
   uint8_t transact(uint16_t address)
   {
-    Request request{now, 0, address, 0x00};
+    Request request{now, 0, address, 0x00, 0, 0};
     const bool wrongLine = line != nullptr && wantsTwoStopBits != (*line == hanlink::StopBits::TWO);
     const auto refusal = refusals.find(address);
     if (wrongLine || log.size() >= deadAfter)
@@ -87,7 +91,24 @@ struct Meter
     return request.result;
   }
   uint8_t readInputRegisters(uint16_t address, uint8_t) { return transact(address); }
-  uint8_t readLastProfile(uint16_t, uint8_t) { return transact(PROFILE); }
+  uint8_t readLastProfile(uint16_t index, uint8_t qty)
+  {
+    const uint8_t result = index == refuseProfileIndex ? refusedProfile() : transact(PROFILE);
+    if (!log.empty())
+    {
+      log.back().profileIndex = static_cast<uint8_t>(index);
+      log.back().profileQty = qty;
+    }
+    return result;
+  }
+  uint8_t refusedProfile()
+  {
+    Request request{now, 0, PROFILE, refuseProfileResult, 0, 0};
+    now += latency;
+    request.end = now;
+    log.push_back(request);
+    return refuseProfileResult;
+  }
   uint16_t getResponseBuffer(uint8_t index) { return index < 64 ? buffer[index] : 0xFFFF; }
   uint8_t available() { return lastIndex; }
   void clearResponseBuffer()
@@ -112,6 +133,9 @@ Meter singlePhaseMeter()
   meter.words[INSTANTANEOUS_FREQUENCY] = {500};
   meter.words[CURRENTLY_ACTIVE_TARIFF] = {0x0200};
   meter.words[ACTIVE_DEMAND_CONTROL_THRESHOLD_T1] = {0x0000, 6900, 0x0000, 6900, 0x0000, 3450};
+  // Clock, AMR, then import/export/+Ri/+Rc as 32-bit IDs 9, 10, 11, 12.
+  meter.words[LOAD_PROFILE_CONFIGURED_MEASUREMENTS] = {(1 << 8) | 2, (9 << 8) | 10, (11 << 8) | 12, 0xFFFF, 0xFFFF,
+                                                       0xFFFF, 0xFFFF};
   meter.words[Meter::PROFILE] = {2026, (12 << 8) | 11, (5 << 8) | 14, (30 << 8) | 0, 0x0080, 0x0000,
                                  0x0081, 0x0000, 412, 0x0000, 3, 0x0000, 77, 0x0001, 0x0002};
   // A single-phase meter refuses the L2 voltage as an illegal address.
@@ -189,6 +213,39 @@ struct Payload
     return "<none>";
   }
 };
+
+/** The load-profile keys are decoded from the column map now. The comparison
+ *  with the 9.251 reader covers every other field, in order. */
+bool profileKey(const std::string &key)
+{
+  if (key == "dateProfile" || key == "amr" || key == "activeEnergyImport" || key == "reactiveEnergyRC" ||
+      key == "reactiveEnergyRI" || key == "activeEnergyExport")
+    return true;
+  return key.size() >= 2 && key[0] == 'l' && key[1] == 'p';
+}
+
+std::string dropProfile(const std::string &text)
+{
+  std::string out;
+  for (size_t at = 0; at < text.size();)
+  {
+    const size_t end = text.find(';', at);
+    const size_t stop = end == std::string::npos ? text.size() : end;
+    const std::string field = text.substr(at, stop - at);
+    const size_t eq = field.find('=');
+    if (!field.empty() && (eq == std::string::npos || !profileKey(field.substr(0, eq))))
+      out += field + ";";
+    if (end == std::string::npos)
+      break;
+    at = end + 1;
+  }
+  return out;
+}
+
+void expectReading(const std::string &got, const std::string &old, const char *what)
+{
+  expect(dropProfile(got) == dropProfile(old), what);
+}
 
 // ---------------------------------------------------------------------------
 // The reader up to 9.251, word for word (src/Sensors.cpp, case HAN), minus
@@ -461,9 +518,9 @@ struct Reader
         if (!pacer.pass->has(hanpace::Step::CLOCK))
           payload["status"] = clockError(pacer.pass->clockResult);
         if (autodetect)
-          hanpace::render(*pacer.pass, payload, hanpace::WithPhases());
+          hanpace::render(*pacer.pass, pacer.profile, payload, hanpace::WithPhases());
         else
-          hanpace::render(*pacer.pass, payload, hanpace::SinglePhaseOnly());
+          hanpace::render(*pacer.pass, pacer.profile, payload, hanpace::SinglePhaseOnly());
         failed.push_back(pacer.pass->failed());
         hanpace::finish(pacer);
         published.push_back(payload);
@@ -516,9 +573,9 @@ void testSinglePhasePass()
   Reader reader(singlePhaseMeter());
   reader.run(1);
   expect(reader.published.size() == 1, "EB1: the pass is published");
-  expect(reader.meter.log.size() == 10, "EB1: the nine readings and, once per boot, who the meter is");
+  expect(reader.meter.log.size() == 11, "EB1: the nine readings and, once per boot, who the meter is and which profile columns it has");
   expect(reader.meter.log[1].address == MANUFACTURER_MODEL_CODES_AND_YEAR, "EB1: asked right after the clock");
-  expect(reader.published[0].text() == legacy(singlePhaseMeter(), false), "EB1: same payload as the blocking reader");
+  expectReading(reader.published[0].text(), legacy(singlePhaseMeter(), false), "EB1: same payload as the blocking reader");
   expect(!reader.failed[0], "EB1: a full pass is not an error");
   // A handful of values spelt out, so the reference itself cannot drift.
   const Payload &p = reader.published[0];
@@ -530,9 +587,15 @@ void testSinglePhasePass()
   expect(p.value("frequency") == "50", "EB1: frequency");
   expect(p.value("tarif") == "2", "EB1: tariff");
   expect(p.value("demandControlT3") == "3.45", "EB1: demand control");
-  expect(p.value("dateProfile") == "\"2026-12-11T14:30:00\"", "EB1: profile time");
-  expect(p.value("activeEnergyImport") == "412", "EB1: profile import");
-  expect(p.fields.front().first == "dateTime" && p.fields.back().first == "activeEnergyExport", "EB1: field order");
+  expect(p.value("lpDate") == "\"2026-12-11T14:30:00\"", "EB1: profile time");
+  expect(p.value("lpGmt") == "\"00\"", "EB1: profile is not on daylight-saving time");
+  expect(p.value("lpAmr") == "129", "EB1: profile AMR status");
+  expect(p.value("lpImport") == "412u", "EB1: profile import, 32-bit ID 9, in Wh");
+  expect(p.value("lpExport") == "3u", "EB1: profile export is ID 10, not the second fixed slot");
+  expect(p.value("lpReactiveRi") == "77u" && p.value("lpReactiveRc") == "65538u", "EB1: the two reactive quadrants");
+  expect(p.value("lpIds") == "\"1 2 9 10 11 12\"", "EB1: the column map");
+  expect(!p.has("dateProfile") && !p.has("activeEnergyImport") && !p.has("amr"), "EB1: the old profile keys are gone");
+  expect(p.fields.front().first == "dateTime" && p.fields.back().first == "lpIds", "EB1: field order");
   expect(!p.has("voltageL2") && !p.has("powerL1"), "EB1: no per-phase fields");
 
   expect(reader.shortestGap() >= hanpace::MIN_REQUEST_GAP_MS, "EB1: at least 1000 ms between requests");
@@ -540,7 +603,7 @@ void testSinglePhasePass()
   expect(reader.pollsWithoutRequest > 1000, "EB1: the loop runs free between requests");
   const uint32_t duration = reader.publishedAt[0] - reader.passStarts[0];
   std::printf("EB1 pass: %u requests in %u ms\n", static_cast<unsigned>(reader.meter.log.size()), static_cast<unsigned>(duration));
-  expect(duration >= 9 * 1000 && duration < 11200, "EB1: the first pass takes about ten seconds");
+  expect(duration >= 10 * 1000 && duration < 13000, "EB1: the first pass takes about eleven seconds");
   expect(reader.pacer.pass == nullptr, "EB1: nothing is held between passes");
 }
 
@@ -561,8 +624,9 @@ void testPassesFollowOneAnother()
       std::printf("EB1 reading period with delayRead 5000: %u ms\n", static_cast<unsigned>(period));
   }
   expect(reader.published[3].text() == reader.published[0].text(), "cadence: every pass reads the same meter the same way");
-  expect(reader.meter.log.size() == 10 + 3 * 9, "cadence: nine requests a pass once the meter has said who it is");
+  expect(reader.meter.log.size() == 11 + 3 * 9, "cadence: nine requests a pass once the meter has said who it is and named its columns");
   expect(reader.asked(MANUFACTURER_MODEL_CODES_AND_YEAR) == 1, "cadence: the meter is asked who it is once, not on every pass");
+  expect(reader.asked(LOAD_PROFILE_CONFIGURED_MEASUREMENTS) == 1, "cadence: the load-profile columns are asked once, not on every pass");
 
   // A delayRead longer than a pass is still honoured, start to start.
   Reader slow(singlePhaseMeter());
@@ -586,13 +650,13 @@ void testAutodetectSinglePhase()
   expect(reader.meter.log[1].address == INSTANTANEOUS_VOLTAGE_L2, "EB1 probe: right after the clock");
   expect(reader.phases == hanlink::Phases::SINGLE, "EB1 probe: single-phase");
   expect(reader.threePhaseFound == 0 && reader.reopened == 0, "EB1 probe: nothing announced, line kept");
-  expect(reader.published[0].text() == legacy(singlePhaseMeter(), true), "EB1 probe: same payload as the blocking reader");
+  expectReading(reader.published[0].text(), legacy(singlePhaseMeter(), true), "EB1 probe: same payload as the blocking reader");
   expect(reader.shortestGap() >= hanpace::MIN_REQUEST_GAP_MS, "EB1 probe: at least 1000 ms between requests");
   // The refused probe is a failed request: the meter gets the longer silence.
   expect(reader.meter.log[2].start - reader.meter.log[1].end >= hanpace::ERROR_REQUEST_GAP_MS, "EB1 probe: 5000 ms after a refusal");
   expect(reader.meter.log[2].address == MANUFACTURER_MODEL_CODES_AND_YEAR && reader.meter.log[3].address == INSTANTANEOUS_VOLTAGE_L1,
          "EB1 probe: then who the meter is, then the readings");
-  expect(reader.meter.log.size() == 11 + 9, "EB1 probe: both questions are asked on the first pass only");
+  expect(reader.meter.log.size() == 12 + 9, "EB1 probe: the once-per-boot questions are asked on the first pass only");
 }
 
 void testThreePhase()
@@ -602,10 +666,10 @@ void testThreePhase()
   reader.run(2);
   expect(reader.phases == hanlink::Phases::THREE, "EB3: detected");
   expect(reader.threePhaseFound == 1, "EB3: announced once");
-  expect(reader.meter.log.size() == 13 + 11, "EB3: thirteen requests on the first pass, eleven after");
-  expect(reader.published[0].text() == legacy(threePhaseMeter(), true), "EB3: same payload as the blocking reader");
-  expect(reader.published[1].text() == legacy(threePhaseMeter(), true, nullptr, hanlink::StopBits::ONE, hanlink::Phases::THREE),
-         "EB3: same payload on the passes that no longer probe");
+  expect(reader.meter.log.size() == 14 + 11, "EB3: fourteen requests on the first pass, eleven after");
+  expectReading(reader.published[0].text(), legacy(threePhaseMeter(), true), "EB3: same payload as the blocking reader");
+  expectReading(reader.published[1].text(), legacy(threePhaseMeter(), true, nullptr, hanlink::StopBits::ONE, hanlink::Phases::THREE),
+                "EB3: same payload on the passes that no longer probe");
   const Payload &p = reader.published[0];
   expect(p.value("voltageL2") == "230.4" && p.value("currentTotal") == "8.9", "EB3: per-phase voltage and total current");
   expect(p.value("powerL1") == "1100u" && p.value("powerL2") == "65536u" && p.value("exportL3") == "2147483649u",
@@ -619,8 +683,8 @@ void testThreePhase()
   // Without HAN_METER_AUTODETECT the same meter is read as single-phase, as before.
   Reader fixed(threePhaseMeter());
   fixed.run(1);
-  expect(fixed.meter.log.size() == 10 && !fixed.published[0].has("voltageL2"), "EB3 on a fixed build: single-phase reading");
-  expect(fixed.published[0].text() == legacy(threePhaseMeter(), false), "EB3 on a fixed build: same payload as before");
+  expect(fixed.meter.log.size() == 11 && !fixed.published[0].has("voltageL2"), "EB3 on a fixed build: single-phase reading");
+  expectReading(fixed.published[0].text(), legacy(threePhaseMeter(), false), "EB3 on a fixed build: same payload as before");
 }
 
 void testTimeoutMidPass()
@@ -631,12 +695,12 @@ void testTimeoutMidPass()
   reader.run(1);
   const Payload &p = reader.published[0];
   expect(!p.has("rate1") && !p.has("rate2") && !p.has("rate3"), "timeout: the lost register's fields are left out");
-  expect(p.has("powerImport") && p.has("power") && p.has("demandControlT1") && p.has("dateProfile"),
+  expect(p.has("powerImport") && p.has("power") && p.has("demandControlT1") && p.has("lpDate"),
          "timeout: everything else is still read");
   expect(!reader.failed[0], "timeout: one lost register does not pause polling");
-  expect(reader.meter.log.size() == 10, "timeout: no request is skipped and none is repeated");
+  expect(reader.meter.log.size() == 11, "timeout: no request is skipped and none is repeated");
   bool error = true;
-  expect(p.text() == legacy(meter, false, &error) && !error, "timeout: same payload as the blocking reader");
+  expect(dropProfile(p.text()) == dropProfile(legacy(meter, false, &error)) && !error, "timeout: same payload as the blocking reader");
   expect(reader.longestCall == reader.meter.timeout, "timeout: the request timeout is the one the library has");
   expect(reader.meter.log[4].address == RATE_1_CONTRACT_1_ACTIVE_ENERGY_PLUS_A && reader.meter.log[4].result == 0xE2, "timeout: the lost request");
   expect(reader.gapAfter(4) >= hanpace::ERROR_REQUEST_GAP_MS, "timeout: 5000 ms after a failed request");
@@ -655,7 +719,7 @@ void testMeterGoesQuiet()
   expect(reader.meter.log.size() == 5, "quiet: two misses in a row end the pass");
   expect(reader.failed[0], "quiet: the pass is an error");
   bool error = false;
-  expect(reader.published[0].text() == legacy(meter, false, &error) && error, "quiet: same payload and verdict as before");
+  expect(dropProfile(reader.published[0].text()) == dropProfile(legacy(meter, false, &error)) && error, "quiet: same payload and verdict as before");
   expect(reader.published[0].has("powerImport") && !reader.published[0].has("power"), "quiet: what was read is published");
   expect(reader.shortestGap() >= hanpace::ERROR_REQUEST_GAP_MS - 4000, "quiet: at least 1000 ms between requests");
   expect(reader.pacer.pass == nullptr, "quiet: nothing held after the publish");
@@ -672,7 +736,7 @@ void testSilentMeter()
          "silent: a meter that did not answer the clock is not asked who it is");
   expect(reader.failed[0], "silent: an error");
   expect(reader.published[0].text() == "status=\"Problemas na comunicação\";", "silent: only the reason is published");
-  expect(reader.published[0].text() == legacy(meter, false), "silent: same payload as the blocking reader");
+  expectReading(reader.published[0].text(), legacy(meter, false), "silent: same payload as the blocking reader");
   expect(reader.meter.log[1].start - reader.meter.log[0].end >= hanpace::ERROR_REQUEST_GAP_MS, "silent: 5000 ms between the two attempts");
 }
 
@@ -690,11 +754,11 @@ void testStopBitsFallback()
   expect(reader.meter.log[1].start - reader.meter.log[0].end >= hanpace::MIN_REQUEST_GAP_MS, "8N2: still one request per step, a gap apart");
   expect(reader.failed[0], "8N2: the pass that lost the clock is an error, as before");
   bool error = false;
-  expect(reader.published[0].text() == legacy(meter, true, &error) && error, "8N2: same first payload as the blocking reader");
+  expect(dropProfile(reader.published[0].text()) == dropProfile(legacy(meter, true, &error)) && error, "8N2: same first payload as the blocking reader");
   expect(reader.published[0].value("status") == "\"Problemas na comunicação\"" && reader.published[0].has("voltage"),
          "8N2: reason first, then what 8N2 already read");
   expect(!reader.failed[1], "8N2: the next pass reads clean");
-  expect(reader.published[1].text() == legacy(meter, true, nullptr, hanlink::StopBits::TWO), "8N2: and publishes what the blocking reader did");
+  expectReading(reader.published[1].text(), legacy(meter, true, nullptr, hanlink::StopBits::TWO), "8N2: and publishes what the blocking reader did");
   expect(reader.phases == hanlink::Phases::SINGLE, "8N2: the meter type is asked once the clock answers");
   expect(reader.shortestGap() >= hanpace::MIN_REQUEST_GAP_MS, "8N2: at least 1000 ms between requests");
 
@@ -714,7 +778,7 @@ void testAccessDenied()
   expect(reader.published[0].value("status") == "\"Acesso negado contacte a E-Redes\"", "denied: the reason is published");
   expect(reader.stopBits == hanlink::StopBits::ONE && reader.reopened == 0, "denied: a meter that answered keeps its line");
   expect(reader.failed[0], "denied: an error");
-  expect(reader.published[0].text() == legacy(meter, true), "denied: same payload as the blocking reader");
+  expectReading(reader.published[0].text(), legacy(meter, true), "denied: same payload as the blocking reader");
   expect(reader.led.lit(), "denied: the LED is left lit");
 
   const uint8_t codes[] = {0xE1, 0xE0, 0x04};
@@ -739,8 +803,8 @@ void testStalePass()
   reader.meter.now += 60000;
   reader.run(1);
   expect(reader.meter.log[4].address == CLOCK, "stale: the pass starts again from the clock");
-  expect(reader.meter.log.size() == 4 + 9, "stale: and reads everything afresh");
-  expect(reader.published[0].text() == legacy(singlePhaseMeter(), false), "stale: a whole pass is published");
+  expect(reader.meter.log.size() == 4 + 10, "stale: and reads everything afresh, including the column map");
+  expectReading(reader.published[0].text(), legacy(singlePhaseMeter(), false), "stale: a whole pass is published");
   expect(reader.passStarts.size() == 2, "stale: counted as a new pass");
 }
 
@@ -807,7 +871,7 @@ void testLed()
       blinks++;
     was = reader.led.lit();
   }
-  expect(blinks == 9, "LED: a blink per request (the first answer finds it lit from power-up)");
+  expect(blinks == 10, "LED: a blink per request (the first answer finds it lit from power-up)");
   expect(reader.led.lit() && !reader.led.tick(reader.meter.now + hanpace::LED_BLINK_MS), "LED: off after the last answer's blink");
 
   // One lost register in a healthy pass: lit until the next answer, then off.
@@ -961,12 +1025,12 @@ void testJanzGprs()
     Reader reader(meter);
     reader.run(2);
     expect(reader.pacer.meter.janzGprs(), "Janz GPRS: identified");
-    expect(reader.asked(MANUFACTURER_MODEL_CODES_AND_YEAR) == 1 && reader.meter.log.size() == 10 + 9,
-           "Janz GPRS: one extra request per boot, none per pass");
+    expect(reader.asked(MANUFACTURER_MODEL_CODES_AND_YEAR) == 1 && reader.meter.log.size() == 11 + 9,
+           "Janz GPRS: the two once-per-boot requests, then none of them per pass");
     expect(reader.meter.log[4].result == 0xE2 && reader.gapAfter(4) >= hanpace::JANZ_GPRS_ERROR_GAP_MS,
            "Janz GPRS: at least 35 000 ms after a failed request");
     expect(reader.gapAfter(4) < hanpace::JANZ_GPRS_ERROR_GAP_MS + 10, "Janz GPRS: and the pass goes on right after");
-    expect(reader.meter.log[13].result == 0xE2 && reader.gapAfter(13) >= hanpace::JANZ_GPRS_ERROR_GAP_MS,
+    expect(reader.meter.log[14].result == 0xE2 && reader.gapAfter(14) >= hanpace::JANZ_GPRS_ERROR_GAP_MS,
            "Janz GPRS: on every pass");
     for (size_t i = 0; i + 1 < reader.meter.log.size(); ++i)
       if (reader.meter.log[i].result == 0x00)
@@ -975,7 +1039,7 @@ void testJanzGprs()
     // The long wait is not a stalled pass: nothing is read twice and the
     // payload is the one the blocking reader gave.
     expect(reader.passStarts.size() == 2, "Janz GPRS: the 35 s wait does not restart the pass");
-    expect(reader.published[0].text() == legacy(meter, false), "Janz GPRS: same payload as the blocking reader");
+    expectReading(reader.published[0].text(), legacy(meter, false), "Janz GPRS: same payload as the blocking reader");
     expect(!reader.failed[0], "Janz GPRS: one lost register is still not an error");
   }
 
@@ -1043,9 +1107,10 @@ void testIdentificationFails()
          "no id: the refusal is followed by 5000 ms");
   expect(refused.meter.log[4].result == 0xE2 && refused.gapAfter(4) < hanpace::ERROR_REQUEST_GAP_MS + 10,
          "no id: an error waits 5000 ms, as today, even if the meter is in fact a Janz GPRS");
-  expect(refused.meter.log.size() == 10 + 9 + 9, "no id: nine requests a pass afterwards");
-  expect(refused.published[0].text() == legacy(refusing, false) && !refused.failed[0], "no id: same payload as the blocking reader, no error");
-  expect(refused.published[0].has("voltage") && refused.published[0].has("dateProfile"), "no id: every reading is still there");
+  expect(refused.meter.log.size() == 11 + 9 + 9, "no id: nine requests a pass afterwards");
+  expect(dropProfile(refused.published[0].text()) == dropProfile(legacy(refusing, false)) && !refused.failed[0],
+         "no id: same payload as the blocking reader, no error");
+  expect(refused.published[0].has("voltage") && refused.published[0].has("lpDate"), "no id: every reading is still there");
 
   // The meter says nothing to it: asked on IDENTIFY_ATTEMPTS passes, then left alone.
   Meter silent = janzGprsMeter();
@@ -1053,11 +1118,12 @@ void testIdentificationFails()
   Reader deaf(silent);
   deaf.run(6);
   expect(deaf.asked(MANUFACTURER_MODEL_CODES_AND_YEAR) == hanpace::IDENTIFY_ATTEMPTS, "no id: a silent meter is asked on three passes");
-  expect(deaf.meter.log.size() == 3 * 10 + 3 * 9, "no id: and never again after that");
+  expect(deaf.meter.log.size() == 11 + 10 + 10 + 3 * 9, "no id: and never again after that");
   expect(!deaf.pacer.meter.known() && !deaf.pacer.meter.janzGprs(), "no id: nothing identified");
   expect(deaf.gapAfter(1) >= hanpace::ERROR_REQUEST_GAP_MS && deaf.gapAfter(1) < hanpace::ERROR_REQUEST_GAP_MS + 10, "no id: 5000 ms after the timeout");
   for (size_t i = 0; i < deaf.failed.size(); ++i)
-    expect(!deaf.failed[i] && deaf.published[i].text() == legacy(silent, false), "no id: not a miss, and the payload is whole");
+    expect(!deaf.failed[i] && dropProfile(deaf.published[i].text()) == dropProfile(legacy(silent, false)),
+           "no id: not a miss, and the payload is whole");
   expect(deaf.shortestGap() >= hanpace::MIN_REQUEST_GAP_MS, "no id: at least 1000 ms between requests");
 
   // Silent the first time, answered the second.
@@ -1077,14 +1143,205 @@ void testIdentificationFails()
          "no id: an empty answer is not a code");
 }
 
+/** A 0x44 frame: slave, function, the data bytes, and a CRC that must not be
+ *  read as a value. */
+std::vector<uint8_t> profileFrame(const std::vector<uint8_t> &data, uint8_t declared)
+{
+  std::vector<uint8_t> adu;
+  adu.push_back(0x01);
+  adu.push_back(0x44);
+  adu.push_back(declared);
+  adu.insert(adu.end(), data.begin(), data.end());
+  adu.push_back(0xAB);
+  adu.push_back(0xCD);
+  return adu;
+}
+
+std::vector<uint8_t> clockAndAmr()
+{
+  // 2026-12-11 14:30:00, clock status 0x80 (daylight saving), AMR 0x81.
+  return {0x07, 0xEA, 0x0C, 0x0B, 0x05, 0x0E, 0x1E, 0x00, 0x00, 0x00, 0x00, 0x80, 0x81};
+}
+
+void publishProfile(const std::vector<uint8_t> &data, const uint8_t column[14], Payload &out)
+{
+  const std::vector<uint8_t> adu = profileFrame(data, static_cast<uint8_t>(data.size()));
+  hanpace::Pass pass;
+  pass.valid = 1u << static_cast<uint8_t>(hanpace::Step::PROFILE);
+  pass.profileWords = hanload::unpackLastProfile(adu.data(), static_cast<uint16_t>(adu.size()), pass.profile,
+                                                 hanload::kProfileWords);
+  hanpace::LoadProfileMap map;
+  for (uint8_t i = 0; i < hanload::kColumns; ++i)
+    map.column[i] = column[i];
+  hanpace::render(pass, map, out, hanpace::SinglePhaseOnly());
+}
+
+void testLoadProfileFrames()
+{
+  // Six 32-bit columns. The byte count is odd; the last column is the one the
+  // old (count >> 1) loop never stored.
+  std::vector<uint8_t> wide = clockAndAmr();
+  const uint8_t values[6][4] = {{0x00, 0x00, 0x01, 0x9C}, {0x00, 0x00, 0x00, 0x0A}, {0x00, 0x00, 0x00, 0x01},
+                                {0x00, 0x00, 0x00, 0x02}, {0x00, 0x00, 0x00, 0x03}, {0x12, 0x34, 0x56, 0x78}};
+  for (const auto &value : values)
+    wide.insert(wide.end(), value, value + 4);
+  expect(wide.size() == 37 && (wide.size() % 2) == 1, "LP 32-bit: the entry is an odd number of bytes");
+  const uint8_t wideIds[14] = {1, 2, 9, 10, 11, 12, 13, 14, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+  Payload widePayload;
+  publishProfile(wide, wideIds, widePayload);
+  expect(widePayload.value("lpDate") == "\"2026-12-11T14:30:00\"", "LP 32-bit: clock");
+  expect(widePayload.value("lpGmt") == "\"01\"", "LP 32-bit: daylight-saving flag");
+  expect(widePayload.value("lpAmr") == "129", "LP 32-bit: AMR");
+  expect(widePayload.value("lpImport") == "412u" && widePayload.value("lpExport") == "10u", "LP 32-bit: import and export");
+  expect(widePayload.value("lpReactiveRi") == "1u" && widePayload.value("lpReactiveRc") == "2u", "LP 32-bit: +Ri and +Rc");
+  expect(widePayload.value("lpReactiveRiNeg") == "3u" && widePayload.value("lpReactiveRcNeg") == "305419896u",
+         "LP 32-bit: the last column survives the odd byte count");
+  expect(!widePayload.has("lpVoltage"), "LP 32-bit: no voltage column");
+
+  // The same last column, checked on the words themselves, and a byte count
+  // that claims more than arrived must not take the CRC (0xAB 0xCD) as data.
+  uint16_t words[32];
+  for (uint16_t &word : words)
+    word = 0xFFFF;
+  const std::vector<uint8_t> full = profileFrame(wide, static_cast<uint8_t>(wide.size()));
+  const uint8_t fullCount = hanload::unpackLastProfile(full.data(), static_cast<uint16_t>(full.size()), words, 32);
+  expect(fullCount == 19 && words[17] == 0x1234 && words[18] == 0x5678, "LP 32-bit: nineteen words, last one intact");
+  expect(words[19] == 0xFFFF, "LP 32-bit: nothing written past the entry");
+  std::vector<uint8_t> oneValue = clockAndAmr();
+  const uint8_t importOnly[4] = {0x00, 0x00, 0x01, 0x9C};
+  oneValue.insert(oneValue.end(), importOnly, importOnly + 4);
+  const std::vector<uint8_t> shortFrame = profileFrame(oneValue, 37);
+  for (uint16_t &word : words)
+    word = 0;
+  const uint8_t shortCount = hanload::unpackLastProfile(shortFrame.data(), static_cast<uint16_t>(shortFrame.size()), words, 32);
+  expect(shortCount == 9 && words[7] == 0 && words[8] == 412, "LP: a short frame is not extended with the CRC");
+  bool ateCrc = false;
+  for (uint8_t i = 0; i < shortCount; ++i)
+    if ((words[i] & 0xFF) == 0xAB || (words[i] >> 8) == 0xAB || (words[i] & 0xFF) == 0xCD)
+      ateCrc = true;
+  expect(!ateCrc, "LP: the CRC bytes are not a measurement");
+  expect(hanload::unpackLastProfile(full.data(), static_cast<uint16_t>(full.size()), words, 8) == 8,
+         "LP: the word buffer is not overrun");
+
+  // Ten 16-bit columns. Two of them used to be glued into one 32-bit number.
+  std::vector<uint8_t> narrow = clockAndAmr();
+  const uint16_t shorts[10] = {100, 5, 11, 12, 13, 14, 2351, 2300, 2290, 2310};
+  for (uint16_t value : shorts)
+  {
+    narrow.push_back(static_cast<uint8_t>(value >> 8));
+    narrow.push_back(static_cast<uint8_t>(value & 0xFF));
+  }
+  expect(narrow.size() == 33 && (narrow.size() % 2) == 1, "LP 16-bit: the entry is an odd number of bytes");
+  const uint8_t narrowIds[14] = {1, 2, 20, 24, 28, 32, 36, 40, 45, 46, 47, 48, 0xFF, 0xFF};
+  Payload narrowPayload;
+  publishProfile(narrow, narrowIds, narrowPayload);
+  expect(narrowPayload.value("lpImport") == "100u" && narrowPayload.value("lpExport") == "5u",
+         "LP 16-bit: import and export stay apart");
+  expect(narrowPayload.value("lpReactiveRi") == "11u" && narrowPayload.value("lpReactiveRc") == "12u" &&
+             narrowPayload.value("lpReactiveRiNeg") == "13u" && narrowPayload.value("lpReactiveRcNeg") == "14u",
+         "LP 16-bit: four reactive quadrants");
+  expect(narrowPayload.value("lpVoltageL1") == "235.1" && narrowPayload.value("lpVoltageL2") == "230" &&
+             narrowPayload.value("lpVoltageL3") == "229" && narrowPayload.value("lpVoltage") == "231",
+         "LP 16-bit: voltages, the last one included, scaled by 10");
+  expect(narrowPayload.value("lpIds") == "\"1 2 20 24 28 32 36 40 45 46 47 48\"", "LP 16-bit: column map");
+
+  // A 32-bit import followed by a 16-bit export. The export is not the import's
+  // low half, and it is not joined to the word after it.
+  std::vector<uint8_t> mixed = clockAndAmr();
+  const uint8_t mixedBytes[] = {0x00, 0x00, 0x00, 0x64, 0x00, 0x07, 0xFF, 0xFF};
+  mixed.insert(mixed.end(), mixedBytes, mixedBytes + 8);
+  const uint8_t mixedIds[14] = {1, 2, 9, 24, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+  Payload mixedPayload;
+  publishProfile(mixed, mixedIds, mixedPayload);
+  expect(mixedPayload.value("lpImport") == "100u" && mixedPayload.value("lpExport") == "7u",
+         "LP mixed: each column has its own width");
+  expect(!mixedPayload.has("lpReactiveRi"), "LP mixed: the padding word is not a column");
+
+  // An ID this reader does not know ends the entry. The bytes after it are
+  // not published as import or as anything else.
+  const uint8_t unknownIds[14] = {1, 2, 99, 9, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+  Payload unknownPayload;
+  publishProfile(wide, unknownIds, unknownPayload);
+  expect(unknownPayload.value("lpDate") == "\"2026-12-11T14:30:00\"" && unknownPayload.has("lpAmr"),
+         "LP unknown id: the clock and the AMR status are still there");
+  expect(!unknownPayload.has("lpImport") && !unknownPayload.has("lpExport") && !unknownPayload.has("lpReactiveRi") &&
+             !unknownPayload.has("lpVoltage"),
+         "LP unknown id: no column is published");
+  expect(unknownPayload.value("lpIds") == "\"1 2 99 9\"", "LP unknown id: the map is still reported");
+
+  hanload::Columns unread;
+  uint16_t some[8] = {2026, 0, 0, 0, 0, 0, 1, 0xFFFF};
+  hanload::decode(some, 8, 0, unread);
+  expect(unread.count == 0 && unread.ids[0] == 0, "LP unread map: nothing is decoded");
+}
+
+void testLoadProfileOnTheReader()
+{
+  Meter narrow = singlePhaseMeter();
+  narrow.words[LOAD_PROFILE_CONFIGURED_MEASUREMENTS] = {(1 << 8) | 2, (20 << 8) | 24, (28 << 8) | 32, (36 << 8) | 40,
+                                                        (45 << 8) | 46, (47 << 8) | 48, 0xFFFF};
+  narrow.words[Meter::PROFILE] = {2026, (12 << 8) | 11, (5 << 8) | 14, (30 << 8) | 0, 0x0000, 0x0080, 0x0007,
+                                  100, 5, 1, 2, 3, 4, 2351, 2300, 2290, 2310};
+  Reader reader(narrow);
+  reader.run(2);
+  expect(reader.asked(LOAD_PROFILE_CONFIGURED_MEASUREMENTS) == 1, "LP reader: the column map is read once");
+  const Payload &p = reader.published[0];
+  expect(p.value("lpImport") == "100u" && p.value("lpExport") == "5u" && p.value("lpVoltage") == "231",
+         "LP reader: a 16-bit entry");
+  expect(p.value("lpGmt") == "\"01\"", "LP reader: daylight-saving flag from the profile clock");
+  expect(reader.published[1].value("lpImport") == "100u", "LP reader: the next pass keeps the map");
+
+  Meter unknown = singlePhaseMeter();
+  unknown.words[LOAD_PROFILE_CONFIGURED_MEASUREMENTS] = {(1 << 8) | 2, (50 << 8) | 9, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
+  Reader lost(unknown);
+  lost.run(1);
+  expect(lost.published[0].has("lpDate") && !lost.published[0].has("lpImport"), "LP reader: an unknown first column publishes no value");
+
+  Meter silent = singlePhaseMeter();
+  silent.refusals[LOAD_PROFILE_CONFIGURED_MEASUREMENTS] = 0xE2;
+  Reader waiting(silent);
+  waiting.run(4);
+  expect(waiting.asked(LOAD_PROFILE_CONFIGURED_MEASUREMENTS) == hanpace::IDENTIFY_ATTEMPTS,
+         "LP reader: a silent column map is asked three times, then left alone");
+  expect(waiting.published[0].has("lpDate") && !waiting.published[0].has("lpImport") && !waiting.published[0].has("lpIds"),
+         "LP reader: without the map the entry's clock is published and its values are not");
+
+  Meter legacyIndex = singlePhaseMeter();
+  legacyIndex.refuseProfileIndex = 0;
+  Reader fallback(legacyIndex);
+  fallback.run(2);
+  const Request *first = 0;
+  const Request *second = 0;
+  for (const Request &request : fallback.meter.log)
+  {
+    if (request.address != Meter::PROFILE)
+      continue;
+    if (first == 0)
+      first = &request;
+    else if (second == 0)
+      second = &request;
+  }
+  expect(first != 0 && first->profileIndex == 0 && first->profileQty == 1 && first->result == 0x82,
+         "LP reader: the first request is every column");
+  expect(second != 0 && second->profileIndex == 0x06 && second->result == 0x00,
+         "LP reader: a meter that refuses index 0 is then asked through index 6");
+  expect(!fallback.published[0].has("lpImport") && fallback.published[1].value("lpImport") == "412u",
+         "LP reader: the entry appears once the meter accepts the request");
+}
+
 void testFootprint()
 {
   // The ESP8266-HAN image has a couple of hundred bytes of static RAM left:
   // what outlives a pass must stay this small (twelve bytes on the boards),
   // and the pass itself lives on the heap.
   expect(sizeof(hanpace::MeterId) == 4, "footprint: the meter's identity is one word");
-  expect(sizeof(hanpace::Pacer) <= sizeof(void *) + 8, "footprint: a pointer, a timestamp and the meter between passes");
-  expect(sizeof(hanpace::Pass) <= 144, "footprint: a pass in hand is under 150 bytes of heap");
+  std::printf("HAN footprint: pacer %u B, pass %u B\n", static_cast<unsigned>(sizeof(hanpace::Pacer)),
+              static_cast<unsigned>(sizeof(hanpace::Pass)));
+  // The column map is fourteen IDs plus two counters, kept between passes so
+  // the register is not read again. The pass holds the entry's words only.
+  expect(sizeof(hanpace::LoadProfileMap) <= 16, "footprint: the column map is 16 bytes");
+  expect(sizeof(hanpace::Pacer) <= 32, "footprint: the pacer stays within 32 bytes");
+  expect(sizeof(hanpace::Pass) <= 160, "footprint: a pass in hand stays within 160 bytes of heap");
   expect(hanpace::MIN_REQUEST_GAP_MS == 1000, "the gap E-Redes asks for");
 }
 } // namespace
@@ -1108,6 +1365,8 @@ int main()
   testJanzGprs();
   testOtherMeterKeepsFiveSeconds();
   testIdentificationFails();
+  testLoadProfileFrames();
+  testLoadProfileOnTheReader();
   testFootprint();
   if (failures == 0)
     std::printf("han pace: all checks passed\n");

@@ -6,6 +6,7 @@
 #include <new>
 #include <type_traits>
 #include "HanLink.h"
+#include "HanLoadProfile.h"
 #include "HanOnofre.hpp"
 
 /**
@@ -16,8 +17,10 @@
  * sends at most one, never sooner than MIN_REQUEST_GAP_MS after the previous
  * one completed, and the caller's loop is free in between. The answers are
  * kept as raw words and turned into the payload once, when the pass ends, by
- * render() -- same keys, same order and same arithmetic as the reader had when
- * it was one blocking function.
+ * render(). The instantaneous and totalizer keys keep the arithmetic the
+ * reader had when it was one blocking function. The load profile does not:
+ * its columns are named by register 0x0080 and each value is as wide as its
+ * measurement ID (include/HanLoadProfile.h).
  *
  * The second is E-Redes' own rule, from «Requisitos dos módulos HAN» (E-Redes,
  * 2021): «A frequência de pedidos ao EMI não deve ser superior a 1 por
@@ -57,6 +60,10 @@ namespace hanpace
   constexpr uint32_t LED_BLINK_MS = 50;
   /** E-Redes' own exception: the register is not in the port's access profile. */
   constexpr uint8_t ACCESS_DENIED = 0x81;
+  /** Function 0x44, when the requested column index is not in the profile
+   *  (DEF-C44-509, exception 0x82). Index 0 means every column and is not
+   *  this; a meter that says it anyway is asked the old way, through index 6. */
+  constexpr uint8_t LOAD_PROFILE_NO_SUCH_INDEX = 0x82;
 
   /** The requests of a pass, in the order they are sent. */
   enum class Step : uint8_t
@@ -73,6 +80,7 @@ namespace hanpace
     FREQUENCY,
     TARIFF,
     DEMAND,
+    PROFILE_IDS, // once per boot: register 0x0080, which column is which
     PROFILE,
     PUBLISH // nothing left to ask
   };
@@ -96,7 +104,8 @@ namespace hanpace
     uint16_t frequency[1];
     uint16_t tariff[1];
     uint16_t demand[6];
-    uint16_t profile[15];
+    uint16_t profile[hanload::kProfileWords];
+    uint8_t profileWords = 0; // how many of profile[] this entry actually had
 
     bool has(Step s) const { return (valid & (1u << static_cast<uint8_t>(s))) != 0; }
     /** The meter did not give a usable pass: no clock, or two reads in a row
@@ -145,12 +154,29 @@ namespace hanpace
     }
   };
 
-  /** What outlives a pass: twelve bytes. */
+  /** The fourteen measurement IDs in register 0x0080, asked until the meter
+   *  answers or has been asked IDENTIFY_ATTEMPTS times. `retrieveIndex` is the
+   *  first byte of function 0x44: 0 reads every configured column (DEF-C44-509);
+   *  6 is what this firmware used to send, and is used only after a meter
+   *  refuses 0 with exception 0x82. A meter that already answers 0 is not asked
+   *  differently. */
+  struct LoadProfileMap
+  {
+    uint8_t column[hanload::kColumns] = {};
+    uint8_t attempts = 0;
+    uint8_t retrieveIndex = 0;
+    bool known() const { return column[0] != 0; }
+    bool pending() const { return !known() && attempts < IDENTIFY_ATTEMPTS; }
+  };
+
+  /** What outlives a pass: the next request, who made the meter, and the
+   *  load-profile column map. The pass itself is on the heap. */
   struct Pacer
   {
     Pass *pass = nullptr;
     uint32_t nextRequestAt = 0; // millis() before which the meter is left alone
     MeterId meter;
+    LoadProfileMap profile;
   };
 
   /** What one call to poll() did. */
@@ -177,7 +203,7 @@ namespace hanpace
    *  has gone quiet: nothing more is asked and the pass ends there. `probe`
    *  and `identify` say whether this pass still has to ask the meter for its
    *  type and for its maker: the two once-per-boot requests. */
-  inline Step following(Step done, const Pass &pass, bool probe, bool identify)
+  inline Step following(Step done, const Pass &pass, bool probe, bool identify, bool profileIds)
   {
     if (done == Step::CLOCK && probe)
       return Step::PHASE_PROBE;
@@ -189,6 +215,10 @@ namespace hanpace
       return Step::PUBLISH;
     if (done == Step::VOLTAGE && !pass.threePhase)
       return Step::ENERGY;
+    if (done == Step::DEMAND)
+      return profileIds ? Step::PROFILE_IDS : Step::PROFILE;
+    if (done == Step::PROFILE_IDS)
+      return Step::PROFILE;
     return static_cast<Step>(static_cast<uint8_t>(done) + 1);
   }
 
@@ -337,15 +367,50 @@ namespace hanpace
     case Step::DEMAND:
       result = detail::read(pass, bus, step, ACTIVE_DEMAND_CONTROL_THRESHOLD_T1, 3, pass.demand, 6);
       break;
+    case Step::PROFILE_IDS:
+      // Once per boot, and never a miss: a meter without the register still
+      // publishes the rest of the pass. The entry is not decoded until this
+      // answers, so an unread map cannot be published as energy.
+      bus.clearResponseBuffer();
+      result = bus.readInputRegisters(LOAD_PROFILE_CONFIGURED_MEASUREMENTS, 1);
+      if (result == 0x00)
+      {
+        uint8_t words = static_cast<uint8_t>(bus.available() + 1U);
+        if (words > hanload::kIdWords)
+          words = hanload::kIdWords;
+        for (uint8_t i = 0; i < hanload::kColumns; ++i)
+          pacer.profile.column[i] = 0;
+        for (uint8_t i = 0; i < words; ++i)
+        {
+          const uint16_t reg = bus.getResponseBuffer(i);
+          pacer.profile.column[i * 2] = static_cast<uint8_t>(reg >> 8);
+          pacer.profile.column[i * 2 + 1] = static_cast<uint8_t>(reg & 0xFF);
+        }
+        if (!pacer.profile.known())
+          pacer.profile.attempts = IDENTIFY_ATTEMPTS;
+      }
+      else if (hanlink::meterAnswered(result))
+        pacer.profile.attempts = IDENTIFY_ATTEMPTS;
+      else if (pacer.profile.attempts < IDENTIFY_ATTEMPTS)
+        pacer.profile.attempts++;
+      break;
     case Step::PROFILE:
       // The last load-profile entry. A meter without one costs only these
-      // fields: it never counts as a miss.
-      result = bus.readLastProfile(0x06, 0x01);
+      // fields: it never counts as a miss. Index 0 is every configured column.
+      // A meter that refuses that index (0x82) is asked through index 6 on a
+      // later pass, which is the request this firmware sent before.
+      result = bus.readLastProfile(pacer.profile.retrieveIndex, 0x01);
       if (result == 0x00)
       {
         pass.valid |= 1u << static_cast<uint8_t>(Step::PROFILE);
-        detail::copy(bus, pass.profile, 15);
+        uint8_t words = static_cast<uint8_t>(bus.available() + 1U);
+        if (words > hanload::kProfileWords)
+          words = hanload::kProfileWords;
+        detail::copy(bus, pass.profile, words);
+        pass.profileWords = words;
       }
+      else if (result == LOAD_PROFILE_NO_SUCH_INDEX && pacer.profile.retrieveIndex == 0)
+        pacer.profile.retrieveIndex = 0x06;
       break;
     case Step::PUBLISH:
       out.finished = true;
@@ -353,7 +418,8 @@ namespace hanpace
     }
     pacer.nextRequestAt = now() + gapAfter(result, pacer.meter.janzGprs());
     // Only a meter whose clock answered on this pass is asked who it is.
-    pass.step = following(step, pass, probe, pass.has(Step::CLOCK) && pacer.meter.pending());
+    pass.step = following(step, pass, probe, pass.has(Step::CLOCK) && pacer.meter.pending(),
+                          pacer.profile.pending());
     out.sent = true;
     out.step = step;
     out.result = result;
@@ -433,7 +499,7 @@ namespace hanpace
    * keys at all: on the ESP8266 they would be 140 bytes of static RAM.
    */
   template <typename Out, typename PerPhase>
-  void render(const Pass &pass, Out &obj, PerPhase perPhase)
+  void render(const Pass &pass, const LoadProfileMap &profile, Out &obj, PerPhase perPhase)
   {
     char text[64];
     if (pass.has(Step::CLOCK))
@@ -478,13 +544,31 @@ namespace hanpace
     }
     if (pass.has(Step::PROFILE))
     {
-      detail::timestamp(text, sizeof(text), pass.profile, 4);
-      obj["dateProfile"] = text;
-      obj["amr"] = pass.profile[6];
-      obj["activeEnergyImport"] = pass.profile[8] | pass.profile[7] << 16;
-      obj["reactiveEnergyRC"] = pass.profile[10] | pass.profile[9] << 16;
-      obj["reactiveEnergyRI"] = pass.profile[12] | pass.profile[11] << 16;
-      obj["activeEnergyExport"] = pass.profile[14] | pass.profile[13] << 16;
+      // The clock and the AMR byte are the front of every entry. The columns
+      // after them are published only once 0x0080 has named them.
+      if (pass.profileWords >= 4)
+      {
+        detail::timestamp(text, sizeof(text), pass.profile, 4);
+        obj["lpDate"] = text;
+      }
+      if (pass.profileWords >= 6)
+        obj["lpGmt"] = (pass.profile[5] & 0xFF) == 0x80 ? "01" : "00";
+      if (pass.profileWords >= 7)
+        obj["lpAmr"] = static_cast<int>(pass.profile[6] & 0xFF);
+      hanload::Columns columns;
+      hanload::decode(pass.profile, pass.profileWords, profile.known() ? profile.column : 0, columns);
+      for (uint8_t i = 0; i < columns.count; ++i)
+      {
+        const char *name = hanload::key(columns.field[i]);
+        if (name == 0)
+          continue;
+        if (hanload::isVoltage(columns.field[i]))
+          obj[name] = columns.value[i] / 10.0;
+        else
+          obj[name] = columns.value[i];
+      }
+      if (columns.ids[0] != 0)
+        obj["lpIds"] = columns.ids;
     }
   }
 

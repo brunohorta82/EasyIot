@@ -599,11 +599,11 @@ void addToHomeAssistant(Sensor &s)
     serializeJson(object, objectStr);
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
 
-    object["name"] = "Date Profile";
-    object["uniq_id"] = "dtp" + chip;
+    object["name"] = "LP Date";
+    object["uniq_id"] = "lpdate" + chip;
     object["dev_cla"] = "enum";
     object["ic"] = "mdi:calendar";
-    object["val_tpl"] = "{{value_json.dateProfile}}";
+    object["val_tpl"] = "{{value_json.lpDate}}";
     objectStr.clear();
     serializeJson(object, objectStr);
     object.remove("ic");
@@ -719,45 +719,62 @@ void addToHomeAssistant(Sensor &s)
     serializeJson(object, objectStr);
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
 
-    object["name"] = "Active Energy Import";
-    object["uniq_id"] = "paei" + chip;
-    object["unit_of_meas"] = "kWh";
-    object["dev_cla"] = "energy";
-    object["stat_cla"] = "measurement";
-    object["val_tpl"] = "{{value_json.activeEnergyImport}}";
-    objectStr.clear();
-    serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
-
-    object["name"] = "Reactive Energy RC";
-    object["uniq_id"] = "prerc" + chip;
-    object["unit_of_meas"] = "kWh";
-    object["dev_cla"] = "energy";
-    object["stat_cla"] = "measurement";
-    object["val_tpl"] = "{{value_json.reactiveEnergyRC}}";
-    objectStr.clear();
-    serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
-
-    object["name"] = "Reactive Energy RI";
-    object["uniq_id"] = "preri" + chip;
-    object["unit_of_meas"] = "kWh";
-    object["dev_cla"] = "energy";
-    object["stat_cla"] = "measurement";
-    object["val_tpl"] = "{{value_json.reactiveEnergyRI}}";
-    objectStr.clear();
-    serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
-
-    object["name"] = "Active Energy Export";
-    object["uniq_id"] = "paee" + chip;
-    object["unit_of_meas"] = "kWh";
-    object["dev_cla"] = "energy";
-    object["stat_cla"] = "measurement";
-    object["val_tpl"] = "{{value_json.activeEnergyExport}}";
-    objectStr.clear();
-    serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+    // 15-minute load-profile increments, in Wh (DEF-C44-509), not the kWh
+    // totalizers above. device_class energy is only valid with total or
+    // total_increasing, and these values are one interval, so they stay
+    // measurements without that device class. The old entities (dtp, paei,
+    // prerc, preri, paee) pointed at the fixed 32-bit layout; an empty config
+    // drops them.
+    {
+      const char *retired[] = {"dtp", "paei", "prerc", "preri", "paee"};
+      for (const char *id : retired)
+        publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + id + chip + "/config").c_str(), "", false);
+      struct LpSensor
+      {
+        const char *name;
+        const char *id;
+        const char *unit;
+        const char *deviceClass;
+        const char *tpl;
+      };
+      static const LpSensor lpSensors[] = {
+          {"LP Import", "lpimport", "Wh", nullptr, "{{value_json.lpImport}}"},
+          {"LP Export", "lpexport", "Wh", nullptr, "{{value_json.lpExport}}"},
+          {"LP Reactive +Ri", "lpri", "varh", nullptr, "{{value_json.lpReactiveRi}}"},
+          {"LP Reactive +Rc", "lprc", "varh", nullptr, "{{value_json.lpReactiveRc}}"},
+          {"LP Reactive -Ri", "lprineg", "varh", nullptr, "{{value_json.lpReactiveRiNeg}}"},
+          {"LP Reactive -Rc", "lprcneg", "varh", nullptr, "{{value_json.lpReactiveRcNeg}}"},
+          {"LP Voltage", "lpvoltage", "V", "voltage", "{{value_json.lpVoltage}}"},
+          {"LP Voltage L1", "lpvoltagel1", "V", "voltage", "{{value_json.lpVoltageL1}}"},
+          {"LP Voltage L2", "lpvoltagel2", "V", "voltage", "{{value_json.lpVoltageL2}}"},
+          {"LP Voltage L3", "lpvoltagel3", "V", "voltage", "{{value_json.lpVoltageL3}}"},
+          {"LP GMT", "lpgmt", nullptr, nullptr, "{{value_json.lpGmt}}"},
+          {"LP AMR", "lpamr", nullptr, nullptr, "{{value_json.lpAmr}}"},
+      };
+      for (const LpSensor &sensor : lpSensors)
+      {
+        object["name"] = sensor.name;
+        object["uniq_id"] = String(sensor.id) + chip;
+        if (sensor.unit != nullptr)
+        {
+          object["unit_of_meas"] = sensor.unit;
+          object["stat_cla"] = "measurement";
+        }
+        else
+        {
+          object.remove("unit_of_meas");
+          object.remove("stat_cla");
+        }
+        if (sensor.deviceClass != nullptr)
+          object["dev_cla"] = sensor.deviceClass;
+        else
+          object.remove("dev_cla");
+        object["val_tpl"] = sensor.tpl;
+        objectStr.clear();
+        serializeJson(object, objectStr);
+        publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+      }
+    }
 
     object.remove("stat_cla");
     object["name"] = "Signal";
