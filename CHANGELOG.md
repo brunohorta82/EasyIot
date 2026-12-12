@@ -15,6 +15,25 @@ All notable changes to this project are documented in this file.
 - O ecrã da placa mostra o sinal do Wi-Fi, o total em litros e, com a água a correr, o caudal; sem leitura do sensor mostra «—».
 - O rádio LoRa ainda fica desligado.
 
+## [9.259] - 2026-12-11
+
+### Changed
+
+- ESP8266 static RAM: `ESP8266_RELEASE` 45,680 → 40,736 B (−4,944; 9,264 B headroom, −7,192 since 9.258 with the KNX change below), `ESP8266-HAN_RELEASE` 44,456 → 40,908 B (−3,548), with no change in behaviour or in any JSON or MQTT payload. The keys and texts of the Home Assistant discovery (−1,580 B), of `GET /config`, the backup, the restore and the stored file (−416 B), and of the web server and CloudIO replies, routes and log lines (−1,348 B; new `deviceLogP()`) are read from flash; our AsyncWebServer fork keeps its HTTP reason phrases in flash (pinned `dd6ac1c`, −636 B); the six device-wide topics are built when used instead of held in 128-byte fields (−964 B). New host test `tools/test_payload_golden.py` builds the real payload code on the host and compares `GET /config` (panel and cloud), the backup, the stored file, a staged restore, the Home Assistant discovery and the device topics byte for byte with output captured from master; `tools/test_async_web_reason.py` checks the status phrases. Source contracts read flash literals through `tools/firmware_source.py`.
+
+### Fixed
+
+- KNX: a 4th actuator with a KNX address was silently deaf. The KNX library (our fork `brunohorta82/esp-knx-ip`, now pinned at `461e01e`) kept 10 group-address bindings and every KNX feature took three (a/l/m, a/l/0, a/0/0), repeats included. The library now returns the existing binding for a repeated address, so features on the same line or area share them; the table is sized with `-D MAX_CALLBACK_ASSIGNMENTS=48` for 16 KNX features with distinct areas and lines (`include/KnxBindings.h`, `kMaxFeatures`), 4 bytes a slot instead of 6; a telegram to a shared address calls the callback once instead of once per feature. A feature that still does not fit writes a line to the device log and gets `knxFull: true` in `GET /config` (panel only, absent otherwise), and the panel says so under its KNX address. Also fixed in the library: reusing a freed slot returned the wrong id, and `callback_unassign()` checked the wrong table. Stored configurations are unchanged. The library tables the firmware never uses (callbacks beyond the one it registers, configs, feedbacks, own config space) go to their minimum with `-D MAX_CALLBACKS=1 -D MAX_CONFIGS=1 -D MAX_FEEDBACKS=1 -D MAX_CONFIG_SPACE=0x10` (the library never loads them from EEPROM). Static RAM `ESP8266_RELEASE` 47,928 → 45,680 B (−2,248: +208 for the larger binding table and its log line, −2,456 for the unused tables); `ESP8266-HAN_RELEASE` has no KNX and is unchanged. Host test `tools/test_knx_bindings.py` builds the pinned library with 4+ features, repeats and a full table.
+
+### Para testers
+
+- KNX: as placas com 4 ou mais funções com endereço KNX passam a funcionar todas; antes as últimas ficavam surdas ao bus.
+- Cada placa tem agora lugar para 16 funções KNX, cada uma com o seu endereço.
+- Se a tabela KNX encher, o painel avisa por baixo do endereço KNX da função que ficou de fora e o registo da placa diz qual foi.
+- ESP8266: a placa fica com cerca de 7 KB de memória livre a mais, por isso deve ficar mais estável com muitas funções, Home Assistant e cloud ligados.
+- Não muda nada no que a placa envia ao Home Assistant e à cloud, nem no painel, na cópia de segurança e no restauro.
+- Se alguma entidade ou campo aparecer diferente depois de atualizar, é um erro a reportar.
+
 ## [9.258] - 2026-12-11
 
 ### Added
@@ -22,13 +41,11 @@ All notable changes to this project are documented in this file.
 - Local panel, MQTT card: «Procurar servidores» finds the MQTT brokers on the device's network. `POST /mqtt/discover` starts a search (`?sweep=1` adds a sweep) and `GET /mqtt/discover` reads its state (`state` idle/searching/done/offline, `step`, `progress`, `canSweep`, `sweep`, `brokers[]` with `host`, `port`, `name`, `via` and `auth` anonymous/password); both authorized like every other panel route. The search asks mDNS for `_mqtt._tcp`, then for `_home-assistant._tcp` and tries port 1883 on every Home Assistant found (where Mosquitto usually runs), and on request (ESP32 family only) tries port 1883 on every address of the device's own /24 (a wider subnet is cut to the device's /24), eight connections at a time, about ten seconds. Every candidate must answer an MQTT 3.1.1 CONNECT (client id `onofre-find`, no credentials) with a CONNACK to be listed; CONNACK 0 is shown as «sem palavra-passe», a refusal as «pede utilizador». Picking a broker fills the server and port; nothing is saved by the search. ESP32 family: its own task (`MQTT-Find`, 6 KB stack, ended with the search); ESP8266: one bounded step per `loop()` pass (an mDNS query up to 1 s, a probe under 1.6 s), no sweep, and the result list (240 B) is allocated only on the first search. Pure logic in `include/MqttBrokerProbe.h`, host test `tools/test_mqtt_broker_probe.cpp` (+ `.py` with the source contracts).
 - BTF SP803E (`ESP32_SP803E_RELEASE`, #209): the strip is created on first boot. New template `LED_STRIP_BOARD` (id 11, appended) builds the strip on `LED_STRIP_PIN` (GPIO16) as WS2812B, 60 LEDs, GRB, brightness 255, keeping a strip already in `/led.json`; with `-D LED_STRIP_MODE` the setup portal asks only for Wi-Fi and name. An SP803E set up on 9.250-9.253 with no template and no features gets the strip at boot; one with any feature stays as it is. Template ids go through `templateAvailable()`. `/led.json` gains `sd` (setup done; absent = true), `/config` gains `ledSetupDone` and `/ledstate` `setupDone`. Panel: «Configura a tua fita» wizard (type, LED count, colour order, current limit) while `ledSetupDone` is false, and a «Fita LED» template where the build has `ledStripPin`.
 
-### Changed
-
-- ESP8266 static RAM: `ESP8266_RELEASE` 45,712 → 40,768 B (−4,944; 9,232 B headroom, −7,192 since 9.256 with the KNX change below), `ESP8266-HAN_RELEASE` 44,456 → 40,908 B (−3,548), with no change in behaviour or in any JSON or MQTT payload. The keys and texts of the Home Assistant discovery (−1,580 B), of `GET /config`, the backup, the restore and the stored file (−416 B), and of the web server and CloudIO replies, routes and log lines (−1,348 B; new `deviceLogP()`) are read from flash; our AsyncWebServer fork keeps its HTTP reason phrases in flash (pinned `dd6ac1c`, −636 B); the six device-wide topics are built when used instead of held in 128-byte fields (−964 B). New host test `tools/test_payload_golden.py` builds the real payload code on the host and compares `GET /config` (panel and cloud), the backup, the stored file, a staged restore, the Home Assistant discovery and the device topics byte for byte with output captured from master; `tools/test_async_web_reason.py` checks the status phrases. Source contracts read flash literals through `tools/firmware_source.py`.
-
 ### Fixed
 
-- KNX: a 4th actuator with a KNX address was silently deaf. The KNX library (our fork `brunohorta82/esp-knx-ip`, now pinned at `461e01e`) kept 10 group-address bindings and every KNX feature took three (a/l/m, a/l/0, a/0/0), repeats included. The library now returns the existing binding for a repeated address, so features on the same line or area share them; the table is sized with `-D MAX_CALLBACK_ASSIGNMENTS=48` for 16 KNX features with distinct areas and lines (`include/KnxBindings.h`, `kMaxFeatures`), 4 bytes a slot instead of 6; a telegram to a shared address calls the callback once instead of once per feature. A feature that still does not fit writes a line to the device log and gets `knxFull: true` in `GET /config` (panel only, absent otherwise), and the panel says so under its KNX address. Also fixed in the library: reusing a freed slot returned the wrong id, and `callback_unassign()` checked the wrong table. Stored configurations are unchanged. The library tables the firmware never uses (callbacks beyond the one it registers, configs, feedbacks, own config space) go to their minimum with `-D MAX_CALLBACKS=1 -D MAX_CONFIGS=1 -D MAX_FEEDBACKS=1 -D MAX_CONFIG_SPACE=0x10` (the library never loads them from EEPROM). Static RAM `ESP8266_RELEASE` 47,960 → 45,712 B (−2,248: +208 for the larger binding table and its log line, −2,456 for the unused tables); `ESP8266-HAN_RELEASE` has no KNX and is unchanged. Host test `tools/test_knx_bindings.py` builds the pinned library with 4+ features, repeats and a full table.
+- LED strip (#209): a preset slot can be emptied. A JSON command `{"clearPreset": N}` (1–8, on the cloud topic and on `onofre/<chip>/led/set`) marks the slot free, puts its name back to «Preset N» with the factory look of a free slot, forgets it as the active slot (`ps` 0) and as the boot preset, saves `/led_presets.json` and republishes the state, where the slot now reads `""` in `presets[]`. Out-of-range slots are ignored. Until now a slot could only be overwritten; only a factory reset freed it.
+- LED strip (#209): `{"ledCount": N}` is taken as `{"leds": N}` (1–600, segments refitted, `/led.json` saved), the name the apps use for the strip length.
+- LED strip (#209): on and off from the iOS app. The strip now takes the apps' numeric dialect as a bare payload, as every other light on firmware 9.0 and later does: `100` on, `0` off, `102` toggle (spaces around it ignored), on the cloud topic and on `onofre/<chip>/led/set`. It took only `ON`/`OFF` and JSON, and `100`/`0` parsed as JSON numbers with no keys, so a tap did nothing. `ON`/`OFF` and `{"state":...}` are unchanged.
 
 ### Para testers
 
@@ -38,10 +55,6 @@ All notable changes to this project are documented in this file.
 - Encontra os servidores que se anunciam na rede e o MQTT que corre na mesma máquina do Home Assistant.
 - Se não encontrar nada, nas placas ESP32 aparece «Procurar em toda a rede», que experimenta todos os endereços e demora uns dez segundos.
 - Tocar num servidor da lista só preenche o endereço e a porta: falta meter o utilizador e a palavra-passe (quando pede) e carregar em Guardar.
-- KNX: uma placa com 4 ou mais relés com endereço KNX deixava os últimos surdos ao bus; agora aceita até 16 funções KNX.
-- Se ainda assim faltar lugar, o painel mostra o aviso por baixo do endereço KNX dessa função e o registo da placa diz qual foi.
-- ESP8266 com a imagem normal: tem cerca de 7 KB de RAM livre a mais, por isso deve ficar mais estável com muitas funções, Home Assistant e cloud ligados ao mesmo tempo.
-- No Home Assistant, no painel, na cópia de segurança e no restauro não deve mudar nada; se alguma entidade ou campo aparecer diferente, é um erro a reportar.
 
 ## [9.257] - 2026-12-11
 
@@ -99,21 +112,8 @@ All notable changes to this project are documented in this file.
 
 ## [9.254] - 2026-12-11
 
-### Added
-
-- BTF SP803E (`ESP32_SP803E_RELEASE`) comes up as a strip controller: the new `-D LED_STRIP_MODE` selects the new template `LED_STRIP_BOARD` (id 11, appended after `THERMOSTAT`, so no stored id moves) at first boot. That template creates the board's strip on `LED_STRIP_PIN` (GPIO16) as an addressable WS2812B, 60 LEDs, GRB, brightness 255, the same defaults as «Nova função → Fita LED», and keeps a strip already stored in `/led.json`. With `templateId` set, the setup portal and `/api/info` report `needsTemplate: false`, so first setup asks only for Wi-Fi and a name. An SP803E already set up on 9.250–9.253 with no template and no functions takes its strip on the first boot of this image; a board with any function keeps exactly what it has. The template is offered (panel «Predefinições» «Fita LED», `POST /templates/change?t=11`, restore) only on builds with `LED_STRIP` and a build-fixed `LED_STRIP_PIN` (`LED_STRIP_TEMPLATE` in `LedStrip.h`); `LED_STRIP_MODE` without them is a build error. It is not offered in the captive form.
-- Strip first-run wizard in the panel, «Configura a tua fita»: shown on opening the panel while `GET /config` has `ledSetupDone: false`, with the strip type (one-wire types; clocked and PWM strips stay in the strip's cog because they need more pins), LED count, colour order (picking a chip suggests its usual order) and current limit. «Guardar e concluir» sends them with `setupDone: true` to `POST /led/set`; «Usar predefinição» sends only `setupDone: true`; either is stored on the device, so no browser asks again. The strip's `/led.json` gains `sd` (setup done), read as `true` when absent, so a strip saved before this version never shows the wizard; it turns `true` on the wizard's answer or on any edit of the strip's type, pins, LED count, colour order or limit. `/ledstate` gains `setupDone` and `/config` gains `ledSetupDone` (read-only, additive; only while a strip exists).
-
-### Fixed
-
-- LED strip: a preset slot can be emptied. A JSON command `{"clearPreset": N}` (1–8, on the cloud topic and on `onofre/<chip>/led/set`) marks the slot free, puts its name back to «Preset N» with the factory look of a free slot, forgets it as the active slot (`ps` 0) and as the boot preset, saves `/led_presets.json` and republishes the state, where the slot now reads `""` in `presets[]`. Out-of-range slots are ignored. Until now a slot could only be overwritten; only a factory reset freed it.
-- LED strip: `{"ledCount": N}` is taken as `{"leds": N}` (1–600, segments refitted, `/led.json` saved), the name the apps use for the strip length.
-
-- LED strip: on and off from the iOS app. The strip now takes the apps' numeric dialect as a bare payload, as every other light on firmware 9.0 and later does: `100` on, `0` off, `102` toggle (spaces around it ignored), on the cloud topic and on `onofre/<chip>/led/set`. It took only `ON`/`OFF` and JSON, and `100`/`0` parsed as JSON numbers with no keys, so a tap did nothing. `ON`/`OFF` and `{"state":...}` are unchanged.
-
 ### Changed
 
-- Every template id is now checked by one function, `templateAvailable()` (`Templates.h`), in `templateSelect()`, `POST /templates/change` and restore, instead of numeric upper bounds in three files.
 - `ESP8266-HAN_RELEASE` (and `ESP8266-HAN_DEBUG`), OTA variant `ESP8266-HAN`, now carries the base and the HAN meter reader only: no relays, switches, covers, gate or valves and their buttons, no KNX, PZEM, DHT/DS18B20/HC-SR04/PIR/door/window/rain, SHT4x/LTR303 sensors (the HAN report still reads the board's own SHT4x), irrigation scheduler, OLED, LD24xx, TMF882x, water meter or TOFSense, and none of their libraries. Image 822,272 → 735,792 B; static RAM 49,728 → 44,456 B (headroom 272 → 5,544 B). The modules of an image are now chosen in one place, `include/Features.h`: an env with `-D FEATURES_EXPLICIT` carries only the `-D WITH_<MODULE>` it names, every other env keeps exactly the modules it had (the `NO_<MODULE>` flags still apply there). Every build of the HAN env checks its ELF for symbols of a module it leaves out (`tools/check_flavor_symbols.py`). A stored feature whose module is not in the image (a relay, KNX address or DHT on a board that used the HAN image as a relay board) is kept in the configuration as it was, shown greyed out, and runs again on the `ESP8266` image. `GET /config` gains `modules`, the optional modules of the image (additive); the panel offers only their functions and templates, and hides «Nova função» when there is nothing to add. Other images: code unchanged, +544 B on `ESP8266_RELEASE` for the panel and the `modules` list, static RAM unchanged.
 
 ### Removed
@@ -122,11 +122,6 @@ All notable changes to this project are documented in this file.
 
 ### Para testers
 
-- A imagem HAN do ESP8266 passa a só ler o contador.
-- Quem usa uma placa HAN para relés, KNX ou sensores deve instalar a imagem normal do ESP8266 em «Atualizar por ficheiro»; a configuração mantém-se.
-- SP803E: depois de gravar, a configuração inicial já não pede predefinição (só Wi-Fi e nome) e a fita fica logo criada no GPIO16 (WS2812B, 60 LEDs, GRB).
-- Fita LED: ligar e desligar pela app iOS volta a funcionar.
-- Ao abrir o painel da SP803E aparece «Configura a tua fita» (tipo, número de LEDs, ordem das cores e limite de corrente); «Usar predefinição» mantém a fita como está. Não volta a aparecer depois de responder.
 - A imagem HAN do ESP8266 passa a só ler o contador (e o sensor de temperatura e humidade da própria placa), por isso fica muito mais leve e com mais memória livre.
 - Quem usa uma placa HAN para relés, KNX ou sensores deve instalar a imagem normal do ESP8266 em «Atualizar por ficheiro» (painel da placa, Sistema › Firmware); a configuração mantém-se e as funções voltam.
 - Até lá, as funções que a imagem HAN não tem ficam guardadas na placa e aparecem a cinzento como indisponíveis; na app deixam de aparecer, com as partilhas e a Alexa, até a placa voltar à imagem normal.
