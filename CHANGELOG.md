@@ -2,11 +2,20 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [9.261] - 2026-12-12
 
 ### Fixed
 
 - ESP32 family (classic, 4 MB, C3, C6, SP803E): the 9.260 fix for the strongest access point did not work on a real board. An SP803E on 9.260 restarted and again joined an AP on channel 1 at −75 dBm while another AP of the same SSID gave it −54 dBm on channel 6. 9.260 only set `WIFI_ALL_CHANNEL_SCAN` + `WIFI_CONNECT_AP_BY_SIGNAL` in the station config and left the pick to the closed Wi-Fi driver; the core sources show the setting does reach `wifi_config_t` on every path (Arduino 2.0.11 `WiFiSTA.cpp` copies the static `_scanMethod` in `begin()`, 3.3.11 `STA.cpp` the member in `connect()`, the no-argument `begin()` and the auto-reconnect reuse the stored config), so what the driver does with it is not something the firmware can see or trust. Every station join now names its AP: a scan of our own, the strongest BSSID of the SSID (`include/ApChoice.h`, host test `tools/test_ap_choice.cpp`), and a join to that BSSID on its channel. JustWifi builds use JustWifi's scan mode, which scans before every join (without blocking the loop) and calls `WiFi.begin(ssid, pass, channel, bssid)`; its two dead ends, an SSID the scan did not see (a hidden network) and a failed join to the chosen BSSID, now end in one join by SSID only instead of the setup AP. Bluetooth-provisioned builds scan at boot (blocking, before WiFiProv's join) and pin the station config in RAM only (`WIFI_STORAGE_RAM`; flash keeps the SSID-only config, so an older image after a rollback inherits no pin); after that `loopStationJoin()` makes every join, after an async scan directed at the SSID (a hidden network answers), with the core's auto-reconnect off, and falls back to SSID only when the BSSID join fails. The device log says what was picked: `wifi escolhido <BSSID> chN <rssi>dBm (melhor de N)` and `wifi seguinte <BSSID> chN <rssi>dBm`, or `wifi <ssid> nao visto no scan: liga sem bssid`; the Bluetooth builds now also log `wifi ligado …` and `wifi desligado`. ESP8266 unchanged (static RAM 40,704 B, as 9.260). Source contracts in `tools/test_wifi_strongest_ap.py`.
+
+### Para testers
+
+- A correção do Wi-Fi da 9.260 não resultou: uma placa ESP32 voltou a ligar-se a um ponto de acesso distante, com sinal fraco, tendo outro muito mais perto.
+- Agora, antes de cada ligação, a placa procura os pontos de acesso da sua rede e liga-se ao de sinal mais forte, também depois de uma quebra de ligação.
+- Se a rede estiver escondida, ou se a ligação ao ponto de acesso escolhido falhar, a placa liga-se só pelo nome da rede, como antes.
+- O registo da placa passa a dizer que ponto de acesso foi escolhido, com o canal e o sinal, e qual era o segundo melhor.
+- Vale para todas as placas ESP32: ESP32, 4 MB, SP803E, C3, Rega C6, Deye 8 MB, EasyHAN C6 e Unit C6L.
+- As placas ESP8266 ficam iguais.
 
 ## [9.260] - 2026-12-12
 
