@@ -62,10 +62,16 @@ FLAVORS: dict[str, dict[str, object]] = {
         "modules": set(MODULE_SYMBOLS) - {"han", "oled", "irrigation"},
         "required": [r"\bActuator::", r"ESPKNXIP::"],
     },
+    # The OnOfre Rega is the one image that runs the scheduler.
+    "ESP32C6_IRRIGATION": {
+        "without": set(),
+        "required": [IRRIGATION_SCHEDULER],
+    },
 }
 FLAVORS["ESP8266-HAN_DEBUG"] = FLAVORS["ESP8266-HAN_RELEASE"]
 FLAVORS["ESP8266_TEST"] = FLAVORS["ESP8266_RELEASE"]
 FLAVORS["ESP8266_DEBUG"] = FLAVORS["ESP8266_RELEASE"]
+FLAVORS["ESP32C6_IRRIGATION_DEBUG"] = FLAVORS["ESP32C6_IRRIGATION"]
 
 # Every other ESP32-family image: the garden valves are plain relays there and
 # the irrigation scheduler is left out.

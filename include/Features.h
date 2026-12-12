@@ -30,9 +30,8 @@
 //   WITH_HAN            the HAN (Modbus) energy meter reader
 //   WITH_IRRIGATION     the irrigation scheduler (needs WITH_ACTUATORS: it
 //                       drives garden valves). Opt-in everywhere, legacy envs
-//                       included. No image names it today: the OnOfre Rega C6
-//                       (ESP32C6_IRRIGATION), its only carrier, is no longer
-//                       built; the code stays for a future Rega board.
+//                       included: only the OnOfre Rega (ESP32C6_IRRIGATION and
+//                       its debug env) names it, Bruno, 11 Dec 2026.
 //                       Elsewhere the garden valves stay
 //                       plain relays and a stored schedule is kept untouched
 //                       (Irrigation.cpp).

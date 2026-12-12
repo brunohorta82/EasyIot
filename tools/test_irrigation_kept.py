@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """A board with an irrigation schedule on an image without the scheduler.
 
-The irrigation scheduler is opt-in (include/Features.h). The OnOfre Rega C6
-(ESP32C6_IRRIGATION) was its only carrier and is no longer built, so no image
-carries it today and every garden controller is exactly this case. Any other image keeps the board's schedule exactly as stored, shows it
+The irrigation scheduler is opt-in (include/Features.h): only the OnOfre Rega
+(ESP32C6_IRRIGATION) carries it (Bruno, 11 Dec 2026), so an ESP8266 garden
+controller (the generic ESP8266 image) is exactly this case. Any other image keeps the board's schedule exactly as stored, shows it
 as unavailable, and runs it again once the board is back on an image that has
 the scheduler. The garden valves stay plain relays, with the stored limit of
 how many may be open at once.
 
 * Every env of platformio.ini, its build flags resolved the way PlatformIO
-  does, is compiled against Features.h on the host: the scheduler is in no
-  image, the generic ESP8266 included.
+  does, is compiled against Features.h on the host: the scheduler is in the
+  Rega and in nothing else, the generic ESP8266 included.
 * The kept-schedule code of src/Irrigation.cpp (the branch without
   WITH_IRRIGATION) is compiled on the host with the real ArduinoJson, against
   a file on disk: it reads the limit and the switches, hands out the programs
@@ -34,10 +34,8 @@ import firmware_source
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# The images that carry the scheduler; every other env leaves it out. Empty since
-# the Rega C6 (ESP32C6_IRRIGATION) was removed: the scheduler stays in the source
-# for a future Rega board.
-CARRIERS: set[str] = set()
+# The images that carry the scheduler; every other env leaves it out.
+CARRIERS = {"ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG"}
 
 
 def _read(*parts: str) -> str:
@@ -88,7 +86,7 @@ def env_defines(ini: configparser.ConfigParser, env: str) -> list[str]:
 
 
 class EveryEnvAgainstFeaturesH(unittest.TestCase):
-    def test_only_the_carriers_have_the_scheduler(self) -> None:
+    def test_only_the_rega_carries_the_scheduler(self) -> None:
         compiler = _compiler()
         if compiler is None:
             self.skipTest("no host C++ compiler")

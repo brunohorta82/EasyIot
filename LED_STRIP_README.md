@@ -3,7 +3,7 @@
 Módulo opcional: só entra no firmware com `-D LED_STRIP`. Sem essa flag o código fica igual ao original.
 
 ## Como se usa
-O módulo vem incluído nos firmwares ESP32 e ESP32-C3 e só liga quando crias a função. Os firmwares ESP32-C6 não o trazem. Os ESP8266 não o trazem (não têm memória para ele) e o painel nem o oferece.
+O módulo vem incluído nos firmwares ESP32 e ESP32-C3 e só liga quando crias a função. A Rega C6 (`ESP32C6_IRRIGATION`) deixou de o trazer: os controladores de rega não têm fita e precisam do espaço. Os ESP8266 não o trazem (não têm memória para ele) e o painel nem o oferece.
 
 1. Grava um ambiente ESP32 (placas de 4 MB, como o ESP32-PICO: `ESP32_4M_DEBUG` ou `ESP32_4M_RELEASE`;
    placas de 8 MB: `ESP32_DEBUG` ou `ESP32_RELEASE`; ESP32-C3: `ESP32C3_LED_DEBUG` ou `ESP32C3_LED_RELEASE`; controlador BTF SP803E: `ESP32_SP803E_RELEASE`, ver abaixo; o `ESP32C3_HAN` é para o contador de energia e

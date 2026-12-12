@@ -283,6 +283,9 @@ class HanFlavorEnvs(unittest.TestCase):
             for key in ("build_flags", "build_unflags"):
                 self.assertNotIn("FEATURES_EXPLICIT", ini[section].get(key, ""), section)
                 flags = ini[section].get(key, "")
+                # The Rega names the scheduler, which no legacy env gets by default.
+                if section == "env:ESP32C6_IRRIGATION" and key == "build_flags":
+                    flags = flags.replace("-D WITH_IRRIGATION", "")
                 self.assertNotIn("WITH_", flags, section)
                 self.assertNotIn("NO_IRRIGATION", flags, section)
 
@@ -312,16 +315,12 @@ class GenericEsp8266FlavorEnvs(unittest.TestCase):
         shared = [lib for lib in shared if not lib.startswith("${")]
         self.assertEqual(sorted(libs), sorted(lib for lib in shared if "SSD1306" not in lib))
 
-    def test_no_image_carries_the_scheduler_since_the_rega_c6_was_removed(self) -> None:
-        # The OnOfre Rega C6 (ESP32C6_IRRIGATION, variant ESP32-C6) was the only carrier
-        # and is no longer built. The scheduler stays in the source, opt-in, for a
-        # future Rega board; the kept-schedule path is what every image runs.
+    def test_only_the_rega_carries_the_scheduler(self) -> None:
         ini = _ini()
         carriers = sorted(section for section in ini.sections()
                           if "WITH_IRRIGATION" in ini[section].get("build_flags", ""))
-        self.assertEqual(carriers, [])
-        self.assertNotIn("env:ESP32C6_IRRIGATION", ini.sections())
-        self.assertNotIn("IRRIGATION_MODE", _read("platformio.ini"))
+        self.assertEqual(carriers, ["env:ESP32C6_IRRIGATION"])
+        self.assertEqual(ini["env:ESP32C6_IRRIGATION_DEBUG"]["extends"].strip(), "env:ESP32C6_IRRIGATION")
 
     def test_every_build_of_a_flavor_env_checks_its_symbols(self) -> None:
         post = _read("tools", "post_extra_script.py")
@@ -404,10 +403,16 @@ class FlavorSymbolCheck(unittest.TestCase):
             self.assertEqual(len(problems), 1, env)
             self.assertIn("module 'irrigation'", problems[0], env)
             self.assertTrue(check_flavor_symbols.check(env, []), env)
-        # Every ESP32-family env of platformio.ini is listed.
+        # Every ESP32-family env of platformio.ini but the Rega is listed.
         ini = _ini()
         envs = {s[4:] for s in ini.sections() if s.startswith("env:ESP32")}
+        envs -= {"ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG"}
         self.assertLessEqual(envs, set(check_flavor_symbols.WITHOUT_IRRIGATION))
+
+    def test_the_rega_must_carry_the_scheduler(self) -> None:
+        for env in ("ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG"):
+            self.assertEqual(check_flavor_symbols.check(env, ["Irrigation::startPendingZones()"]), [], env)
+            self.assertTrue(check_flavor_symbols.check(env, ["ConfigOnofre::loop()"]), env)
 
     def test_a_locally_built_han_image(self) -> None:
         build = ROOT / ".pio" / "build" / "ESP8266-HAN_RELEASE"
