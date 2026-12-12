@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [9.267] - 2026-12-12
 
 ### Fixed
 
@@ -10,8 +10,7 @@ All notable changes to this project are documented in this file.
 
 ### Para testers
 
-- No contador E-Redes, o diagrama de carga (intervalos de 15 min) passa a aparecer com o prefixo LP, em Wh, e deixa de misturar dois valores de 16 bits num só. A energia total do contador (kWh) não muda.
-- No Home Assistant, as entidades antigas «Active Energy Import/Export» e «Reactive Energy» do diagrama são substituídas pelas LP. Se alguma antiga ficar pendurada, apaguem-na.
+- No contador E-Redes, o diagrama de carga passa a aparecer com o prefixo LP, em Wh, sem misturar dois valores de 16 bits, e no Home Assistant as entidades antigas são substituídas pelas LP; a energia total (kWh) não muda.
 
 ## [9.266] - 2026-12-12
 
