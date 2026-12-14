@@ -25,6 +25,11 @@ namespace
   // On the heap, and only when there is a report: the ESP8266's static RAM is
   // within a few hundred bytes of its budget.
   char *found = nullptr;
+#ifdef ESP8266
+  // Where loop() is (enterPhase), for the crash handler: 5 bytes of static RAM.
+  volatile uint8_t currentPhase = restartreport::PHASE_NONE;
+  volatile uint32_t phaseSince = 0;
+#endif
 
   void write(const restartreport::Image &image)
   {
@@ -49,6 +54,14 @@ namespace
 
 namespace restartreport
 {
+#ifdef ESP8266
+  void enterPhase(Phase phase)
+  {
+    currentPhase = phase;
+    phaseSince = millis();
+  }
+#endif
+
   void arm(const char *reason)
   {
     deviceLog("reinicio: %s", (reason != nullptr && reason[0] != '\0') ? reason : "pedido");
@@ -106,6 +119,8 @@ extern "C"
       facts.epc1 = info->epc1;
       facts.excvaddr = info->excvaddr;
     }
+    facts.phase = currentPhase;
+    facts.phaseAgeMs = millis() - phaseSince;
     facts.failedAllocCaller = reinterpret_cast<uint32_t>(umm_last_fail_alloc_addr);
     facts.failedAllocSize = umm_last_fail_alloc_size > 0 ? static_cast<uint32_t>(umm_last_fail_alloc_size) : 0;
     if (stack != 0 && stack_end > stack)

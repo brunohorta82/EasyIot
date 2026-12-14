@@ -119,6 +119,47 @@ int main()
     describeCrash(line, sizeof(line), facts);
     CHECK(strcmp(line, "falha reset 7") == 0);
   }
+  // The loop() phase the board was in, and for how long: before oom and bt,
+  // and nothing at all when it was in none.
+  {
+    CrashFacts facts = {};
+    facts.reason = 3;
+    facts.epc1 = 0x402399cb;
+    facts.phase = PHASE_MDNS_UPDATE;
+    facts.phaseAgeMs = 3150;
+    facts.trace[0] = 0x4021383a;
+    facts.traceCount = 1;
+    char line[TEXT_SIZE];
+    describeCrash(line, sizeof(line), facts);
+    CHECK(strcmp(line, "falha wdt-sw pc 402399cb ph mdns 3150ms bt 21383a") == 0);
+    facts.phase = PHASE_NONE;
+    describeCrash(line, sizeof(line), facts);
+    CHECK(strcmp(line, "falha wdt-sw pc 402399cb bt 21383a") == 0);
+    facts.phase = 200; // a corrupted byte never reads past the names
+    facts.phaseAgeMs = 0;
+    describeCrash(line, sizeof(line), facts);
+    CHECK(strstr(line, " ph ? 0ms") != nullptr);
+    // Every phase has a distinct, non-empty name.
+    for (unsigned a = 0; a < PHASE_COUNT; a++)
+    {
+      CHECK(phaseName((uint8_t)a)[0] != '\0');
+      for (unsigned b = a + 1; b < PHASE_COUNT; b++)
+        CHECK(strcmp(phaseName((uint8_t)a), phaseName((uint8_t)b)) != 0);
+    }
+    // The longest line still leaves room for the log tail.
+    facts.phase = PHASE_MQTT_DISCOVERY;
+    facts.phaseAgeMs = 4294967295u;
+    facts.reason = 2;
+    facts.exccause = 28;
+    facts.failedAllocCaller = 0x4020c3d4;
+    facts.failedAllocSize = 4294967295u;
+    facts.traceCount = MAX_TRACE;
+    for (size_t i = 0; i < MAX_TRACE; i++)
+      facts.trace[i] = 0x40200000u + (uint32_t)i;
+    const size_t n = describeCrash(line, sizeof(line), facts);
+    CHECK(n < 250);
+    CHECK(strstr(line, " ph descoberta 4294967295ms oom ") != nullptr);
+  }
   // A small buffer is never overrun and stays terminated.
   {
     CrashFacts facts = {};

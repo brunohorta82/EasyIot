@@ -123,6 +123,28 @@ class RestartReportWiringTest(unittest.TestCase):
         for forbidden in ("String", "malloc", "strdup", "new ", "printf", "deviceLogText"):
             self.assertNotIn(forbidden, body, forbidden)
 
+    def test_loop_phase_reaches_the_crash_report(self) -> None:
+        # A soft watchdog's pc says where the CPU was, not where the time went:
+        # loop() marks the phase it enters and the crash handler reports the last.
+        source = _read("src", "RestartReport.cpp")
+        start = source.index("void custom_crash_callback(struct rst_info *info, uint32_t stack, uint32_t stack_end)")
+        body = source[start:source.index("#endif", start)]
+        self.assertIn("facts.phase = currentPhase;", body)
+        self.assertIn("facts.phaseAgeMs = millis() - phaseSince;", body)
+        main = _read("src", "main.cpp")
+        loop = main[main.index("void loop()"):]
+        for phase in ("ROUTINES", "OTA_RETRY", "WEB", "MQTT", "MQTT_DISCOVERY", "ACTUATORS", "LED", "SENSORS",
+                      "I2C_DISCOVERY"):
+            self.assertIn(f"restartreport::enterPhase(restartreport::PHASE_{phase});", loop, phase)
+        # The loop ends by saying it is out of its own steps.
+        self.assertTrue(loop.rstrip().endswith("restartreport::enterPhase(restartreport::PHASE_NONE);\n}"))
+        wifi = _read("src", "CoreWiFi.cpp")
+        for phase in ("WIFI", "MDNS_UPDATE", "MDNS_REFRESH"):
+            self.assertIn(f"restartreport::enterPhase(restartreport::PHASE_{phase});", wifi, phase)
+        # Only the ESP8266 keeps one; on the other chips the call compiles to nothing.
+        header = _read("include", "RestartReport.h")
+        self.assertIn("inline void enterPhase(Phase) {}", header)
+
     def test_no_static_buffer_on_the_esp8266(self) -> None:
         # Its static RAM is within a few hundred bytes of the budget.
         source = _read("src", "RestartReport.cpp")

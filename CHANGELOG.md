@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.268] - 2026-12-14
+
+### Fixed
+
+- ESP8266 (`ESP8266`, `ESP8266-HAN`): a board died of the soft watchdog inside `MDNS.update()`, reached from `loopWiFi()`, right after its Wi-Fi link dropped, and stayed off the cloud (a 9.264 ESP8266-HAN; decoded against a 9.264 build: loop → loopWiFi → MDNS.update → MDNSResponder::_process, pc just after _updateProbeStatus). The responder was only ever started on a connection and never stopped on a disconnection, so it went on probing and announcing with no link, and every multicast send busy-waits up to 50 ms per interface without yielding (SoftAP included). It is now updated only while Wi-Fi is connected with a valid IP (`include/MdnsGuard.h`), closed on `MESSAGE_DISCONNECTED` (and when the link is found dead in the loop), and rebuilt at most once every 10 s: a link that flaps used to rebuild it, with three probes and eight announcements, at every reconnection. A rebuild asked for too soon waits; it is not lost. The ESP32 family is untouched.
+- Restart report (ESP8266): a crash line now also says which step of `loop()` the board was in and for how long (`ph mdns 3150ms`: routines, wifi, mdns, mdns-ini, ota, web, mqtt, descoberta, atuadores, led, sensores, i2c, setup, or fora when it was between two passes in the SDK). A soft watchdog's pc says where the CPU was, not where the time went. 5 bytes of static RAM; the other chips compile it to nothing.
+- Audit, no change: the ESP8266 images link a single interrupt handler, EspSoftwareSerial's `rxBitISR`; it and everything it calls are in IRAM (OpenTherm, the only other `attachInterrupt` user, is not linked). The Ticker callback runs from the SDK's timer task, not from an interrupt.
+
+### Para testers
+
+- Placas ESP8266 (incluindo o contador HAN): se a Wi-Fi cair, a placa deixa de anunciar o nome na rede (mDNS) até voltar a ligar-se e já não deve reiniciar por «Software Watchdog» nessa altura. O nome `.local` pode demorar até 10 s a voltar depois de uma reconexão.
+- Na página da placa, se ela voltar a reiniciar por falha, a linha «falha …» passa a trazer `ph <passo> <ms>`: o passo do ciclo principal em que estava e há quantos ms. Mandem-me essa linha.
+
 ### Fixed
 
 - `ESP8266-HAN_RELEASE`: a RAM estática volta a 40 784 B (a 9.267 tinha 41 604 B, +768 B sobre a 9.266). A tabela das entidades LP do Home Assistant passou de literais em RAM para flash (PROGMEM); as entidades, os `uniq_id` e os payloads de discovery são os mesmos. `ESP8266_RELEASE` não muda.
