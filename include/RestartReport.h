@@ -16,6 +16,16 @@
 // the boot still knows the chip's own reset reason, and that is reported.
 #include <stddef.h>
 #include <stdint.h>
+#ifdef ESP8266
+#include <pgmspace.h>
+#define RESTARTREPORT_PROGMEM PROGMEM
+#define RESTARTREPORT_P(literal) PSTR(literal)
+#define RESTARTREPORT_BYTE(address) pgm_read_byte(address)
+#else
+#define RESTARTREPORT_PROGMEM
+#define RESTARTREPORT_P(literal) (literal)
+#define RESTARTREPORT_BYTE(address) (*(address))
+#endif
 
 namespace restartreport
 {
@@ -125,12 +135,34 @@ namespace restartreport
     PHASE_COUNT
   };
 
-  /** The name the report prints for a phase ("?" for a value that is none of them). */
-  inline const char *phaseName(uint8_t phase)
+  /** Longest phase name, NUL included. */
+  constexpr size_t PHASE_NAME_SIZE = 11;
+
+  /** The phase names, in flash on the ESP8266: its static RAM is within a few
+   *  hundred bytes of its budget and may not grow (tools/size_report.py). */
+  static const char kPhaseNames[PHASE_COUNT][PHASE_NAME_SIZE] RESTARTREPORT_PROGMEM = {
+      "fora", "setup", "rotinas", "wifi", "mdns", "mdns-ini", "ota",
+      "atuadores", "web", "mqtt", "descoberta", "led", "sensores", "i2c"};
+
+  /** Copies the name the report prints for a phase into out ("?" for a value
+   *  that is none of them). Returns its length; out stays terminated. */
+  inline size_t copyPhaseName(uint8_t phase, char *out, size_t size)
   {
-    static const char *const names[PHASE_COUNT] = {"fora", "setup", "rotinas", "wifi", "mdns", "mdns-ini", "ota",
-                                                   "atuadores", "web", "mqtt", "descoberta", "led", "sensores", "i2c"};
-    return phase < PHASE_COUNT ? names[phase] : "?";
+    if (out == nullptr || size == 0)
+      return 0;
+    size_t n = 0;
+    if (phase < PHASE_COUNT)
+    {
+      while (n + 1 < size && n < PHASE_NAME_SIZE && RESTARTREPORT_BYTE(&kPhaseNames[phase][n]) != '\0')
+      {
+        out[n] = static_cast<char>(RESTARTREPORT_BYTE(&kPhaseNames[phase][n]));
+        n++;
+      }
+    }
+    else if (size > 1)
+      out[n++] = '?';
+    out[n] = '\0';
+    return n;
   }
 
   /** What the chip and the core know when the ESP8266 crashes. */
@@ -187,10 +219,12 @@ namespace restartreport
         out[used] = '\0';
       }
     }
+    /** A literal of the report, wrapped in RESTARTREPORT_P(): in flash on the
+     *  ESP8266, whose static RAM may not grow. Also reads a name in RAM. */
     void text(const char *s)
     {
-      while (*s != '\0')
-        put(*s++);
+      for (char c = static_cast<char>(RESTARTREPORT_BYTE(s)); c != '\0'; c = static_cast<char>(RESTARTREPORT_BYTE(++s)))
+        put(c);
     }
     void hex(uint32_t value, int digits)
     {
@@ -224,53 +258,60 @@ namespace restartreport
       return 0;
     out[0] = '\0';
     TextOut line{out, size, 0};
-    line.text("falha ");
+    line.text(RESTARTREPORT_P("falha "));
     switch (facts.reason)
     {
     case 2:
-      line.text("exc ");
+      line.text(RESTARTREPORT_P("exc "));
       line.dec(facts.exccause);
-      line.text(" pc ");
+      line.text(RESTARTREPORT_P(" pc "));
       line.hex(facts.epc1, 8);
-      line.text(" addr ");
+      line.text(RESTARTREPORT_P(" addr "));
       line.hex(facts.excvaddr, 8);
       break;
     case 3:
-      line.text("wdt-sw pc ");
+      line.text(RESTARTREPORT_P("wdt-sw pc "));
       line.hex(facts.epc1, 8);
       break;
     case 1:
-      line.text("wdt-hw");
+      line.text(RESTARTREPORT_P("wdt-hw"));
       break;
     case 253:
-      line.text("pilha");
+      line.text(RESTARTREPORT_P("pilha"));
       break;
     case 254:
-      line.text("abort");
+      line.text(RESTARTREPORT_P("abort"));
       break;
     default:
-      line.text("reset ");
+      line.text(RESTARTREPORT_P("reset "));
       line.dec(facts.reason);
       break;
     }
     if (facts.phase != PHASE_NONE)
     {
-      line.text(" ph ");
-      line.text(phaseName(facts.phase));
+      // Spelled out by character: a literal would take static RAM.
+      line.put(' ');
+      line.put('p');
+      line.put('h');
+      line.put(' ');
+      char name[PHASE_NAME_SIZE];
+      copyPhaseName(facts.phase, name, sizeof(name));
+      line.text(name);
       line.put(' ');
       line.dec(facts.phaseAgeMs);
-      line.text("ms");
+      line.put('m');
+      line.put('s');
     }
     if (facts.failedAllocCaller != 0)
     {
-      line.text(" oom ");
+      line.text(RESTARTREPORT_P(" oom "));
       line.dec(facts.failedAllocSize);
-      line.text("B @");
+      line.text(RESTARTREPORT_P("B @"));
       line.hex(facts.failedAllocCaller, 8);
     }
     if (facts.traceCount > 0)
     {
-      line.text(" bt");
+      line.text(RESTARTREPORT_P(" bt"));
       for (size_t i = 0; i < facts.traceCount && i < MAX_TRACE; i++)
       {
         line.put(' ');

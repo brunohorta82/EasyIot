@@ -142,9 +142,26 @@ int main()
     // Every phase has a distinct, non-empty name.
     for (unsigned a = 0; a < PHASE_COUNT; a++)
     {
-      CHECK(phaseName((uint8_t)a)[0] != '\0');
+      char first[PHASE_NAME_SIZE];
+      CHECK(copyPhaseName((uint8_t)a, first, sizeof(first)) > 0);
       for (unsigned b = a + 1; b < PHASE_COUNT; b++)
-        CHECK(strcmp(phaseName((uint8_t)a), phaseName((uint8_t)b)) != 0);
+      {
+        char second[PHASE_NAME_SIZE];
+        copyPhaseName((uint8_t)b, second, sizeof(second));
+        CHECK(strcmp(first, second) != 0);
+      }
+    }
+    // The name buffer is never overrun, and an invalid phase is "?".
+    {
+      char tiny[4];
+      CHECK(copyPhaseName(PHASE_MQTT_DISCOVERY, tiny, sizeof(tiny)) == 3);
+      CHECK(strcmp(tiny, "des") == 0);
+      char one[1];
+      CHECK(copyPhaseName(PHASE_WEB, one, sizeof(one)) == 0);
+      CHECK(one[0] == '\0');
+      CHECK(copyPhaseName(PHASE_WEB, nullptr, 5) == 0);
+      char bad[PHASE_NAME_SIZE];
+      CHECK(copyPhaseName(PHASE_COUNT, bad, sizeof(bad)) == 1 && strcmp(bad, "?") == 0);
     }
     // The longest line still leaves room for the log tail.
     facts.phase = PHASE_MQTT_DISCOVERY;
