@@ -30,6 +30,8 @@ void bleProvDebugStart();
 #include "WebServer.h"
 #include "SetupPortal.h"
 #include "ApChoice.h"
+#include "MdnsGuard.h"
+#include "RestartReport.h"
 #include <new>
 #ifdef ESP8266
 #include "OtaBootRetry.h"
@@ -186,6 +188,27 @@ bool takeMDNSRefreshRequest()
   return true;
 #endif
 }
+
+#ifdef ESP8266
+// The ESP8266's responder is started by refreshMDNS() on a connection and must
+// not outlive the link (MdnsGuard.h says why).
+bool mdnsRunning = false;
+bool mdnsRefreshedBefore = false;
+uint32_t mdnsRefreshedAt = 0;
+
+bool mdnsLinkUp()
+{
+  return mdnsguard::linkUp(WiFi.status() == WL_CONNECTED, WiFi.localIP().isSet());
+}
+
+void stopMDNSResponder()
+{
+  if (!mdnsRunning)
+    return;
+  MDNS.close(); // goodbye, then the UDP context and the services are freed
+  mdnsRunning = false;
+}
+#endif
 } // namespace
 
 #ifdef ESP32
@@ -759,6 +782,14 @@ void mdnsCallback(justwifi_messages_t code, char *parameter)
   {
     requestMDNSRefresh();
   }
+#ifdef ESP8266
+  else if (code == MESSAGE_DISCONNECTED)
+  {
+    // Nothing to probe or announce on without a link; the next connection asks
+    // for a new responder (above).
+    stopMDNSResponder();
+  }
+#endif
 }
 #endif
 bool wifiConnected()
@@ -802,7 +833,9 @@ void refreshMDNS()
 #ifdef ESP8266
   MDNS.removeService(snapshot.nodeId, "bhonofre", "tcp");
   MDNS.close();
+  mdnsRunning = false;
   success = MDNS.begin(String(snapshot.nodeId), INADDR_ANY, 10);
+  mdnsRunning = success;
 #endif
 
   if (success)
@@ -1141,11 +1174,22 @@ void loopWiFi()
   }
   // Before jw.loop(): a join it would start is held off in the same pass.
   setupPortalLoop();
+#if defined(ESP8266)
+  restartreport::enterPhase(restartreport::PHASE_WIFI);
+#endif
   jw.loop();
   applyPlainJoin();
   drainPendingLegacyCredentials();
 #if defined(ESP8266)
-  MDNS.update();
+  // Only for a responder that was started, on a live link. On a dead one it is
+  // stopped: it kept probing and announcing there, and the multicast sends
+  // wait for the radio without yielding (9.264: soft watchdog in the mDNS update).
+  restartreport::enterPhase(restartreport::PHASE_MDNS_UPDATE);
+  const bool link = mdnsLinkUp();
+  if (mdnsguard::shouldUpdate(mdnsRunning, link))
+    MDNS.update();
+  else if (mdnsguard::shouldStop(mdnsRunning, link))
+    stopMDNSResponder();
 #endif
 #endif
 
@@ -1156,12 +1200,31 @@ void loopWiFi()
     return;
 #endif
   if (takeMDNSRefreshRequest())
+  {
+#ifdef ESP8266
+    // A link that flaps asks for a new responder at every connection, and each
+    // one probes three times and announces eight. At most one per interval; a
+    // request that comes too soon waits for it.
+    const uint32_t now = millis();
+    if (mdnsguard::refreshDue(mdnsRefreshedBefore, now, mdnsRefreshedAt))
+    {
+      mdnsRefreshedBefore = true;
+      mdnsRefreshedAt = now;
+      restartreport::enterPhase(restartreport::PHASE_MDNS_REFRESH);
+      refreshMDNS();
+    }
+    else
+      requestMDNSRefresh();
+#else
     refreshMDNS();
+#endif
+  }
 }
 
 #ifdef ESP8266
 void stopMDNSForUpdate()
 {
   MDNS.end();
+  mdnsRunning = false;
 }
 #endif

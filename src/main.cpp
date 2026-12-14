@@ -429,6 +429,7 @@ void featuresTask(void *pvParameters)
 #endif
 void setup()
 {
+  restartreport::enterPhase(restartreport::PHASE_SETUP);
 #ifdef DEBUG_ONOFRE
 #ifndef DEBUG_SERIAL_BAUD
 #define DEBUG_SERIAL_BAUD 115200
@@ -514,10 +515,12 @@ void setup()
 
 void loop()
 {
-
+  // Where the ESP8266 is, for the crash report (RestartReport.h); a no-op elsewhere.
+  restartreport::enterPhase(restartreport::PHASE_ROUTINES);
   checkInternalRoutines();
   loopWiFi();
 #ifdef ESP8266
+  restartreport::enterPhase(restartreport::PHASE_OTA_RETRY);
   otabootretry::loop();
   // While a boot retries an update, buttons and relays keep working; what takes
   // heap -- the panel's services, local MQTT, sensor drivers -- waits for it.
@@ -527,22 +530,32 @@ void loop()
 #endif
   if (!config.isAutoUpdateRequested() && holdForUpdate)
   {
+    restartreport::enterPhase(restartreport::PHASE_ACTUATORS);
     config.loopActuators();
   }
   else if (!config.isAutoUpdateRequested())
   {
+    restartreport::enterPhase(restartreport::PHASE_WEB);
     webserverServicesLoop();
+    restartreport::enterPhase(restartreport::PHASE_MQTT);
     loopMqtt();
+    restartreport::enterPhase(restartreport::PHASE_MQTT_DISCOVERY);
     mqttDiscoveryLoop();
+    restartreport::enterPhase(restartreport::PHASE_ACTUATORS);
     config.loopActuators();
+    restartreport::enterPhase(restartreport::PHASE_LED);
     ledStripLoop();
 #if defined(ESP32) && defined(BOILER_SUPPORT)
     boilerLoop();
     thermostatLoop();
 #endif
 #ifdef ESP8266
+    restartreport::enterPhase(restartreport::PHASE_SENSORS);
     config.loopSensors();
+    restartreport::enterPhase(restartreport::PHASE_I2C_DISCOVERY);
     config.serviceDeferredI2cDiscovery();
 #endif
   }
+  // Back in the SDK: its timers and network callbacks are not a loop() step.
+  restartreport::enterPhase(restartreport::PHASE_NONE);
 }

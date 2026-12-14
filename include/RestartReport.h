@@ -16,6 +16,16 @@
 // the boot still knows the chip's own reset reason, and that is reported.
 #include <stddef.h>
 #include <stdint.h>
+#ifdef ESP8266
+#include <pgmspace.h>
+#define RESTARTREPORT_PROGMEM PROGMEM
+#define RESTARTREPORT_P(literal) PSTR(literal)
+#define RESTARTREPORT_BYTE(address) pgm_read_byte(address)
+#else
+#define RESTARTREPORT_PROGMEM
+#define RESTARTREPORT_P(literal) (literal)
+#define RESTARTREPORT_BYTE(address) (*(address))
+#endif
 
 namespace restartreport
 {
@@ -97,6 +107,64 @@ namespace restartreport
     seal(image);
   }
 
+  /**
+   * Where in loop() the ESP8266 was, for a crash that no stack explains: a soft
+   * watchdog says where the CPU was when it struck, which is not always where
+   * the time went (a 9.264 board died right after returning from the mDNS
+   * update, and the pc alone could not say whether that call had taken the
+   * three seconds). The loop sets the phase it enters; a crash reports the last
+   * one and how long ago it began. PHASE_NONE is "not in loop()'s own steps":
+   * the SDK, the timers and the network callbacks between two passes.
+   */
+  enum Phase : uint8_t
+  {
+    PHASE_NONE = 0,
+    PHASE_SETUP,
+    PHASE_ROUTINES,
+    PHASE_WIFI,
+    PHASE_MDNS_UPDATE,
+    PHASE_MDNS_REFRESH,
+    PHASE_OTA_RETRY,
+    PHASE_ACTUATORS,
+    PHASE_WEB,
+    PHASE_MQTT,
+    PHASE_MQTT_DISCOVERY,
+    PHASE_LED,
+    PHASE_SENSORS,
+    PHASE_I2C_DISCOVERY,
+    PHASE_COUNT
+  };
+
+  /** Longest phase name, NUL included. */
+  constexpr size_t PHASE_NAME_SIZE = 11;
+
+  /** The phase names, in flash on the ESP8266: its static RAM is within a few
+   *  hundred bytes of its budget and may not grow (tools/size_report.py). */
+  static const char kPhaseNames[PHASE_COUNT][PHASE_NAME_SIZE] RESTARTREPORT_PROGMEM = {
+      "fora", "setup", "rotinas", "wifi", "mdns", "mdns-ini", "ota",
+      "atuadores", "web", "mqtt", "descoberta", "led", "sensores", "i2c"};
+
+  /** Copies the name the report prints for a phase into out ("?" for a value
+   *  that is none of them). Returns its length; out stays terminated. */
+  inline size_t copyPhaseName(uint8_t phase, char *out, size_t size)
+  {
+    if (out == nullptr || size == 0)
+      return 0;
+    size_t n = 0;
+    if (phase < PHASE_COUNT)
+    {
+      while (n + 1 < size && n < PHASE_NAME_SIZE && RESTARTREPORT_BYTE(&kPhaseNames[phase][n]) != '\0')
+      {
+        out[n] = static_cast<char>(RESTARTREPORT_BYTE(&kPhaseNames[phase][n]));
+        n++;
+      }
+    }
+    else if (size > 1)
+      out[n++] = '?';
+    out[n] = '\0';
+    return n;
+  }
+
   /** What the chip and the core know when the ESP8266 crashes. */
   struct CrashFacts
   {
@@ -106,6 +174,8 @@ namespace restartreport
     uint32_t excvaddr;          // the address an exception tried to use
     uint32_t failedAllocCaller; // who last asked for memory and got none (0: nobody)
     uint32_t failedAllocSize;
+    uint8_t phase;          // the last loop() phase entered (0: none, nothing is printed)
+    uint32_t phaseAgeMs;    // milliseconds since it was entered
     uint32_t trace[MAX_TRACE];
     size_t traceCount;
   };
@@ -149,10 +219,12 @@ namespace restartreport
         out[used] = '\0';
       }
     }
+    /** A literal of the report, wrapped in RESTARTREPORT_P(): in flash on the
+     *  ESP8266, whose static RAM may not grow. Also reads a name in RAM. */
     void text(const char *s)
     {
-      while (*s != '\0')
-        put(*s++);
+      for (char c = static_cast<char>(RESTARTREPORT_BYTE(s)); c != '\0'; c = static_cast<char>(RESTARTREPORT_BYTE(++s)))
+        put(c);
     }
     void hex(uint32_t value, int digits)
     {
@@ -175,7 +247,8 @@ namespace restartreport
 
   /**
    * One line saying what crashed, e.g.
-   *   "falha exc 28 pc 4020a1b2 addr 00000000 oom 1024B @4020c3d4 bt 20a1b2 21f00c"
+   *   "falha exc 28 pc 4020a1b2 addr 00000000 ph mdns 3150ms oom 1024B @4020c3d4 bt 20a1b2 21f00c"
+   * ("ph": the loop() phase it was in and for how long, when it was in one.)
    * The trace drops the "40" every code address starts with, so twelve of them
    * leave room for the log tail. Returns the length written.
    */
@@ -185,45 +258,60 @@ namespace restartreport
       return 0;
     out[0] = '\0';
     TextOut line{out, size, 0};
-    line.text("falha ");
+    line.text(RESTARTREPORT_P("falha "));
     switch (facts.reason)
     {
     case 2:
-      line.text("exc ");
+      line.text(RESTARTREPORT_P("exc "));
       line.dec(facts.exccause);
-      line.text(" pc ");
+      line.text(RESTARTREPORT_P(" pc "));
       line.hex(facts.epc1, 8);
-      line.text(" addr ");
+      line.text(RESTARTREPORT_P(" addr "));
       line.hex(facts.excvaddr, 8);
       break;
     case 3:
-      line.text("wdt-sw pc ");
+      line.text(RESTARTREPORT_P("wdt-sw pc "));
       line.hex(facts.epc1, 8);
       break;
     case 1:
-      line.text("wdt-hw");
+      line.text(RESTARTREPORT_P("wdt-hw"));
       break;
     case 253:
-      line.text("pilha");
+      line.text(RESTARTREPORT_P("pilha"));
       break;
     case 254:
-      line.text("abort");
+      line.text(RESTARTREPORT_P("abort"));
       break;
     default:
-      line.text("reset ");
+      line.text(RESTARTREPORT_P("reset "));
       line.dec(facts.reason);
       break;
     }
+    if (facts.phase != PHASE_NONE)
+    {
+      // Spelled out by character: a literal would take static RAM.
+      line.put(' ');
+      line.put('p');
+      line.put('h');
+      line.put(' ');
+      char name[PHASE_NAME_SIZE];
+      copyPhaseName(facts.phase, name, sizeof(name));
+      line.text(name);
+      line.put(' ');
+      line.dec(facts.phaseAgeMs);
+      line.put('m');
+      line.put('s');
+    }
     if (facts.failedAllocCaller != 0)
     {
-      line.text(" oom ");
+      line.text(RESTARTREPORT_P(" oom "));
       line.dec(facts.failedAllocSize);
-      line.text("B @");
+      line.text(RESTARTREPORT_P("B @"));
       line.hex(facts.failedAllocCaller, 8);
     }
     if (facts.traceCount > 0)
     {
-      line.text(" bt");
+      line.text(RESTARTREPORT_P(" bt"));
       for (size_t i = 0; i < facts.traceCount && i < MAX_TRACE; i++)
       {
         line.put(' ');
@@ -245,6 +333,14 @@ namespace restartreport
   }
 
   // Device side (src/RestartReport.cpp).
+#ifdef ESP8266
+  /** loop() is entering this phase: remembered (one byte, one word) for the
+   *  crash report. Costs a store and a millis(); a no-op on the other chips,
+   *  whose crashes the core reports itself. */
+  void enterPhase(Phase phase);
+#else
+  inline void enterPhase(Phase) {}
+#endif
   /** Before a restart the device asks for: store the reason and the log tail. */
   void arm(const char *reason);
   /** At boot, once: the stored report, or empty when there is none. Clears it. */
