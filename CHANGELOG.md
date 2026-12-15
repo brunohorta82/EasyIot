@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.270] - 2026-12-15
+
 ### Changed
 
 - SP803E (`ESP32_SP803E_RELEASE` only): the image no longer carries the modules an LED-strip controller never uses. Left out, with their libraries: the boiler / OpenTherm and the room thermostat (`BOILER_SUPPORT` unflagged for this env), every sensor driver (DHT, DS18B20, HC-SR04 and the binary inputs, SHT4x, LTR303, LD2420/LD2412, LD2410, TMF882x, TOFSense, the LDC1612 water meter), the PZEM energy meters with their OLED display, and the Deye inverter poller over Wi-Fi. The env says so with the legacy `-D NO_<MODULE>` flags (`include/Features.h`) and its `lib_deps` no longer lists DHT, DallasTemperature, PZEM, SHT4x/Sensirion, SSD1306/GFX, NewPing, TMF882x and LD2410. Measured on the same tree, image 1 744 800 B to 1 543 824 B (-200 976 B; OTA slot headroom 90 208 B to 291 184 B) and static RAM 81 356 B to 66 980 B. By module, each built alone: boiler + thermostat -74 000 B, sensor drivers and libraries -99 184 B, Deye -26 112 B.
