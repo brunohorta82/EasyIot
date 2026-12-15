@@ -673,7 +673,10 @@ public:
         String storedR = FPSTR(HTTP_SAVED);
         String nameHtml;
         htmlEscapeAppend(nameHtml, config.nodeId);
-        storedR.replace("{o}", "http://" + nameHtml + ".local");
+        String address(F("http://"));
+        address += nameHtml;
+        address += F(".local");
+        storedR.replace("{o}", address);
         response->print(storedR.c_str());
       }
       else

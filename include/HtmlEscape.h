@@ -6,6 +6,21 @@
 // device name. Header-only and templated on the output type so the host test
 // (tools/test_html_escape.cpp) runs it against std::string while the firmware
 // appends to an Arduino String.
+// The entities are appended a character at a time on purpose: string literals
+// live in RAM on the ESP8266, whose static RAM must not grow.
+template <typename Out>
+void htmlEscapeEntity(Out &out, char a, char b, char c = 0, char d = 0)
+{
+  out += '&';
+  out += a;
+  out += b;
+  if (c != 0)
+    out += c;
+  if (d != 0)
+    out += d;
+  out += ';';
+}
+
 template <typename Out>
 void htmlEscapeAppend(Out &out, const char *text)
 {
@@ -16,19 +31,19 @@ void htmlEscapeAppend(Out &out, const char *text)
     switch (*text)
     {
     case '&':
-      out += "&amp;";
+      htmlEscapeEntity(out, 'a', 'm', 'p');
       break;
     case '<':
-      out += "&lt;";
+      htmlEscapeEntity(out, 'l', 't');
       break;
     case '>':
-      out += "&gt;";
+      htmlEscapeEntity(out, 'g', 't');
       break;
     case '"':
-      out += "&quot;";
+      htmlEscapeEntity(out, 'q', 'u', 'o', 't');
       break;
     case '\'':
-      out += "&#39;";
+      htmlEscapeEntity(out, '#', '3', '9');
       break;
     default:
       out += *text;
