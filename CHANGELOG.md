@@ -4,6 +4,22 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.272] - 2026-12-15
+
+### Added
+- Web panel v2 (#256): new shell with Início, Funções, Pinos, Wi-Fi, MQTT and Sistema, light/dark theme, sidebar on desktop and tab bar on mobile. `pins.js` (Pinos) and `wizard.js` (function editor and «Adicionar função») load on demand from their own routes.
+- Panel v2 flavor screens (#258), loaded only when opened and served only by the builds that carry them: Fita LED / SP803E (colour, effects, scenes, microphone, LED types), Caldeira and Clima (modes and weekly schedule), Rega (C6) and Deye.
+- New image `ESP32_BOILER_RELEASE`, OTA variant `ESP32-BOILER` (#258): the boiler controller and room thermostat with the Caldeira/Clima screens. The generic 4 MB image keeps the boiler logic without those screens (`NO_PANEL_HEAT`).
+- Onofre Motor (#257): a DC gate/door motor on a BTS7960 H-bridge, new image `ESP32_MOTOR_RELEASE`, OTA variant `ESP32-MOTOR` (classic ESP32, 4 MB). Soft start and deceleration, a pause before reversing, anti-crush on the bridge current, end-stops, photocell, step-by-step button and auto-close (off by default). MQTT `onofre/<chip>/motor/*`, a Home Assistant cover with 17 entities, `/motor/*` web API and the panel's «Motor» screen. Safety: a saturated current reading counts as overcurrent; a broken sensor blocks auto-close; a timeout with end-stops is a fault; crossed or both-active end-stops stop the motor; retained MQTT commands are ignored for 2 s after subscribing. Based on Nuno Barradas's BTS7960 gate controller.
+- Thermostat and boiler modes and weekly schedule (#255): off, manual, schedule, away and frost; 7 days × up to 6 periods; temporary override; ESP-NOW `HEAT_SYNC` between owner and follower. Irrigation «Regar agora» takes a duration. `/config` and `/api/info` report `flavorUi`.
+- `GET /api/pins` (#254): what each GPIO can do and its warnings, per chip, with what uses it. The classic ESP32 no longer offers GPIO 20, 37 and 38, which the WROOM-32 does not have.
+- Captive portal v2 (#253), showing the firmware flavor, streamed from flash in chunks (never built in RAM).
+- Panel static files with ETag/304 (#251) instead of `no-store`, a loading skeleton, and reopening by itself after a restart.
+
+### Fixed
+- Heating: the room setpoint on a follower boiler is no longer reverted by acceptSync (#259). While the paired thermostat owns the mode and schedule, the boiler's «Setpoint Sala» (`spRoom` on `/boiler/set`, `sp_sala` in Home Assistant) is a read-only copy: a write is now refused, logged and the real value republished, instead of being stored and silently replaced on the next HEAT_SYNC.
+- Captive portal: the SSID and the device name are HTML-escaped (#249). A neighbouring network named `<img src=x onerror=...>` ran script on the setup page.
+
 ## [9.271] - 2026-12-15
 
 ### Changed
