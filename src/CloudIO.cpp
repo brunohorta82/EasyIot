@@ -1006,6 +1006,14 @@ void connectToCloudIO()
     // without a cable: the chip's reset reason always, and the device's own
     // account (reason and last log lines) when the restart was one it asked for.
     root[F("resetReason")] = deviceResetReason();
+    // The link quality and the board model, so the panel can show them without
+    // the device being asked: only while connected (RSSI is meaningless offline),
+    // and the model only for boards whose build names it (BOARD_MODEL).
+    if (WiFi.status() == WL_CONNECTED)
+      root[F("wifiRssi")] = WiFi.RSSI();
+#ifdef BOARD_MODEL
+    root[F("model")] = F(BOARD_MODEL);
+#endif
     if (restartreport::previous()[0] != '\0')
       root[F("lastRestart")] = restartreport::previous();
     serializeJson(requestDoc, payload);

@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- The cloud sync now carries the Wi-Fi signal (`wifiRssi`, dBm, only while
+  connected) and, for boards whose build names it, the hardware model
+  (`BOARD_MODEL`; the SP803E reports `SP803E`). The CloudIO panel showed both as
+  «não reporta» for EasyIot boards. Needs the CloudIO release that stores them;
+  an older cloud ignores the two extra fields.
+
 ## [9.268] - 2026-12-14
 
 ### Fixed
