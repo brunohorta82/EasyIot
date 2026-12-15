@@ -36,10 +36,7 @@
 #include "PinsJs.h"
 #include "WizardJs.h"
 // Flavor screens: only those this build can show (see the routes below).
-#if defined(ESP32) && defined(BOILER_SUPPORT)
-#define EIOT_FLAVOR_HEAT
-#endif
-#if defined(LED_STRIP) || defined(EIOT_FLAVOR_HEAT) || defined(WITH_IRRIGATION) || defined(WITH_DEYE_SOLARMAN)
+#if defined(LED_STRIP) || defined(WITH_PANEL_HEAT) || defined(WITH_IRRIGATION) || defined(WITH_DEYE_SOLARMAN)
 #define EIOT_FLAVOR_SCREENS
 #endif
 #ifdef EIOT_FLAVOR_SCREENS
@@ -48,7 +45,7 @@
 #ifdef LED_STRIP
 #include "FlavorLedJs.h"
 #endif
-#ifdef EIOT_FLAVOR_HEAT
+#ifdef WITH_PANEL_HEAT
 #include "FlavorHeatJs.h"
 #endif
 #ifdef WITH_IRRIGATION
@@ -1106,7 +1103,7 @@ void loadWebPanel()
       return;
     sendStaticAsset(request, "application/javascript", flavor_led_js, sizeof(flavor_led_js), flavor_led_js_etag); });
 #endif
-#ifdef EIOT_FLAVOR_HEAT
+#ifdef WITH_PANEL_HEAT
   server.on(ROUTE("/js/flavor-heat.js"), HTTP_GET, [](AsyncWebServerRequest *request)
             {
     if (!authorizeRequest(request))

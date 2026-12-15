@@ -3643,7 +3643,9 @@ uint8_t flavorUiMask()
   if (ledStripCreated() || ledStripBoardPin() >= 0)
     mask |= kFlavorUiLed;
 #endif
-#if defined(ESP32) && defined(BOILER_SUPPORT)
+#ifdef WITH_PANEL_HEAT
+  // Only where the image carries the screen (Features.h): without it the boiler
+  // and the thermostat show on the generic Início.
   if (boilerIsCreated())
     mask |= kFlavorUiBoiler;
   if (config.templateId == Template::THERMOSTAT)
