@@ -1116,6 +1116,11 @@ const LED_EFFECTS = [
   ["Sinelon", "Sinelon"], ["Bouncing Balls", "Bolas Saltitantes"], ["Fireworks", "Fogo de Artifício"],
   ["Pacifica", "Pacifica"], ["Colorwaves", "Ondas de Cor"], ["TwinkleFox", "TwinkleFox"], ["TwinkleCat", "TwinkleCat"],
 ];
+// Music-reactive effects: only boards with a microphone (/ledstate carries "audio") list them.
+const LED_AUDIO_EFFECTS = [
+  ["VU Bar", "VU (volume)"], ["Beat Pulse", "Pulso ao ritmo"], ["Spectrum", "Espetro (graves, médios, agudos)"],
+  ["Sound Sparkle", "Faíscas ao som"], ["Sound Wave", "Onda ao som"],
+];
 // Built-in palette gradients come from the firmware (/ledstate?pal=1, once), which holds the
 // same stops: boards without a strip do not carry them in this script.
 const LED_PALETTE_GRADIENTS = [];
@@ -1439,7 +1444,19 @@ function ledFill(s) {
   if ($("led-c2")) $("led-c2").value = ledHex(v.color2);
   if ($("led-c3")) $("led-c3").value = ledHex(v.color3);
   $("led-br").value = v.brightness; $("led-bv").textContent = v.brightness;
+  if (s.audio && !$("led-fx").querySelector('option[value="VU Bar"]'))
+    $("led-fx").insertAdjacentHTML("beforeend", LED_AUDIO_EFFECTS.map((e) => '<option value="' + e[0] + '">' + e[1] + "</option>").join(""));
   $("led-fx").value = v.effect;
+  $("led-audio-box").classList.toggle("hide", !s.audio);
+  if (s.audio) {
+    const a = s.audio;
+    if ($("led-mic") && document.activeElement !== $("led-mic")) $("led-mic").checked = !!a.on;
+    if ($("led-mg") && document.activeElement !== $("led-mg")) $("led-mg").value = a.gain;
+    $("led-mgv").textContent = a.gain;
+    $("led-audio-info").textContent = !a.on ? "Microfone desligado."
+      : !a.running ? "O microfone só arranca quando um efeito sonoro está ativo (GPIO" + a.pin + ")."
+      : "GPIO" + a.pin + " · " + a.rate + " Hz · base " + a.dc + " · ruído " + a.noise + " · sinal " + a.rms + " · nível " + a.level + "%";
+  }
   if (s.customPalettes && Array.isArray(s.customPalettes)) {
     s.customPalettes.forEach((stops, slot) => {
       if (Array.isArray(stops) && stops.length >= 2) {
@@ -1549,6 +1566,10 @@ function ledApplyOptimistic(o) {
   if (o.transition !== undefined) ledState.transition = o.transition;
   if (o.limit !== undefined) ledState.limit = o.limit;
   if (o.maPerLed !== undefined) ledState.maPerLed = o.maPerLed;
+  if (ledState.audio) {
+    if (o.mic !== undefined) ledState.audio.on = o.mic;
+    if (o.micGain !== undefined) ledState.audio.gain = o.micGain;
+  }
   ["colorOrder", "stripType", "whiteMode", "white"].forEach((k) => { if (o[k] !== undefined) ledState[k] = o[k]; });
   if (o.gamma !== undefined) ledState.gamma = o.gamma;
   if (o.cal !== undefined) ledState.cal = o.cal;
@@ -1675,6 +1696,9 @@ function ledOpenModal() {
     '<div class="field hide" id="led-ct-box"><label>TEMPERATURA DE COR <span id="led-ctv"></span></label><input type="range" id="led-ct" min="2700" max="6500" step="50"></div>' +
     '<div class="field"><label>EFEITO (31 WLED)</label><select id="led-fx">' +
     LED_EFFECTS.map((e) => '<option value="' + e[0] + '">' + e[1] + "</option>").join("") + "</select></div>" +
+    '<div class="field hide" id="led-audio-box"><label class="f-check"><input type="checkbox" id="led-mic"> Microfone ligado (efeitos sonoros)</label>' +
+    '<label>SENSIBILIDADE DO MICROFONE <span id="led-mgv"></span></label><input type="range" id="led-mg" min="0" max="255">' +
+    '<p class="note" id="led-audio-info" style="margin:6px 0 0"></p></div>' +
     '<div class="row2"><div class="field"><label>VELOCIDADE</label><input type="range" id="led-sp" min="0" max="255"></div>' +
     '<div class="field"><label>INTENSIDADE</label><input type="range" id="led-it" min="0" max="255"></div></div>' +
     '<div class="row2" style="margin-bottom:10px">' +
@@ -1904,6 +1928,7 @@ document.addEventListener("input", (ev) => {
   else if (id === "led-ct") { $("led-ctv").textContent = ev.target.value + " K"; ledSend({ cct: +ev.target.value }); }
   else if (id === "led-sp") ledSendT({ speed: +ev.target.value });
   else if (id === "led-it") ledSendT({ intensity: +ev.target.value });
+  else if (id === "led-mg") { $("led-mgv").textContent = ev.target.value; ledSend({ micGain: +ev.target.value }); }
   else if (id === "led-cr" || id === "led-cg" || id === "led-cb") {
     const cal = ["led-cr", "led-cg", "led-cb"].map((k) => +$(k).value);
     $(id + "v").textContent = ev.target.value + "%";
@@ -1929,6 +1954,7 @@ document.addEventListener("change", (ev) => {
   else if (id === "led-pr") { const s = +ev.target.value; if (s > 0) ledSend({ preset: s }, true); }
   else if (id === "led-bp") ledSend({ bootPreset: +ev.target.value }, true);
   else if (id === "led-pat") ledSend({ state: "ON", pattern: ev.target.value }, true);
+  else if (id === "led-mic") ledSend({ mic: ev.target.checked }, true);
   else if (id === "led-rev") ledSendT({ reverse: ev.target.checked }, true);
   else if (id === "led-mir") ledSendT({ mirror: ev.target.checked }, true);
   else if (id === "led-grp") ledSendT({ grouping: Math.max(1, Math.min(16, +ev.target.value || 1)) }, true);

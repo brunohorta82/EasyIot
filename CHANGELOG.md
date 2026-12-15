@@ -5,11 +5,21 @@ All notable changes to this project are documented in this file.
 ## [Unreleased]
 
 ### Added
+
+- SP803E (`ESP32_SP803E_RELEASE` only): music-reactive LED effects from the board's analog microphone, behind a new `-D AUDIO_REACTIVE` flag that no other env sets (their effect list, image and behaviour are unchanged). Five effects are appended to the list as ids 31 to 35 (no existing id moves, v9 configs load as before): `VU Bar`, `Beat Pulse`, `Spectrum`, `Sound Sparkle` and `Sound Wave`. They use the palette, colour 2 (background) and colour 3 (highlight) like the others, and fall back to a calm breathing wash when the microphone reads silence or is absent.
+- The microphone is on GPIO36 (ADC1 channel 0; `SP803E_MIC_PIN` in `include/AudioInput.h`, an ADC1 pin checked at compile time). It was found on one board by sweeping the ADC1 pins: GPIO36 sits at a mid-scale bias (about 1400 counts at 11 dB) and moves with sound; the others read near zero or float. It is sampled by the I2S peripheral's built-in ADC mode over DMA (the ADC runs at about 20 kHz there and the task averages pairs down to 10 kHz), by a small task on core 0 that only runs while the strip is on, the microphone switch is on and a segment shows a reactive effect (it stops 10 s after that, and gives the I2S and the ADC back). ADC2 is never used.
+- `include/AudioReactive.h` (pure C++, host-tested): DC removal, a noise floor that follows the quiet moments, an adaptive peak (automatic gain) with a fixed minimum range, a smoothed volume, bass / mid / treble from seven Goertzel bins (100 and 150 Hz; 600, 1200 and 2000 Hz; 3000 and 4000 Hz) and a beat detector with a 200 ms refractory time. No FFT: the Goertzel bins cost about 0.4 ms per 20 ms block.
+- Settings stored with the strip (additive: `mi` microphone on, default on; `mg` sensitivity 0..255, default 128 = neutral, 0 = x0.25, 255 = about x4). In the device panel (strip settings): a microphone switch, the sensitivity slider and a live line with the sampling rate, the DC base, the noise floor and the signal in ADC counts, to check the pin. Over MQTT / the cloud: `"mic": true|false` and `"micGain": 0..255` in the command and in the state; Home Assistant discovery adds a `sensibilidade do microfone` number (`.../led/micgain`, `.../led/micgain/set`) like the speed and intensity sliders. The effects list shows the new names only on this board.
+- Host tests: `tools/test_audio_reactive.py` (synthetic silence, stuck pins, tones per band, 120 bpm bursts, steady noise, automatic gain, sensitivity, and the effects on synthetic frames), and a contract that `AUDIO_REACTIVE` is set only in the SP803E env.
 - The cloud sync now carries the Wi-Fi signal (`wifiRssi`, dBm, only while
   connected) and, for boards whose build names it, the hardware model
   (`BOARD_MODEL`; the SP803E reports `SP803E`). The CloudIO panel showed both as
   «não reporta» for EasyIot boards. Needs the CloudIO release that stores them;
   an older cloud ignores the two extra fields.
+
+### Para testers
+
+- SP803E: há cinco efeitos novos no fim da lista, **VU Bar**, **Beat Pulse**, **Spectrum**, **Sound Sparkle** e **Sound Wave**, que reagem ao microfone da placa (palmas, música). Na roda dentada da fita há o interruptor do microfone e a sensibilidade; por baixo vê-se a taxa de amostragem, a base, o ruído e o sinal. Sala calada: o sinal fica baixo e estável; uma palma faz o sinal subir várias vezes. O microfone só trabalha enquanto um efeito sonoro estiver ativo.
 
 ## [9.268] - 2026-12-14
 

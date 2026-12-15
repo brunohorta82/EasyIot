@@ -9,6 +9,9 @@
 #include "LittleFS.h"
 #include "LedBus.h"
 #include "LedStripTypes.h"
+#ifdef AUDIO_REACTIVE
+#include "AudioInput.h"
+#endif
 #include <ArduinoJson.h>
 #ifdef LED_STRIP_BUTTON_PIN
 #include <Button2.h>
@@ -112,6 +115,12 @@ namespace
         int8_t extra[ledtype::MAX_PINS - 1] = {-1, -1, -1, -1};
         int8_t speed = -1;
         uint16_t cct = ledtype::kCctDefaultK;
+#ifdef AUDIO_REACTIVE
+        // Music-reactive effects (SP803E): the microphone switch and its sensitivity
+        // (128 = neutral). Files saved before them load as on, neutral.
+        uint8_t micOn = 1;
+        uint8_t micGain = audio::kSensitivityDefault;
+#endif
     } st;
 
     /** A white output fed from the white mode: RGBW strips, and RGBW/RGBWW on PWM. */
@@ -290,6 +299,9 @@ namespace
     char tCmd[64], tState[64], tSpeed[64], tSpeedSet[64], tInt[64], tIntSet[64];
     char tPalette[64], tPaletteSet[64], tPattern[64], tPatternSet[64];
     char tPreset[64], tPresetSet[64], tNl[64], tNlSet[64];
+#ifdef AUDIO_REACTIVE
+    char tMicGain[64], tMicGainSet[64];
+#endif
     char tCloudCmd[160] = {0}, tCloudState[160] = {0};
 
     /** The strip's pins: the data pin, then the clock or PWM channels 2 to 5. */
@@ -346,6 +358,10 @@ namespace
         sprintf(tPresetSet,  "onofre/%s/led/preset/set",     config.chipId);
         sprintf(tNl,         "onofre/%s/led/nightlight",     config.chipId);
         sprintf(tNlSet,      "onofre/%s/led/nightlight/set", config.chipId);
+#ifdef AUDIO_REACTIVE
+        sprintf(tMicGain,    "onofre/%s/led/micgain",        config.chipId);
+        sprintf(tMicGainSet, "onofre/%s/led/micgain/set",    config.chipId);
+#endif
     }
 
     void touch()
@@ -647,6 +663,10 @@ namespace
             st.cal[1] = constrain((int)(doc["cg"] | 100), 10, 100);
             st.cal[2] = constrain((int)(doc["cb"] | 100), 10, 100);
             st.bootPreset = constrain((int)(doc["bp"] | 0), 0, kPresetCount);
+#ifdef AUDIO_REACTIVE
+            st.micOn = (doc["mi"] | 1) ? 1 : 0;
+            st.micGain = constrain((int)(doc["mg"] | (int)audio::kSensitivityDefault), 0, 255);
+#endif
 
             if (doc["cp"].is<JsonArray>())
             {
@@ -751,6 +771,10 @@ namespace
         doc["cg"] = st.cal[1];
         doc["cb"] = st.cal[2];
         doc["bp"] = st.bootPreset;
+#ifdef AUDIO_REACTIVE
+        doc["mi"] = st.micOn;
+        doc["mg"] = st.micGain;
+#endif
 
         JsonArray cps = doc["cp"].to<JsonArray>();
         for (int slot = 0; slot < led::kCustomCount; slot++)
@@ -837,6 +861,10 @@ namespace
         doc["speed"] = segs[0].speed;
         doc["intensity"] = segs[0].intensity;
         doc["leds"] = st.count;
+#ifdef AUDIO_REACTIVE
+        doc["mic"] = st.micOn != 0;
+        doc["micGain"] = st.micGain;
+#endif
         // For the apps, which only see this message through the cloud: the second and third
         // colours, the active preset slot (0 = none) and the name of every slot, "" when free.
         JsonArray c2 = doc["c2"].to<JsonArray>();
@@ -881,6 +909,9 @@ namespace
         yield();
         publishOnMqtt(tSpeed, String(segs[0].speed).c_str(), true);
         publishOnMqtt(tInt, String(segs[0].intensity).c_str(), true);
+#ifdef AUDIO_REACTIVE
+        publishOnMqtt(tMicGain, String(st.micGain).c_str(), true);
+#endif
         publishOnMqtt(tPalette, led::kPaletteNames[segs[0].palette], true);
         publishOnMqtt(tPattern, activePatternIdx >= 0 ? kPatterns[activePatternIdx].name : "Nenhum", true);
         publishOnMqtt(tPreset, pLbl, true);
@@ -1072,8 +1103,14 @@ namespace
             doc["pins"].is<JsonArray>() || !doc["busSpeed"].isNull() ||
             (doc["transition"].is<int>() && !doc["state"].is<const char *>()) ||
             doc["limit"].is<int>() || doc["maPerLed"].is<int>() || doc["knx"].is<JsonObject>() ||
-            doc["customPalette"].is<JsonObject>() || doc["bootPreset"].is<int>())
+            doc["customPalette"].is<JsonObject>() || doc["bootPreset"].is<int>() ||
+            doc["mic"].is<bool>() || doc["micGain"].is<int>())
             saveNow = true;
+
+#ifdef AUDIO_REACTIVE
+        if (doc["mic"].is<bool>()) st.micOn = doc["mic"].as<bool>() ? 1 : 0;
+        if (doc["micGain"].is<int>()) st.micGain = constrain((int)doc["micGain"], 0, 255);
+#endif
 
         if (doc["bootPreset"].is<int>())
             st.bootPreset = constrain((int)doc["bootPreset"], 0, kPresetCount);
@@ -1385,6 +1422,10 @@ namespace
         publishOnMqtt((String("homeassistant/number/") + chip + "_led_speed/config").c_str(), "", true);
         publishOnMqtt((String("homeassistant/number/") + chip + "_led_intensity/config").c_str(), "", true);
         publishOnMqtt((String("homeassistant/number/") + chip + "_led_nightlight/config").c_str(), "", true);
+#ifdef AUDIO_REACTIVE
+        publishOnMqtt((String("homeassistant/number/") + chip + "_led_micgain/config").c_str(), "", true);
+        publishOnMqtt(tMicGain, "", true);
+#endif
         publishOnMqtt((String("homeassistant/select/") + chip + "_led_palette/config").c_str(), "", true);
         publishOnMqtt((String("homeassistant/select/") + chip + "_led_pattern/config").c_str(), "", true);
         publishOnMqtt((String("homeassistant/select/") + chip + "_led_preset/config").c_str(), "", true);
@@ -1504,6 +1545,38 @@ void buttonCycle()
 } // namespace
 #endif
 
+#ifdef AUDIO_REACTIVE
+/** Does any lit segment run a music-reactive effect? Those ids are the last ones. */
+static bool anyAudioEffect()
+{
+    for (int i = 0; i < segCount; i++)
+        if (segs[i].on && segs[i].effect >= led::FX_VU_BAR) return true;
+    return false;
+}
+
+/** The sampler runs only while the strip is on, the microphone is switched on and a segment
+ *  shows a reactive effect; it is stopped 10 s after the last of those goes away, so a strip
+ *  on a plain colour does no audio work at all. A failed start is retried every 10 s. */
+static void audioTick(unsigned long now)
+{
+    static unsigned long idleSince = 0, retryAt = 0;
+    const bool wanted = st.micOn && st.on && anyAudioEffect();
+    audioin::setSensitivity(st.micGain);
+    if (wanted)
+    {
+        idleSince = 0;
+        if (!audioin::running() && (long)(now - retryAt) >= 0 && !audioin::start())
+            retryAt = now + 10000;
+    }
+    else if (audioin::running())
+    {
+        if (idleSince == 0) idleSince = now;
+        else if (now - idleSince > 10000) { audioin::stop(); idleSince = 0; }
+    }
+}
+#endif
+
+
 void ledStripSetup()
 {
     topics();
@@ -1562,6 +1635,9 @@ void ledStripLoop()
 
     tickDynamicPattern(now);
     tickNightlight(now);
+#ifdef AUDIO_REACTIVE
+    audioTick(now);
+#endif
 
     if (testRequested) { testRequested = false; selfTest(); }
 #ifdef WITH_KNX
@@ -1654,6 +1730,14 @@ void ledStripLoop()
     }
 
     bool changed = frameDirty || moving;
+#ifdef AUDIO_REACTIVE
+    if (anyAudioEffect())
+    {
+        audio::Frame af;
+        audioin::read(af); // not running or stale: an invalid frame, so the effects idle calmly
+        for (int i = 0; i < segCount; i++) engines[i].setAudio(af);
+    }
+#endif
     for (int i = 0; i < segCount; i++)
         if ((segs[i].on || segLvl[i] > 0.f) && engines[i].update(now))
             changed = true;
@@ -1757,6 +1841,14 @@ bool ledStripHandleMqtt(const char *topic, const char *payload)
         for (int i = 0; i < segCount; i++) segs[i].intensity = constrain(atoi(payload), 0, 255);
         touch(); publishState(); return true;
     }
+#ifdef AUDIO_REACTIVE
+    if (strcmp(topic, tMicGainSet) == 0)
+    {
+        st.micGain = constrain(atoi(payload), 0, 255);
+        saveNow = true;
+        touch(); publishState(); return true;
+    }
+#endif
     if (strcmp(topic, tPaletteSet) == 0)
     {
         int p = findPalette(payload);
@@ -1804,6 +1896,9 @@ void ledStripSubscribe()
     subscribeOnMqtt(tCmd);
     subscribeOnMqtt(tSpeedSet);
     subscribeOnMqtt(tIntSet);
+#ifdef AUDIO_REACTIVE
+    subscribeOnMqtt(tMicGainSet);
+#endif
     subscribeOnMqtt(tPaletteSet);
     subscribeOnMqtt(tPatternSet);
     subscribeOnMqtt(tPresetSet);
@@ -1863,6 +1958,25 @@ void ledStripDiscovery()
         haDevice(o);
         publishConfig("number", chip + ids[i], doc);
     }
+#ifdef AUDIO_REACTIVE
+    {
+        JsonDocument doc;
+        JsonObject o = doc.to<JsonObject>();
+        o["~"] = base;
+        o["name"] = String(fname) + " sensibilidade do microfone";
+        o["uniq_id"] = chip + "_led_micgain";
+        o["has_entity_name"] = true;
+        o["cmd_t"] = "~/led/micgain/set";
+        o["stat_t"] = "~/led/micgain";
+        o["avty_t"] = "~/available";
+        o["min"] = 0; o["max"] = 255; o["step"] = 1;
+        o["mode"] = "slider";
+        o["ic"] = "mdi:microphone";
+        o["ent_cat"] = "config";
+        haDevice(o);
+        publishConfig("number", chip + "_led_micgain", doc);
+    }
+#endif
     {
         JsonDocument doc;
         JsonObject o = doc.to<JsonObject>();
@@ -2253,6 +2367,25 @@ void ledStripStateJson(JsonVariant &root)
         "Nenhum (só o branco manual)", "Mais brilho", "Preciso", "Duplo", "Máximo"};
     JsonArray wms = root["whiteModes"].to<JsonArray>();
     for (int i = 0; i < ledtype::WHITE_MODE_COUNT; i++) wms.add(kWhiteLabels[i]);
+#ifdef AUDIO_REACTIVE
+    {
+        // The panel's microphone block: the two settings and what the sampler measures,
+        // in raw ADC counts, so the pin can be checked (silent room: dc near mid-scale and a
+        // small rms; a clap: rms jumps by an order of magnitude).
+        JsonObject a = root["audio"].to<JsonObject>();
+        a["on"] = st.micOn != 0;
+        a["gain"] = st.micGain;
+        a["pin"] = SP803E_MIC_PIN;
+        const audioin::Status as = audioin::status();
+        a["running"] = as.running;
+        a["rate"] = as.rateHz;
+        a["dc"] = (int)as.diag.dc;
+        a["rms"] = (int)as.diag.rms;
+        a["noise"] = (int)as.diag.noise;
+        a["level"] = (int)(as.frame.level * 100.f);
+        a["beats"] = as.frame.beatSeq;
+    }
+#endif
     root["gamma"] = st.gamma;
     JsonArray cal = root["cal"].to<JsonArray>();
     for (int i = 0; i < 3; i++) cal.add(st.cal[i]);

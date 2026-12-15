@@ -9,6 +9,9 @@
 #include <stdlib.h>
 #include <vector>
 #include "LedPalettes.h"
+#ifdef AUDIO_REACTIVE
+#include "AudioReactive.h"
+#endif
 
 namespace led
 {
@@ -27,7 +30,12 @@ namespace led
         FX_PLASMA, FX_CONFETTI, FX_LIGHTNING, FX_CANDLE, FX_POLICE,
         FX_HEARTBEAT, FX_JUGGLE, FX_GRADIENT, FX_NOISE,
         FX_SINELON, FX_BOUNCING_BALLS, FX_FIREWORKS, FX_PACIFICA, FX_COLORWAVES,
-        FX_TWINKLEFOX, FX_TWINKLECAT, FX_COUNT
+        FX_TWINKLEFOX, FX_TWINKLECAT,
+#ifdef AUDIO_REACTIVE
+        // Music-reactive effects (SP803E only). Appended: existing ids never move.
+        FX_VU_BAR, FX_BEAT_PULSE, FX_SPECTRUM, FX_SOUND_SPARKLE, FX_SOUND_WAVE,
+#endif
+        FX_COUNT
     };
 
     static const char *const kEffectNames[FX_COUNT] = {
@@ -38,6 +46,9 @@ namespace led
         "Heartbeat", "Juggle", "Gradient", "Noise",
         "Sinelon", "Bouncing Balls", "Fireworks", "Pacifica", "Colorwaves",
         "TwinkleFox", "TwinkleCat"
+#ifdef AUDIO_REACTIVE
+        , "VU Bar", "Beat Pulse", "Spectrum", "Sound Sparkle", "Sound Wave"
+#endif
     };
 
     inline BuiltinPalette *customPalettes()
@@ -205,6 +216,10 @@ namespace led
                 _head = 0.f;
                 _flash = 0;
                 _lvl = _tgt = 1.f;
+#ifdef AUDIO_REACTIVE
+                _seenBeat = _au.beatSeq;
+                _hold = _flashLvl = 0.f;
+#endif
             }
             _tc = c;
             _color2 = c2;
@@ -235,6 +250,11 @@ namespace led
             set(e, c, 0, speed, intensity, false, false, RGB(0, 0, 0), RGB(255, 255, 255), 1, 0, 0);
         }
 
+#ifdef AUDIO_REACTIVE
+        /** The last analysed audio block; the strip's loop hands it over before update(). */
+        void setAudio(const audio::Frame &f) { _au = f; }
+#endif
+
         uint16_t size() const { return _physN; }
         const std::vector<RGB> &pixels() const { return _px; }
 
@@ -244,6 +264,9 @@ namespace led
             if (_last && dt < kMinFrameMs) return false;
             _last = now;
             if (dt > 250) dt = 250;
+#ifdef AUDIO_REACTIVE
+            _dt = dt;
+#endif
 
             float rate = 0.1f + (_speed / 255.f) * 3.9f;
             _phase += rate * (dt / 1000.f);
@@ -286,6 +309,13 @@ namespace led
             case FX_COLORWAVES: colorwaves(); break;
             case FX_TWINKLEFOX: twinkleFox(); break;
             case FX_TWINKLECAT: twinkleCat(); break;
+#ifdef AUDIO_REACTIVE
+            case FX_VU_BAR: vuBar(); break;
+            case FX_BEAT_PULSE: beatPulse(); break;
+            case FX_SPECTRUM: spectrum(); break;
+            case FX_SOUND_SPARKLE: soundSparkle(dt); break;
+            case FX_SOUND_WAVE: soundWave(); break;
+#endif
             default: break;
             }
 
@@ -321,6 +351,13 @@ namespace led
         uint16_t _la = 0, _lb = 0;
         float _lvl = 1.f, _tgt = 1.f;
         uint32_t _rng = 0x12345678u;
+#ifdef AUDIO_REACTIVE
+        audio::Frame _au;
+        uint32_t _dt = 0;
+        uint8_t _seenBeat = 0;
+        float _hold = 0.f;     // VU bar: the peak-hold marker
+        float _flashLvl = 0.f; // beat pulse: the flash, decaying
+#endif
 
         void recomputeVirtualSize()
         {
@@ -369,12 +406,30 @@ namespace led
         }
 
         void fill(RGB c) { for (auto &p : _vpx) p = c; }
+#ifdef AUDIO_REACTIVE
+        // Out of line only in the audio build: with the extra effects inlined into update()
+        // the Xtensa GCC 8 register allocator hits an ICE (postreload) on this ternary.
+        __attribute__((noinline))
+#endif
         void staticFill()
         {
             if (_palette == 0) { fill(_color); return; }
             for (uint16_t i = 0; i < _n; i++)
-                _vpx[i] = palColor(_n > 1 ? (float)i / (_n - 1) : 0.f);
+                _vpx[i] = palColor(posAt(i));
         }
+#ifdef AUDIO_REACTIVE
+        // The ternary it replaces ((n > 1) ? i / (n - 1) : 0) is what the Xtensa GCC 8
+        // register allocator chokes on (ICE in postreload) once the audio effects are
+        // inlined into update(); the value is the same.
+        __attribute__((noinline)) float posAt(uint16_t i) const
+        {
+            float t = 0.f;
+            if (_n > 1) t = (float)i / (_n - 1);
+            return t;
+        }
+#else
+        float posAt(uint16_t i) const { return _n > 1 ? (float)i / (_n - 1) : 0.f; }
+#endif
 
         void applySegmentTransforms()
         {
@@ -703,6 +758,134 @@ namespace led
                 _vpx[i] = blend(_color2, col, amp);
             }
         }
+
+#ifdef AUDIO_REACTIVE
+        // Kept out of line on purpose: inlined into update() together with the other
+        // effects they make the Xtensa GCC 8 register allocator fail (ICE in postreload).
+        // ---- Music-reactive effects. The audio frame is the analyser's last block;
+        // without a signal (silence, or no microphone) every one of them falls back to
+        // the same calm breathing wash, so the strip is never dark or jumpy. ----
+        bool audioLive() const { return _au.valid && _au.active; }
+
+        /** True once per beat the analyser reported since the last call. */
+        bool takeBeat()
+        {
+            if (_au.beatSeq == _seenBeat) return false;
+            _seenBeat = _au.beatSeq;
+            return true;
+        }
+
+        __attribute__((noinline)) void audioIdle()
+        {
+            const float v = 0.14f + 0.10f * sinf(_phase * 3.1415926f);
+            for (uint16_t i = 0; i < _n; i++)
+                _vpx[i] = scale(palColor((float)i / _n + frac() * 0.1f), v);
+        }
+
+        /** Volume bar from the start of the strip; speed sets how fast the peak marker falls,
+         *  intensity how bright the unlit part glows. */
+        __attribute__((noinline)) void vuBar()
+        {
+            if (!audioLive()) { _hold = 0.f; audioIdle(); return; }
+            const float lv = _au.level;
+            _hold -= (0.15f + _speed / 255.f * 1.2f) * (_dt / 1000.f);
+            if (_hold < lv) _hold = lv;
+            const float lit = lv * _n;
+            const float glow = 0.25f * (_intensity / 255.f);
+            for (uint16_t i = 0; i < _n; i++)
+            {
+                const RGB c = palColor(_n > 1 ? (float)i / (_n - 1) : 0.f);
+                if ((float)i + 1.f <= lit) _vpx[i] = c;
+                else if ((float)i < lit) _vpx[i] = scale(c, lit - i); // the partial pixel at the end
+                else _vpx[i] = addSat(_color2, scale(c, glow));
+            }
+            const int h = (int)(_hold * (_n - 1) + 0.5f);
+            if (h >= 0 && h < (int)_n && _hold > 0.02f) _vpx[h] = _color3;
+        }
+
+        /** The whole strip flashes on every beat and the colour steps along the palette;
+         *  speed shortens the decay, intensity raises the glow between beats. */
+        __attribute__((noinline)) void beatPulse()
+        {
+            if (!audioLive()) { _flashLvl = 0.f; audioIdle(); return; }
+            if (takeBeat())
+            {
+                _flashLvl = 0.55f + 0.45f * _au.pulse;
+                _head += 0.13f;
+                if (_head > 1000.f) _head = 0.f;
+            }
+            float tau = 420.f - _speed * 1.35f; // ms
+            if (tau < 70.f) tau = 70.f;
+            _flashLvl *= expf(-(float)_dt / tau);
+            const float base = 0.05f + 0.30f * _au.level * (_intensity / 255.f + 0.25f);
+            for (uint16_t i = 0; i < _n; i++)
+            {
+                // Brightest in the middle, so the flash looks like it comes from there.
+                const float d = _n > 1 ? fabsf((float)i / (_n - 1) - 0.5f) * 2.f : 0.f;
+                const float b = base + _flashLvl * (1.f - 0.55f * d);
+                _vpx[i] = scale(palColor(_head + (float)i / (_n * 3.f)), b);
+            }
+        }
+
+        /** Three bars growing from the middle of each third of the strip: bass, mid, treble.
+         *  Intensity makes the bars sharper (low) or softer (high). */
+        __attribute__((noinline)) void spectrum()
+        {
+            if (!audioLive()) { audioIdle(); return; }
+            const float soft = 0.02f + 0.3f * (_intensity / 255.f);
+            for (uint16_t i = 0; i < _n; i++)
+            {
+                const float x = (float)i / _n * 3.f;
+                int z = (int)x;
+                if (z > 2) z = 2;
+                const float dist = fabsf(x - z - 0.5f) * 2.f; // 0 at the zone's middle, 1 at its edge
+                float b = (_au.band[z] - dist) / soft + 0.5f;  // soft edge around the bar's end
+                if (b < 0.f) b = 0.f;
+                if (b > 1.f) b = 1.f;
+                _vpx[i] = blend(_color2, palColor((z + 0.5f) / 3.f), b);
+            }
+        }
+
+        /** Sparkles: the louder the sound, the more of them; a beat throws a burst. */
+        __attribute__((noinline)) void soundSparkle(uint32_t dt)
+        {
+            if (!audioLive())
+            {
+                for (uint16_t i = 0; i < _n; i++) _heat[i] = 0;
+                audioIdle();
+                return;
+            }
+            if (takeBeat()) _flashLvl = 1.f; // carried to the next tick
+            _acc += dt;
+            while (_acc >= kTickMs)
+            {
+                _acc -= kTickMs;
+                for (uint16_t i = 0; i < _n; i++) _heat[i] = _heat[i] > 45 ? _heat[i] - 45 : 0;
+                const float lv = _au.level;
+                int sparks = (int)(lv * lv * (_n / 5.f + 1.f) * (0.4f + _intensity / 255.f));
+                if (_flashLvl > 0.f) { sparks += 1 + _n / 8; _flashLvl = 0.f; }
+                if (sparks > (int)_n) sparks = _n;
+                for (int k = 0; k < sparks; k++) _heat[rnd() % _n] = 255;
+            }
+            for (uint16_t i = 0; i < _n; i++)
+                _vpx[i] = blend(scale(palColor((float)i / _n), 0.10f + 0.2f * _au.level), _color3, _heat[i] / 255.f);
+        }
+
+        /** A wave along the strip that moves and brightens with the volume. */
+        __attribute__((noinline)) void soundWave()
+        {
+            if (!audioLive()) { audioIdle(); return; }
+            _head += (0.05f + _au.level * 2.5f * (0.3f + _speed / 255.f)) * (_dt / 1000.f);
+            if (_head > 1000.f) _head -= 1000.f;
+            const float waves = 1.f + _intensity / 90.f;
+            for (uint16_t i = 0; i < _n; i++)
+            {
+                const float w = 0.5f + 0.5f * sinf(6.2831853f * (waves * i / _n - _head * 2.f));
+                const float b = 0.08f + _au.level * (0.25f + 0.67f * w);
+                _vpx[i] = scale(palColor((float)i / _n + _head * 0.5f), b);
+            }
+        }
+#endif
 
         void sparkleStep()
         {
