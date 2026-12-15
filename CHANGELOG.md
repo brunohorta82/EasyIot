@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.271] - 2026-12-15
+
 ### Changed
 - HAN meter: one reading in every image that carries the reader. The line (8N1 or 8N2) and the meter type (single or three-phase) are worked out from the meter's own answers, as only the EasyHAN C6 did, and a three-phase meter reports each phase: voltage, current, import and export power and power factor of L2 and L3, the sum of the currents, and the fourteen per-phase entities in Home Assistant. The ESP8266-HAN image read every meter as single-phase and left the other two phases out. The ESP8266 keeps the new keys and entity names in flash: its static RAM does not grow.
 
