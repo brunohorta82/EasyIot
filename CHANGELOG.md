@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- ESP8266-HAN and ESP32-C3-HAN: the setup page refused every save («Preenche o nome e a rede Wi-Fi…») and showed no form. Since 9.234 setup asks a board with no template for one, but the HAN form has no template field, and the HAN image never recorded its own. It now records `HAN_MODULE` by default, on a new board and on a stored configuration that still reads «no template» (it keeps the features it has). Nothing is asked.
+
 ## [9.270] - 2026-12-15
 
 ### Changed
