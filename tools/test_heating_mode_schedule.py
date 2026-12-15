@@ -117,6 +117,20 @@ class BoilerContract(unittest.TestCase):
         self.assertIn("hl.s.setOverride(cur.tenths + step, c.ok, c.day, c.minute, heating::OvSrc::Lcd)", BOILER)
         self.assertIn("lcdOv = false; // the thermostat moved on", BOILER)
 
+    def test_follower_does_not_keep_a_room_setpoint_write(self) -> None:
+        # "Setpoint Sala" (HA sp_sala, /boiler/set spRoom) is the thermostat's
+        # manual target while it owns: refused and re-published, not saved and
+        # shown until the next HEAT_SYNC overwrites it.
+        sched = (ROOT / "include" / "HeatingSchedule.h").read_text(encoding="utf-8")
+        self.assertIn("inline bool acceptsRoomSetpoint(bool followsPeer)", sched)
+        self.assertEqual(BOILER.count("heating::acceptsRoomSetpoint(followsThermostat())"), 2)
+        json_branch = BOILER.split('if (doc["spRoom"].is<float>()', 1)[1].split('if (doc["diffHeater"]', 1)[0]
+        self.assertIn("if (heating::acceptsRoomSetpoint(followsThermostat()))", json_branch)
+        self.assertIn("needsPublish = true;", json_branch.split("else", 1)[1])
+        mqtt_branch = BOILER.split('strncmp(key, "sp_sala/", 8) == 0', 1)[1].split('"dif_res/"', 1)[0]
+        self.assertIn("publishBoilerState();", mqtt_branch)
+        self.assertIn("return true;", mqtt_branch)
+
     def test_mqtt_and_home_assistant(self) -> None:
         self.assertIn('"onofre/%s/boiler/mode/set"', BOILER)
         self.assertIn("subscribeOnMqtt(tModeSet);", BOILER)

@@ -129,6 +129,11 @@ int main()
   CHECK(!e.next(3, 600, in, nt));
   CHECK(!e.setOverride(220, true, 3, 600));
 
+  // A follower's room setpoint is a copy of the owner's manual target: a write
+  // to it is refused, the owner (or a boiler with no thermostat) takes it.
+  CHECK(!acceptsRoomSetpoint(true));
+  CHECK(acceptsRoomSetpoint(false));
+
   if (failures == 0)
     std::printf("heating schedule: all checks passed\n");
   return failures == 0 ? 0 : 1;
