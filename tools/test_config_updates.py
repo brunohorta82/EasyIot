@@ -2063,8 +2063,18 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         self.assertNotIn("finish(true", done)
 
         panel_route = block_after(self.server, r'server\.on\(\s*"/"\s*,\s*HTTP_GET')
-        self.assertIn('response->addHeader("Cache-Control", "no-store")', panel_route)
-        self.assertNotIn('response->addHeader("Cache-Control", "max-age=30")', panel_route)
+        # The document is revalidated on every load (no-cache + ETag of its
+        # gzip bytes, 304 while unchanged): a new firmware changes the tag, so
+        # the browser cannot reopen the previous panel after an OTA.
+        self.assertIn('sendStaticAsset(request, "text/html", index_html, sizeof(index_html), index_html_etag)', panel_route)
+        self.assertNotIn("max-age", panel_route)
+        static_asset = block_after(self.server, r"static\s+void\s+sendStaticAsset\s*\(")
+        self.assertIn('const String cacheControl("Cache-Control");', static_asset)
+        self.assertIn('const String noCache("no-cache");', static_asset)
+        self.assertIn("addHeader(cacheControl, noCache)", static_asset)
+        self.assertIn("addHeader(etagHeader, tag)", static_asset)
+        self.assertIn("beginResponse(304)", static_asset)
+        self.assertNotIn("max-age", static_asset)
         config_json = block_after(
             self.config, r"void\s+ConfigOnofre::json\s*\(\s*JsonVariant\s*&\s*root"
         )

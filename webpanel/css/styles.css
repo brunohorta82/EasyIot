@@ -498,3 +498,33 @@ input[type=range] { width: 100%; margin-top: 7px; accent-color: var(--grn); }
 .led-segrow { display: grid; grid-template-columns: 22px 1fr 1fr 34px; gap: 8px; align-items: center; margin-bottom: 6px; }
 .led-segrow b { color: var(--dim); font-size: 12px; text-align: center; }
 
+
+/* Loading skeleton (first paint before /config) */
+.skel{border-radius:var(--r);background:linear-gradient(90deg,var(--panel) 25%,var(--panel2) 50%,var(--panel) 75%);background-size:200% 100%;border:1px solid var(--line);animation:skel 1.3s linear infinite}
+.tile-skel{min-height:96px}
+.sensor-skel{min-height:84px}
+@keyframes skel{from{background-position:200% 0}to{background-position:-200% 0}}
+/* "A reiniciar" overlay: reopens the panel by itself after a restart */
+.rb-ov{position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(70% 50% at 50% 30%,rgba(151,215,0,.12),transparent 70%),var(--bg)}
+.rb-ov.hide{display:none}
+.rb-box{max-width:420px;width:100%;text-align:center}
+.rb-box h2{font-size:26px;margin:0 0 6px;color:var(--txt)}
+.rb-dim{color:var(--dim)}
+.rb-ring{position:relative;width:128px;height:128px;margin:0 auto 20px}
+.rb-ring svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+.rb-ring circle{fill:none;stroke-width:7}
+.rb-ring .t{stroke:var(--line)}
+.rb-ring .p{stroke:var(--brand);stroke-linecap:round;stroke-dasharray:28 100;transform-origin:50% 50%;animation:rbspin 1.3s linear infinite}
+.rb-ov.failed .rb-ring .p{animation:none;stroke:var(--amb);stroke-dasharray:100 100}
+@keyframes rbspin{to{transform:rotate(360deg)}}
+.rb-steps{list-style:none;margin:16px auto 18px;padding:0;display:grid;gap:12px;width:max-content;text-align:left}
+.rb-steps li{display:flex;align-items:center;gap:12px;color:var(--dim);font-weight:700}
+.rb-steps li.done,.rb-steps li.now{color:var(--txt)}
+.rb-steps .o{width:16px;height:16px;border-radius:50%;border:2px solid var(--line);flex:none;box-sizing:border-box}
+.rb-steps li.done .o{border-color:var(--grn);background:var(--grn)}
+.rb-steps li.now .o{border-top-color:var(--grn);animation:rbspin .8s linear infinite}
+.rb-fail{margin:0 0 12px;color:var(--txt)}
+.rb-fail.hide{display:none}
+.rb-fail .btns{justify-content:center}
+.btn.link{background:none;border:0;color:var(--txt);font-weight:700;cursor:pointer}
+@media (prefers-reduced-motion:reduce){.skel,.rb-ring .p,.rb-steps li.now .o{animation:none}}

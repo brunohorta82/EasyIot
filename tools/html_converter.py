@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import hashlib
 import re
 import shutil
 import subprocess
@@ -122,6 +123,17 @@ def _gzip_deterministic(src: Path, dst: Path) -> None:
     dst.write_bytes(gz)
 
 
+def asset_etag(data: bytes) -> str:
+    """Strong ETag of an embedded asset: a short hash of the exact gzip bytes.
+
+    The firmware sends it with Cache-Control: no-cache, so a browser revalidates
+    every load and gets a 304 with no body while the asset is unchanged; any
+    change to the bytes (a new firmware) changes the tag and the browser fetches
+    the new copy. Quoted, as the header carries it.
+    """
+    return '"' + hashlib.sha1(data).hexdigest()[:12] + '"'
+
+
 def _to_header_bytes(name: str, data: bytes) -> str:
     lines: List[str] = []
     lines.append("#include <Arduino.h>")
@@ -136,6 +148,8 @@ def _to_header_bytes(name: str, data: bytes) -> str:
 
     lines.append("};")
     lines.append(f"unsigned int {name}_len = {len(data)};")
+    etag = asset_etag(data).replace('"', '\\"')
+    lines.append(f'const char {name}_etag[] PROGMEM = "{etag}";')
     lines.append("")
     return "\n".join(lines)
 
