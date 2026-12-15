@@ -1,0 +1,140 @@
+<!DOCTYPE html><html lang="pt"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#161616"><title>OnOfre · Configurar</title>
+<script>document.documentElement.className="js"</script>
+<style>
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:#161616 radial-gradient(ellipse at 85% -5%,rgba(151,215,0,.18),rgba(151,215,0,0) 60%) no-repeat;color:#fff;font:500 16px/1.4 -apple-system,system-ui,"Segoe UI",Roboto,Arial,sans-serif;min-height:100vh}
+[hidden]{display:none!important}
+.w{max-width:440px;margin:0 auto;padding:18px 18px 44px;padding-top:calc(18px + env(safe-area-inset-top))}
+.br{display:flex;align-items:center;justify-content:center;margin:6px 0 20px}.br svg{width:34px;height:34px;margin-right:10px}.br b{letter-spacing:.16em;font-size:16px;font-weight:900}
+h1{font-size:30px;font-weight:900;letter-spacing:-.035em;line-height:1.08;margin:0 0 8px}h2{font-size:22px;font-weight:900;letter-spacing:-.02em;margin:26px 0 6px}
+p{margin:0 0 10px;color:#a6aaa0}.ce{text-align:center}.ce p{margin-left:auto;margin-right:auto;max-width:34ch}
+.stp{display:none;list-style:none;margin:0 0 26px;padding:0}.js .stp{display:flex}
+.stp li{flex:1;text-align:center;font-size:12px;font-weight:700;color:#a6aaa0;position:relative}
+.stp li:after{content:"";position:absolute;top:15px;left:58%;width:84%;height:3px;border-radius:3px;background:#353535}.stp li:last-child:after{display:none}
+.stp i{display:block;width:32px;height:32px;line-height:29px;margin:0 auto 6px;border-radius:50%;border:2px solid #353535;background:#1e1e1e;font-style:normal;font-weight:900;font-size:14px;position:relative;z-index:1}
+.stp .sd i{background:#97d700;border-color:#97d700;color:#173404}.stp .sd:after{background:#97d700}.stp .sn{color:#fff}.stp .sn i{border-color:#97d700;color:#97d700}.stp .sx i{border-color:#ff5555;color:#ff5555}.stp .sx{color:#ff5555}
+.js .st{display:none}.js .st.on{display:block}.st{animation:fi .45s ease-out}@keyframes fi{from{opacity:0;transform:translateY(10px)}}
+.c{background:#1e1e1e;border:1px solid #353535;border-radius:22px;padding:18px;margin-top:14px;box-shadow:0 18px 40px -28px #000}
+.kv{display:flex}.kv div{flex:1}.kv dt{font-size:12.5px;color:#a6aaa0;margin:0 0 3px}.kv dd{margin:0;font-weight:800;font:800 13px ui-monospace,Menlo,Consolas,monospace;word-break:break-all}.kv{margin:0}
+.f{display:block;margin-top:16px}.f>span{display:block;font-weight:800;font-size:13px;margin-bottom:7px}.f small{display:block;color:#a6aaa0;font-size:12.5px;margin-top:6px}.f em{display:none;color:#ff5555;font-style:normal;font-weight:700;font-size:12.5px;margin-top:7px}
+.f.er em{display:block}.f.er input,.f.er select{border-color:#ff5555}
+input,select{display:block;width:100%;min-height:50px;padding:0 14px;border-radius:14px;border:1.5px solid #353535;background:#262626;color:#fff;font-family:inherit;font-weight:600;font-size:16px;-webkit-appearance:none;appearance:none}
+select{background-image:linear-gradient(45deg,transparent 50%,#a6aaa0 50%),linear-gradient(135deg,#a6aaa0 50%,transparent 50%);background-position:calc(100% - 20px) 22px,calc(100% - 14px) 22px;background-size:6px 6px;background-repeat:no-repeat;padding-right:36px}
+input:focus,select:focus{outline:0;border-color:#97d700;box-shadow:0 0 0 4px rgba(151,215,0,.2)}
+.pw{position:relative}.pw input{padding-right:70px}.pw button{position:absolute;right:4px;top:4px;height:42px;padding:0 12px;border:0;background:none;color:#a6aaa0;font-family:inherit;font-weight:800;font-size:13px}
+.b{display:block;width:100%;min-height:54px;border:0;border-radius:15px;background:#97d700;color:#173404;font-family:inherit;font-weight:800;font-size:17px;margin-top:20px;box-shadow:0 10px 26px -12px rgba(151,215,0,.7);-webkit-appearance:none;text-align:center;text-decoration:none;line-height:54px;padding:0}
+.b.g{background:none;color:#a6aaa0;box-shadow:none;border:1.5px solid #353535;line-height:51px}.b[disabled]{opacity:.5}
+.row{display:flex;margin-top:20px}.row .b{margin:0}.row .b.g{width:34%;margin-right:10px}.row .b+.b{flex:1}
+.lk{display:inline-block;margin-top:14px;color:#97d700;font-weight:800;font-size:14px;text-decoration:none}
+.nets{list-style:none;margin:14px 0 0;padding:0;border:1.5px solid #353535;border-radius:16px;overflow:hidden}.nets li{background:#1e1e1e;border-top:1px solid #353535}.nets li:first-child{border-top:0}
+.nets button{display:flex;align-items:center;width:100%;min-height:54px;padding:6px 14px;border:0;background:none;color:#fff;font-family:inherit;font-weight:800;font-size:16px;text-align:left}.nets .on button{background:#1e2b00;box-shadow:inset 3px 0 0 #97d700}
+.nets .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nets svg{width:16px;height:16px;margin-left:10px;fill:none;stroke:#a6aaa0;stroke-width:2;stroke-linecap:round}
+.nets .ld{padding:16px 14px;color:#a6aaa0;display:flex;align-items:center}.nets .ld .sp{margin-right:10px}
+.sg{display:inline-block;height:14px;margin-left:12px;white-space:nowrap;vertical-align:middle}.sg i{display:inline-block;width:3px;margin-left:2px;background:#353535;border-radius:1px;vertical-align:bottom}
+.sg i:nth-child(1){height:4px}.sg i:nth-child(2){height:7px}.sg i:nth-child(3){height:10px}.sg i:nth-child(4){height:14px}
+.q1 i:nth-child(-n+1),.q2 i:nth-child(-n+2),.q3 i:nth-child(-n+3),.q4 i{background:#97d700}
+.sp{display:inline-block;width:18px;height:18px;border-radius:50%;border:3px solid #353535;border-top-color:#97d700;animation:r .8s linear infinite;vertical-align:middle}@keyframes r{to{transform:rotate(360deg)}}
+.rd{position:relative;width:132px;height:132px;margin:6px auto 18px}.rd i{position:absolute;left:0;top:0;right:0;bottom:0;border-radius:50%;border:1.5px solid rgba(151,215,0,.5);animation:rp 2.6s ease-out infinite}.rd i+i{animation-delay:.9s}.rd i+i+i{animation-delay:1.8s}
+@keyframes rp{0%{transform:scale(.5);opacity:.9}100%{transform:scale(1.15);opacity:0}}
+.rd b{position:absolute;left:24px;top:24px;width:84px;height:84px;border-radius:50%;background:#1e1e1e;border:1.5px solid #5a8100}.rd svg{position:absolute;left:24px;top:24px;width:84px;height:84px;padding:20px}
+.pb{height:6px;border-radius:6px;background:#353535;overflow:hidden;margin-top:18px}.pb i{display:block;height:100%;width:0;background:#97d700;border-radius:6px;transition:width 1s linear}
+.n{border-radius:16px;padding:13px 14px;font-size:14px;margin-top:16px;background:#262626;border:1px solid #353535;color:#a6aaa0}.n b{color:#fff}.n.w{background:rgba(255,208,102,.12);border-color:rgba(255,208,102,.12);color:#fff}.n.e{background:rgba(255,85,85,.13);border-color:rgba(255,85,85,.13);color:#fff}.n.o{background:#1e2b00;border-color:#5a8100;color:#fff}
+.big{width:76px;height:76px;border-radius:50%;margin:4px auto 16px;text-align:center;background:#97d700;box-shadow:0 0 0 10px rgba(151,215,0,.16)}.big svg{width:76px;height:76px;padding:20px;fill:none;stroke:#173404;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.big path{stroke-dasharray:30;stroke-dashoffset:30;animation:tk .7s .2s ease-out forwards}@keyframes tk{to{stroke-dashoffset:0}}.big.k{background:rgba(255,85,85,.16);box-shadow:none}.big.k svg{stroke:#ff5555}.big.k path{stroke-dashoffset:0}
+.ip{font:800 30px/1.15 ui-monospace,Menlo,Consolas,monospace;letter-spacing:-.03em;text-align:center;margin:6px 0 4px;word-break:break-all}.cap{text-align:center;font-size:13px;color:#a6aaa0}
+.rs{display:none}.rs:target{display:block}.rs:target~form,.rs:target~.scl{display:none}
+.scl{display:none}.scl:target{display:block}.scl .c{padding:6px 14px}.scl div{padding:9px 0;border-top:1px solid #353535;font-weight:800;font-size:15px}.scl div:first-child{border-top:0}.scl small{float:right;color:#a6aaa0;font-weight:700}
+html:not(.js) #s4{display:none}.js .nj{display:none}html:not(.js) .jo{display:none}.hid{display:none}
+.ft{margin-top:22px;text-align:center;font-size:12.5px;color:#a6aaa0}
+.id{border-color:#5a8100;background:radial-gradient(120% 140% at 0 0,rgba(151,215,0,.14),rgba(151,215,0,0) 70%),#1e1e1e}
+.idl{font-size:12.5px;color:#a6aaa0;font-weight:700}.idf{display:block;font-size:24px;font-weight:900;letter-spacing:-.03em;line-height:1.15;margin:2px 0 8px}
+.idr{display:inline-block;font:800 13px ui-monospace,Menlo,Consolas,monospace;padding:4px 9px;border-radius:8px;background:#262626;border:1px solid #353535;color:#97d700;word-break:break-all}
+.id .kv{margin-top:14px;padding-top:12px;border-top:1px solid #353535}.id .kv+.kv{margin-top:10px;padding-top:0;border-top:0}
+.idm{margin:-10px 0 18px;text-align:center;font-size:12.5px;color:#a6aaa0;font-weight:700}html:not(.js) .idm{display:none}
+@media(prefers-color-scheme:light){.id{background:#fff;border-color:#97d700}.idr{background:#f2f3f0;border-color:#e2e4dd;color:#3f5c00}.idl,.idm{color:#4b4e47}.id .kv{border-color:#e2e4dd}}
+@media(prefers-color-scheme:light){body{background-color:#f2f3f0;background-image:radial-gradient(ellipse at 85% -5%,rgba(151,215,0,.3),rgba(151,215,0,0) 60%);color:#1b1b1c}
+p,.stp li,.kv dt,.f small,.cap,.ft,.nets .ld,.pw button,.b.g,.scl small,.n{color:#4b4e47}.n b{color:#1b1b1c}.stp .sn{color:#1b1b1c}.stp .sn i{color:#3f5c00}
+.stp li:after,.stp i{background-color:#e2e4dd}.stp i{background:#fff;border-color:#e2e4dd}.stp li:after{background:#e2e4dd}.stp .sd i{background:#97d700;border-color:#97d700}.stp .d:after{background:#97d700}
+.c,.nets li{background:#fff}.c,.nets,.nets li,.scl div,.b.g,.n{border-color:#e2e4dd}.c{box-shadow:0 18px 40px -28px rgba(27,27,28,.4)}
+input,select{background-color:#f2f3f0;border-color:#e2e4dd;color:#1b1b1c}.nets button{color:#1b1b1c}.nets .on button{background:#f3fad9}.nets svg{stroke:#4b4e47}.sg i{background:#e2e4dd}.q1 i:nth-child(-n+1),.q2 i:nth-child(-n+2),.q3 i:nth-child(-n+3),.q4 i{background:#97d700}.sp{background:none;border-color:#e2e4dd;border-top-color:#97d700}
+.lk{color:#3f5c00}.f em,.stp .sx,.stp .sx i{color:#b3261e}.f.er input,.f.er select{border-color:#b3261e}.n{background:#fff}.n.w{background:#fff6dc;border-color:#fff6dc;color:#1b1b1c}.n.e{background:#fde8e6;border-color:#fde8e6;color:#1b1b1c}.n.o{background:#f3fad9;border-color:#97d700;color:#1b1b1c}
+.rd b{background:#fff;border-color:#97d700}.pb{background:#e2e4dd}.big.k{background:#fde8e6}.big.k svg{stroke:#b3261e}.cap,.kv dd{color:#1b1b1c}.cap{color:#4b4e47}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.big path{stroke-dashoffset:0}}
+</style>{RS}</head><body><div class="w">
+<div class="br"><svg viewBox="0 0 64 64" fill="none"><path d="M12 50V25L32 8l20 17v12" stroke="#97D700" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="14" r="5" fill="#97D700"/><circle cx="52" cy="44" r="5" fill="#97D700"/></svg><b>ONOFRE</b></div>
+<p class="idm" id="idm" hidden></p>
+<ol class="stp" id="stp"><li><i>1</i>Início</li><li><i>2</i>Rede</li><li><i>3</i>Acesso</li><li><i>4</i>Ligar</li></ol>
+
+
+<div class="rs" id="saved"><div class="ce"><div class="big"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg></div><h1>Configuração guardada</h1><p>O equipamento vai reiniciar e ligar-se à tua rede. Esta rede deixa de existir dentro de segundos.</p></div>
+<div class="c"><div class="cap">Abre no telemóvel ou no browser</div><div class="ip">http://{NM}.local</div></div>
+<div class="n">Se não abrir, confirma na tua aplicação OnOfre se o equipamento já aparece. Se não funcionar, repete a configuração.</div></div>
+<div class="rs" id="invalid"><div class="n e"><b>Preenche o nome e a rede Wi-Fi antes de guardar.</b><br>O modelo também é obrigatório na primeira configuração.</div><a class="b" href="/">Voltar ao formulário</a></div>
+<div class="rs" id="fail"><div class="n e"><b>Não foi possível guardar.</b><br>A configuração anterior será reposta. Tenta outra vez.</div><a class="b" href="/">Voltar ao formulário</a></div>
+
+<div class="scl" id="sc"><h2 style="margin:0 0 4px">Redes encontradas</h2><div class="c">{SC}</div></div>
+<form id="f" method="post" action="/" autocomplete="off">
+<section class="st on" id="s1"><div class="ce"><div class="rd jo"><i></i><i></i><i></i><b></b><svg viewBox="0 0 64 64" fill="none"><path d="M12 50V25L32 8l20 17v12" stroke="#97D700" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></div><h1>Vamos pôr este equipamento em casa</h1><p>Estás ligado à rede do próprio equipamento. Em 1 minuto fica na tua rede Wi-Fi.</p></div>
+<div class="c id"><span class="idl">Este equipamento</span><b class="idf" id="fl">{FL}</b><span class="idr" id="fr">{FI}</span><dl class="kv"><div><dt>Chip</dt><dd id="ch">{CH}</dd></div><div><dt>Firmware</dt><dd id="iv">{FW}</dd></div></dl><dl class="kv"><div><dt>Nome</dt><dd id="nm">{NM}</dd></div><div><dt>MAC</dt><dd id="mc">{MA}</dd></div></dl></div>
+<button type="button" class="b jo" data-g="2">Começar</button></section>
+
+<section class="st" id="s2"><h2 class="nj">Rede Wi-Fi</h2><h1 class="jo">Escolhe a tua rede Wi-Fi</h1><p class="jo">Só aparecem redes de 2,4 GHz: é a única que este equipamento usa.</p>
+<ul class="nets jo" id="nets"></ul>
+<a class="lk jo" href="#" id="rs">Procurar de novo</a><a class="lk nj" href="/?sc#sc">Procurar redes</a>
+<label class="f" id="fs"><span>Nome da rede (SSID)</span><input id="s" name="s" maxlength="32" placeholder="Ex.: MinhaRede" autocapitalize="off" autocorrect="off" spellcheck="false" required><em id="es">Escreve ou escolhe o nome da rede (até 31 letras).</em><small class="jo">Rede oculta? Escreve o nome aqui.</small></label>
+<div class="row jo"><button type="button" class="b g" data-g="1">Voltar</button><button type="button" class="b" data-g="3">Continuar</button></div></section>
+
+<section class="st" id="s3"><h2 class="nj">Acesso</h2><h1 class="jo">Palavra-passe e nome</h1><p class="jo">Rede escolhida: <b id="cs" style="color:inherit">—</b></p>
+<div class="c" style="margin-top:6px"><label class="f" id="fp"><span>Palavra-passe do Wi-Fi</span><span class="pw"><input id="p" name="p" type="password" maxlength="63" placeholder="Vazio se for aberta" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" id="eye" class="jo">Mostrar</button></span><em id="ep">Tem de ter entre 8 e 63 caracteres.</em></label>
+<label class="f"><span>Nome do equipamento</span><input id="i" name="i" maxlength="32" value="{NM}" autocapitalize="off"><small>Aparece na aplicação e em «nome».local.</small></label>
+<label class="f{TH}" id="ft"><span>O que vai controlar?</span><select id="t" name="t"><option value="" disabled selected>Escolhe o modelo…</option><option value="1">Iluminação</option><option value="3">Estores</option><option value="4">Portão</option><option value="6">Jardim</option><option value="2">Genérico</option><option value="7">Contador de água</option></select><em id="et">Escolhe o modelo para continuar.</em></label></div>
+<button type="submit" class="b nj">Guardar</button>
+<div class="row jo"><button type="button" class="b g" data-g="2">Voltar</button><button type="submit" class="b">Ligar à rede</button></div></section>
+
+<section class="st" id="s4"><div id="w" class="ce"><div class="rd"><i></i><i></i><i></i><b></b><svg viewBox="0 0 64 64" fill="none" stroke="#97D700" stroke-width="4" stroke-linecap="round"><path d="M10 26a31 31 0 0 1 44 0M18 35a19 19 0 0 1 28 0M26 44a8 8 0 0 1 12 0"/><circle cx="32" cy="51" r="2" fill="#97D700"/></svg></div><h1>A ligar a <span id="ws">—</span>…</h1><p>Demora até 30 s. Não feches esta página.</p>
+<div class="c" style="text-align:left"><div><span class="sp"></span> <b id="wt" style="margin-left:8px">A ligar ao router · 0 s</b></div><div class="pb"><i id="pb"></i></div></div>
+<div class="n w" style="text-align:left">O telemóvel pode perder a ligação a este equipamento durante a troca de rede. É normal.</div></div>
+<div id="ok" hidden class="ce"><div class="big"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg></div><h1>Ligado à tua rede</h1><p>Volta a ligar o telemóvel à rede <b id="os" style="color:inherit">—</b> e abre o novo endereço.</p>
+<div class="c"><div class="cap">Novo endereço</div><div class="ip" id="oi">—</div><div class="cap" id="on">ou http://{NM}.local</div></div><p class="ft">Esta página deixa de funcionar assim que mudares de rede. É normal.</p></div>
+<div id="ko" hidden class="ce"><div class="big k"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></div><h1>Não foi possível ligar</h1><p id="kr">—</p>
+<div class="n" style="text-align:left">O equipamento mantém a sua própria rede ativa. Nada foi alterado.</div>
+<button type="button" class="b" data-g="3">Corrigir e tentar de novo</button><button type="button" class="b g" data-g="2">Escolher outra rede</button></div></section>
+</form>
+</div>
+<script>
+(function(){var d=document,h=d.documentElement,cur=1,tm,tries=0,t0=0,needT=true;
+function $(i){return d.getElementById(i)}
+function x(m,u,b,cb){var r=new XMLHttpRequest();r.open(m,u,true);r.timeout=9000;if(b)r.setRequestHeader("Content-Type","application/json");r.onreadystatechange=function(){if(r.readyState!==4)return;var j=null;try{j=JSON.parse(r.responseText)}catch(e){}cb(r.status,j)};r.send(b||null)}
+function T(i,v){if(v)$(i).textContent=v}
+function bl(s){return unescape(encodeURIComponent(s)).length}
+function go(n){cur=n;clearTimeout(tm);var s=d.querySelectorAll(".st"),i;for(i=0;i<s.length;i++)s[i].className="st"+(s[i].id==="s"+n?" on":"");stp(n);window.scrollTo(0,0);if(n===2&&!$("nets").firstChild)scan();if(n===3)$("cs").textContent=$("s").value||"—";var m=$("idm");m.hidden=n===1||!m.firstChild}
+function stp(n,bad){var l=$("stp").children,i;for(i=0;i<4;i++)l[i].className=bad&&i===3?"sx":i+1<n?"sd":i+1===n?"sn":"";if(n>4)for(i=0;i<4;i++)l[i].className="sd"}
+function er(f,on){$(f).className="f"+(on?" er":"")}
+function bars(r){return r>-55?4:r>-65?3:r>-75?2:1}
+function draw(a){var u=$("nets"),i,k,seen={};u.innerHTML="";a.sort(function(p,q){return q.rssi-p.rssi});for(i=0;i<a.length;i++){if(seen[a[i].ssid])continue;seen[a[i].ssid]=1;(function(n){var li=d.createElement("li"),b=d.createElement("button"),t=d.createElement("span"),g=d.createElement("span");b.type="button";t.className="t";t.textContent=n.ssid;b.appendChild(t);if(n.secure)b.insertAdjacentHTML("beforeend",'<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>');g.className="sg q"+bars(n.rssi);g.innerHTML="<i></i><i></i><i></i><i></i>";b.appendChild(g);li.appendChild(b);b.onclick=function(){$("s").value=n.ssid;er("fs",0);for(k=0;k<u.children.length;k++)u.children[k].className="";li.className="on"};u.appendChild(li)})(a[i])}
+if(!u.firstChild)u.innerHTML='<li class="ld">Nenhuma rede encontrada. Escreve o nome abaixo.</li>'}
+function scan(){var u=$("nets");u.innerHTML='<li class="ld"><span class="sp"></span>A procurar redes…</li>';tries=0;poll()}
+function poll(){x("GET","/api/scan",null,function(c,j){if(c===202&&tries++<12){tm=setTimeout(poll,1500);return}if(c===200&&j&&j.networks)return draw(j.networks);$("nets").innerHTML='<li class="ld">Não foi possível procurar redes. Escreve o nome abaixo.</li>'})}
+function w(k){$("w").hidden=k!=="w";$("ok").hidden=k!=="ok";$("ko").hidden=k!=="ko"}
+function bad(msg,n){w("ko");stp(4,1);$("kr").textContent=msg}
+var R={wrong_password:"A palavra-passe parece estar errada. A rede respondeu, mas recusou a ligação.",no_ap:"Não encontrei essa rede. Aproxima o equipamento do router e confirma o nome (só 2,4 GHz).",failed:"A ligação falhou. Tenta de novo; se continuar, reinicia o router."};
+function stat(){x("GET","/api/wifi/status",null,function(c,j){var s=j&&j.state,e=Math.round((new Date()-t0)/1000);if(c===200&&s==="connected"){$("os").textContent=$("s").value;$("oi").textContent=j.ip||"—";$("on").textContent="ou http://"+($("i").value||"onofre")+".local";w("ok");stp(5);return}
+if(c===200&&R[s])return bad(R[s]);if(e>45)return bad(R.failed);$("wt").textContent="A ligar ao router · "+e+" s";$("pb").style.width=Math.min(100,e*100/30)+"%";tm=setTimeout(stat,1500)})}
+function join(){var s=$("s").value,p=$("p").value,t=$("t").value,ok=1;er("fs",0);er("fp",0);er("ft",0);
+if(!s||bl(s)>31){er("fs",1);go(2);return}
+if(p.length&&(p.length<8||p.length>63)){er("fp",1);ok=0}
+if(needT&&!t){er("ft",1);ok=0}
+if(!ok)return;var o={ssid:s,password:p,name:$("i").value};if(needT)o.template=parseInt(t,10);
+$("ws").textContent=s;w("w");go(4);$("wt").textContent="A enviar…";$("pb").style.width="0";
+x("POST","/api/wifi",JSON.stringify(o),function(c,j){var e=j&&j.error;if(c===202){t0=new Date();$("wt").textContent="A ligar ao router · 0 s";tm=setTimeout(stat,1500);return}
+if(c===409)return bad("O equipamento está ocupado a ligar-se. Espera uns segundos e tenta de novo.");
+if(e==="invalid_password"){go(3);er("fp",1);return}if(e==="missing_template"||e==="invalid_template"){go(3);er("ft",1);return}if(e==="missing_ssid"||e==="too_long"){go(2);er("fs",1);return}
+bad(c===0?"Sem resposta do equipamento. Confirma que o telemóvel continua ligado à rede OnOfre.":"O equipamento recusou o pedido ("+(e||c)+").")})}
+d.addEventListener("click",function(e){var g=e.target.getAttribute&&e.target.getAttribute("data-g");if(g){if(g==="3"&&cur===2&&(!$("s").value||bl($("s").value)>31)){er("fs",1);return}go(+g);return}
+if(e.target.id==="rs"){e.preventDefault();scan();return}if(e.target.id==="eye"){var p=$("p");p.type=p.type==="password"?"text":"password";e.target.textContent=p.type==="password"?"Mostrar":"Esconder"}});
+$("f").addEventListener("submit",function(e){if(!h.className)return;e.preventDefault();if(cur===3)join()});
+x("GET","/api/info",null,function(c,j){if(c!==200||!j){h.className="";return}var q=j.flavorLabel||j.flavor;T("fl",q);T("fr",j.flavor);T("ch",j.chip);T("iv",j.version);T("nm",j.name);T("mc",j.mac);$("idm").textContent=q?q+" · "+j.version:"";if(j.name)$("i").value=j.name;needT=!!j.needsTemplate;$("ft").hidden=!needT;
+if(j.templates&&needT){var t=$("t"),i;t.length=1;for(i=0;i<j.templates.length;i++)t.options[t.length]=new Option(j.templates[i].name,j.templates[i].id)}})
+})();
+</script>
+</body></html>

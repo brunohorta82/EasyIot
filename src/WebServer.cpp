@@ -26,6 +26,8 @@
 #include <LittleFS.h>
 // STATIC WEBPANEL
 #include "CaptivePortal.h"
+#include "CaptivePortalHtml.h"
+#include "CaptiveTemplate.h"
 #include "HtmlEscape.h"
 #include "IndexHtml.h"
 #include "StylesMinCss.h"
@@ -511,7 +513,7 @@ public:
 #endif
 #ifdef ESP8266
     // A phone on the setup network probes it again and again. With the AP, a
-    // scan and a station still retrying, the 4 KB below was not always there,
+    // scan and a station still retrying, 4 KB was not always there,
     // and the failed new[] aborted the board ("abort oom 4096B" in
     // AsyncResponseStream, 9.248): a device whose setup network kept
     // disappearing. A busy answer lets the phone ask again instead.
@@ -521,10 +523,6 @@ public:
       return;
     }
 #endif
-    // One modest allocation avoids the repeated grow/copy cycle that could
-    // silently truncate the ESP8266 response before the form was appended.
-    AsyncResponseStream *response = request->beginResponseStream("text/html", 4096);
-    response->addHeader("Cache-Control", "no-store");
     if (!config.waitBeginFeatureAccess("captive", kRequestLeaseWaitMs))
     {
 #ifdef DEBUG_ONOFRE
@@ -532,13 +530,14 @@ public:
                 tags::system, config.featureAccessOwnerName(),
                 config.featureAccessHeldMs());
 #endif
-      response->setCode(409);
-      response->print("Feature configuration is busy; retry shortly.");
-      request->send(response);
+      AsyncWebServerResponse *busy = request->beginResponse(409, F("text/plain"), F("Feature configuration is busy; retry shortly."));
+      busy->addHeader("Cache-Control", "no-store");
+      request->send(busy);
       return;
     }
 
     bool store = false;
+    bool invalid = false;
     const bool isSubmission = request->method() == HTTP_POST;
     const AsyncWebParameter *ssidParam = isSubmission ? request->getParam("s", true) : nullptr;
     const AsyncWebParameter *nameParam = isSubmission ? request->getParam("i", true) : nullptr;
@@ -552,10 +551,6 @@ public:
                  passwordParam != nullptr, templateParam != nullptr);
     }
 #endif
-    response->print(FPSTR(HTTP_HEADER));
-    response->print(FPSTR(HTTP_SCRIPT));
-    response->print(FPSTR(HTTP_STYLE));
-    response->print(FPSTR(HTTP_CAPTIVE_BODY_START));
     if (ssidParam != nullptr && nameParam != nullptr &&
         ssidParam->value().length() > 0 && nameParam->value().length() > 0)
     {
@@ -567,8 +562,8 @@ public:
 
       // A configured device also enters captive mode when only its Wi-Fi is
       // unavailable. Its selector is hidden, but browsers still submit the
-      // hidden field with value 0. Preserve the installed feature graph in that
-      // recovery flow; templates are selectable only during first setup.
+      // hidden field. Preserve the installed feature graph in that recovery
+      // flow; templates are selectable only during first setup.
       bool invalidTemplate = false;
       if (config.templateId == Template::NO_TEMPLATE)
       {
@@ -588,30 +583,55 @@ public:
       }
       if (invalidTemplate)
       {
-        config.endFeatureAccess();
-        response->setCode(400);
-        response->print(FPSTR(HTTP_CAPTIVE_INVALID));
-        response->print(FPSTR(HTTP_END));
-        request->send(response);
-        return;
-      }
-
-      // Commit identity and Wi-Fi fields only after every submitted option has
-      // validated. An invalid template must not leave a partial in-memory
-      // configuration that a later, unrelated save could persist.
-      strlcpy(config.nodeId, n_name.c_str(), sizeof(config.nodeId));
-      strlcpy(config.wifiSSID, ssidParam->value().c_str(), sizeof(config.wifiSSID));
-
-      if (passwordParam != nullptr)
-      {
-        strlcpy(config.wifiSecret, passwordParam->value().c_str(), sizeof(config.wifiSecret));
+        invalid = true;
       }
       else
       {
-        strlcpy(config.wifiSecret, "", sizeof(config.wifiSecret));
+        // Commit identity and Wi-Fi fields only after every submitted option has
+        // validated. An invalid template must not leave a partial in-memory
+        // configuration that a later, unrelated save could persist.
+        strlcpy(config.nodeId, n_name.c_str(), sizeof(config.nodeId));
+        strlcpy(config.wifiSSID, ssidParam->value().c_str(), sizeof(config.wifiSSID));
+
+        if (passwordParam != nullptr)
+        {
+          strlcpy(config.wifiSecret, passwordParam->value().c_str(), sizeof(config.wifiSecret));
+        }
+        else
+        {
+          strlcpy(config.wifiSecret, "", sizeof(config.wifiSecret));
+        }
+        store = true;
       }
-      store = true;
     }
+    else if (isSubmission)
+    {
+      invalid = true;
+    }
+
+    // The page is the v2 portal template (webpanel/captive/portal.html,
+    // embedded by tools/html_converter.py) streamed with its tokens filled.
+    // Every value someone else could choose -- a scanned SSID, the stored name
+    // -- goes through htmlEscapeAppend first.
+    auto page = std::make_shared<captive::TemplateStream<String>>(
+        reinterpret_cast<const char *>(captive_portal_html), sizeof(captive_portal_html));
+    String value;
+    htmlEscapeAppend(value, firmwareFlavorLabel());
+    page->set("FL", value);
+    value = "";
+    htmlEscapeAppend(value, firmwareFlavor());
+    page->set("FI", value);
+    page->set("CH", String(chipFamilyName()));
+    value = "";
+    htmlEscapeAppend(value, VERSION);
+    page->set("FW", value);
+    value = "";
+    htmlEscapeAppend(value, config.nodeId);
+    page->set("NM", value);
+    page->set("MA", WiFi.macAddress());
+    // The template choice exists only on first setup; a configured device (or
+    // the HAN image, which records its only template) never shows it.
+    page->set("TH", config.templateId == Template::NO_TEMPLATE ? String() : String(F(" hid")));
 
     if (!isSubmission && request->hasArg("sc"))
     {
@@ -620,8 +640,7 @@ public:
       {
         WiFi.scanNetworks(true);
       }
-      else if (n)
-
+      else if (n > 0)
       {
         int indices[n];
         for (int i = 0; i < n; i++)
@@ -639,93 +658,78 @@ public:
           }
         }
 
-        // display networks in page
-        String scan = "<div class=\"sc\">";
-        for (int i = 0; i < n; i++)
-        {
-          if (indices[i] == -1)
-            continue; // skip dups
-          String item = FPSTR(HTTP_ITEM);
-          String rssiQ;
-          rssiQ += rssiToWiFiQuality(WiFi.RSSI(indices[i]));
-          item.replace("{r}", rssiQ);
-
+        // One line per network, strongest first: "<SSID> 87 % · cadeado".
+        String scan;
 #ifdef ESP32
-          uint8_t encType = WIFI_AUTH_OPEN;
+        const uint8_t openType = WIFI_AUTH_OPEN;
 #endif
 #ifdef ESP8266
-          uint8_t encType = ENC_TYPE_NONE;
+        const uint8_t openType = ENC_TYPE_NONE;
 #endif
-          if (WiFi.encryptionType(indices[i]) != encType)
-          {
-            item.replace("{i}", "l");
-          }
+        for (int i = 0; i < n && i < 20; i++)
+        {
+          const String ssid = WiFi.SSID(indices[i]);
+          if (ssid.isEmpty())
+            continue; // hidden network: nothing to show
+          // The SSID is chosen by whoever runs the network: escape it.
+          scan += F("<div>");
+          htmlEscapeAppend(scan, ssid.c_str());
+          scan += F(" <small>");
+          scan += rssiToWiFiQuality(WiFi.RSSI(indices[i]));
+          if (WiFi.encryptionType(indices[i]) != openType)
+            scan += F(" % · cadeado");
           else
-          {
-            item.replace("{i}", "");
-          }
-          // The SSID is chosen by whoever runs the network: escape it, and
-          // substitute it last so a name like "{r}" stays literal text.
-          String ssidHtml;
-          htmlEscapeAppend(ssidHtml, WiFi.SSID(indices[i]).c_str());
-          item.replace("{v}", ssidHtml);
-          scan += item;
+            scan += F(" %");
+          scan += F("</small></div>");
         }
         WiFi.scanDelete();
         if (WiFi.scanComplete() == -2)
         {
           WiFi.scanNetworks(true);
         }
-        scan += "</div>";
-        response->print(scan.c_str());
+        page->set("SC", scan);
       }
+      if (n <= 0)
+        page->set("SC", String(F("<div>A procurar redes… <small>volta a tocar em «Procurar redes»</small></div>")));
     }
-    if (!store)
+
+    int code = 200;
+    if (invalid)
     {
-      if (isSubmission)
-      {
-        response->setCode(400);
-        response->print(FPSTR(HTTP_CAPTIVE_INVALID));
-      }
-      String form = FPSTR(HTTP_FORM_START);
-      String nameHtml;
-      htmlEscapeAppend(nameHtml, config.nodeId);
-      form.replace("{n}", nameHtml);
-      if (config.templateId == 0)
-      {
-        form.replace("class='hide'", "");
-      }
-      response->print(form);
-      response->print(FPSTR(HTTP_END));
+      code = 400;
+      // Without JS the result pages are sections shown by :target; a POST
+      // answer has no fragment, so the server shows the right one itself.
+      page->set("RS", String(F("<style>#invalid{display:block}#invalid~form,#invalid~.scl{display:none}</style>")));
     }
-    if (store)
+    else if (store)
     {
       if (config.persist())
       {
-        String storedR = FPSTR(HTTP_SAVED);
-        String nameHtml;
-        htmlEscapeAppend(nameHtml, config.nodeId);
-        String address(F("http://"));
-        address += nameHtml;
-        address += F(".local");
-        storedR.replace("{o}", address);
-        response->print(storedR.c_str());
+        page->set("RS", String(F("<style>#saved{display:block}#saved~form,#saved~.scl{display:none}</style>")));
       }
       else
       {
-        response->setCode(507);
-        response->print(F("<p>Não foi possível guardar. A configuração anterior será reposta.</p>"));
+        code = 507;
+        page->set("RS", String(F("<style>#fail{display:block}#fail~form,#fail~.scl{display:none}</style>")));
       }
-      response->print(FPSTR(HTTP_END));
+    }
+    if (!store)
+      config.endFeatureAccess();
+
+    AsyncWebServerResponse *response = request->beginChunkedResponse(
+        "text/html", [page](uint8_t *buffer, size_t maxLen, size_t index) -> size_t
+        {
+          (void)index;
+          return page->fill(buffer, maxLen); });
+    response->setCode(code);
+    response->addHeader("Cache-Control", "no-store");
+    if (store)
+    {
       response->addHeader("Connection", "close");
       request->onDisconnect([]()
                             { config.requestRestart("pedido no painel local"); });
       // Keep ownership until the response closes and the requested restart
       // rebuilds every feature from the stored configuration.
-    }
-    else
-    {
-      config.endFeatureAccess();
     }
     request->send(response);
   }

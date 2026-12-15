@@ -226,6 +226,35 @@ static const char *otaVariantName()
 #endif
 }
 
+// The firmware flavor, shown by the captive portal and the panel so a person
+// can tell which image a board runs before choosing a file to update it with.
+// The id is the OTA variant (what the update server and the file upload
+// check); the label is human text set per build env (ONOFRE_FLAVOR_LABEL in
+// platformio.ini), the id itself when an env sets none.
+const char *firmwareFlavor()
+{
+  return otaVariantName();
+}
+
+const char *firmwareFlavorLabel()
+{
+#ifdef ONOFRE_FLAVOR_LABEL
+  return ONOFRE_FLAVOR_LABEL;
+#else
+  return otaVariantName();
+#endif
+}
+
+// The chip family alone (an ESP8266 HAN meter is still an ESP8266).
+const char *chipFamilyName()
+{
+#ifdef ESP32
+  return currentMcuName();
+#else
+  return "ESP8266";
+#endif
+}
+
 static bool featureAccessYieldActive(uint32_t deadline)
 {
   return deadline != 0 &&
@@ -3157,6 +3186,9 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
   // second time, which is how a C3 once called itself "ESP32"; it now comes
   // from the one place the device's own update URL comes from.
   root[F("mcu")] = otaVariantName();
+  root[F("flavor")] = firmwareFlavor();
+  root[F("flavorLabel")] = firmwareFlavorLabel();
+  root[F("chip")] = chipFamilyName();
   root[F("mac")] = WiFi.macAddress();
   if (allFields)
     root[F("signal")] = WiFi.RSSI();

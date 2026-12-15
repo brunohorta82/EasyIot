@@ -410,3 +410,10 @@ private:
   uint32_t featureAccessSinceMs = 0;
 #endif
 };
+
+// Firmware flavor (ConfigOnofre.cpp): the OTA variant id, its human label
+// (ONOFRE_FLAVOR_LABEL) and the chip family. /config, /api/info and the
+// captive portal report them.
+const char *firmwareFlavor();
+const char *firmwareFlavorLabel();
+const char *chipFamilyName();

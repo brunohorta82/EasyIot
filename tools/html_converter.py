@@ -32,6 +32,13 @@ HTML_MIN = WEB / "index.min.html"
 JS_MIN = WEB / "js" / "index.min.js"
 CSS_MIN = WEB / "css" / "styles.min.css"
 
+CAPTIVE_SRC = WEB / "captive" / "portal.html"
+CAPTIVE_MIN = WEB / "captive" / "portal.min.html"
+# The captive portal travels uncompressed (the firmware fills its tokens while
+# streaming it), but its gzip size is what the design budget counts: a phone on
+# the setup network should get the page in one breath.
+CAPTIVE_GZIP_BUDGET = 8192
+
 HTML_GZ = WEB / "index.min.html.gz"
 JS_GZ = WEB / "js" / "index.min.js.gz"
 CSS_GZ = WEB / "css" / "styles.min.css.gz"
@@ -198,6 +205,19 @@ def main() -> int:
     (INC / "IndexHtml.h").write_text(_to_header_bytes("index_html", HTML_GZ.read_bytes()), encoding="utf-8")
     (INC / "IndexJs.h").write_text(_to_header_bytes("index_js", JS_GZ.read_bytes()), encoding="utf-8")
     (INC / "StylesMinCss.h").write_text(_to_header_bytes("styles_min_css", CSS_GZ.read_bytes()), encoding="utf-8")
+
+    # 4b) Captive portal v2: minified, embedded raw (CaptiveTemplate.h streams
+    #     it and fills the {XX} tokens).
+    _run(["html-minifier", "--collapse-whitespace", "--remove-comments", "--minify-css", "true",
+          "--minify-js", "true", str(CAPTIVE_SRC), "-o", str(CAPTIVE_MIN)])
+    captive = CAPTIVE_MIN.read_bytes()
+    captive_gz = len(gzip.compress(captive, compresslevel=9, mtime=0))
+    print(f"captive portal: {len(captive)} B raw, {captive_gz} B gzip -9 (budget {CAPTIVE_GZIP_BUDGET})")
+    if captive_gz > CAPTIVE_GZIP_BUDGET:
+        print("captive portal over its gzip budget", file=sys.stderr)
+        return 1
+    (INC / "CaptivePortalHtml.h").write_text(_to_header_bytes("captive_portal_html", captive), encoding="utf-8")
+    CAPTIVE_MIN.unlink()
 
     # 5) Cleanup temporary/minified artifacts.
     for f in (JS_TMP, HTML_TMP, HTML_MIN, JS_MIN, CSS_MIN, HTML_GZ, JS_GZ, CSS_GZ):

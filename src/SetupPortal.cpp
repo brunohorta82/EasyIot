@@ -252,6 +252,10 @@ void handleInfo(AsyncWebServerRequest *request)
   JsonDocument doc;
   doc[JSON_KEY("chipId")] = chipId;
   doc[JSON_KEY("version")] = VERSION;
+  doc[JSON_KEY("fw")] = VERSION;
+  doc[JSON_KEY("flavor")] = firmwareFlavor();
+  doc[JSON_KEY("flavorLabel")] = firmwareFlavorLabel();
+  doc[JSON_KEY("chip")] = chipFamilyName();
   doc[JSON_KEY("model")] = JSON_PGM(templateName(templateId));
   doc[JSON_KEY("mac")] = WiFi.macAddress();
   doc[JSON_KEY("name")] = nodeId;
