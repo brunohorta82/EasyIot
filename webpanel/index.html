@@ -44,9 +44,11 @@ try{var t=localStorage.getItem("onofre-theme")||(matchMedia("(prefers-color-sche
 <!-- ============ VISÃO GERAL ============ -->
 <div class="view on" id="v-overview"><div class="wrap">
   <div class="sec">ACESSÓRIOS</div>
-  <div id="ov-actuators"></div>
+  <!-- Skeleton: painted with the document, replaced by renderOverview() once
+       /config answers, so the page has its final shape before any data. -->
+  <div id="ov-actuators"><div class="tiles" aria-busy="true" aria-label="A ler o equipamento"><div class="skel tile-skel"></div><div class="skel tile-skel"></div><div class="skel tile-skel"></div><div class="skel tile-skel"></div></div></div>
   <div class="sec" id="ov-sensors-title">SENSORES</div>
-  <div class="grid g3" id="ov-sensors"></div>
+  <div class="grid g3" id="ov-sensors"><div class="skel sensor-skel"></div><div class="skel sensor-skel"></div><div class="skel sensor-skel"></div></div>
 </div></div>
 
 <!-- ============ PINOUT ============ -->
@@ -318,5 +320,22 @@ try{var t=localStorage.getItem("onofre-theme")||(matchMedia("(prefers-color-sche
   <button id="toast-close" type="button" aria-label="Fechar notificação">&times;</button>
 </div>
 <script src="js/index.js?v=__ASSET_VERSION__"></script>
+<div class="rb-ov hide" id="rb-ov" role="alertdialog" aria-modal="true" aria-labelledby="rb-t" aria-describedby="rb-d">
+  <div class="rb-box">
+    <div class="rb-ring" aria-hidden="true"><svg viewBox="0 0 120 120"><circle class="t" cx="60" cy="60" r="50" pathLength="100"/><circle class="p" cx="60" cy="60" r="50" pathLength="100"/></svg></div>
+    <h2 id="rb-t">A reiniciar…</h2>
+    <p class="rb-dim" id="rb-d">A aguardar que o equipamento volte. Esta página reabre sozinha.</p>
+    <ul class="rb-steps" aria-live="polite">
+      <li class="done" id="rb-s1"><i class="o"></i>Pedido enviado</li>
+      <li class="now" id="rb-s2"><i class="o"></i>A aguardar resposta <span class="rb-dim" id="rb-secs"></span></li>
+      <li id="rb-s3"><i class="o"></i>A ler a configuração</li>
+    </ul>
+    <div class="rb-fail hide" id="rb-fail">
+      <p><b>Não voltou.</b> O equipamento ainda não respondeu. Se mudou de rede, procura-o na app ou no router.</p>
+      <div class="btns"><button class="btn p" id="rb-retry">Tentar outra vez</button><a class="btn" id="rb-local" href="#">Abrir</a></div>
+    </div>
+    <button class="btn link" id="rb-close">Fechar e continuar offline</button>
+  </div>
+</div>
 </body>
 </html>

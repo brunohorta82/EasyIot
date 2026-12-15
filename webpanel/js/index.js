@@ -921,6 +921,12 @@ async function load() {
     toast(lowMemory
       ? "O equipamento está sem memória para mostrar a configuração. Tenta de novo daqui a pouco."
       : "Não foi possível ler a configuração", "err");
+    // Leave the skeleton for a card that says so and can try again.
+    $("ov-actuators").innerHTML = '<div class="card"><p class="note err">' +
+      (lowMemory ? "O equipamento está sem memória para mostrar a configuração." : "Não foi possível ler a configuração.") +
+      '</p><div class="btns"><button class="btn p" id="ov-retry">Tentar de novo</button></div></div>';
+    $("ov-sensors").innerHTML = "";
+    $("ov-retry").onclick = () => { window.location.reload(); };
     return;
   }
   removed = [];
@@ -3649,6 +3655,7 @@ async function addFeature() {
     renderOverview(); renderPinout(); renderFeatures(); fillNewFeatureForm();
     wireFeatureEvents();
     toast(restarting ? "Função criada — o dispositivo vai reiniciar." : "Função criada", "ok");
+    if (restarting) awaitRestart("Função criada.");
   } catch (e) {
     msg.className = "note err";
     msg.textContent = featureError(e);
@@ -3750,6 +3757,7 @@ async function save() {
     toast(restartRequired ? "Guardado — o dispositivo vai reiniciar." : "Guardado", "ok");
     renderHeader(); renderOverview(); renderPinout(); renderFeatures(); renderDiag(); fillSystem(); fillNewFeatureForm();
     wireFeatureEvents();
+    if (restartRequired) awaitRestart("Guardado.");
   } catch (e) {
     toast(configError(e), "err");
   } finally {
@@ -3787,6 +3795,7 @@ async function applyTemplate(v) {
   try {
     await api("/templates/change?t=" + v, { method: "POST" });
     toast("Predefinição aceite · a reiniciar", "ok");
+    awaitRestart("Predefinição aceite.");
   } catch (e) { toast("Não foi possível aplicar", "err"); }
 }
 
@@ -3935,8 +3944,9 @@ function uploadFirmware(btn) {
       $("u-send").disabled = false;
       msg.className = ok ? "note ok" : "note err";
       msg.textContent = ok
-        ? "Enviado. O dispositivo está a reiniciar — volta a abrir esta página daqui a pouco."
+        ? "Enviado. O dispositivo está a reiniciar — esta página reabre sozinha."
         : "O envio falhou. O firmware anterior continua ativo; tente novamente.";
+      if (ok) awaitRestart("Firmware enviado.");
     };
     // The backend now returns a truthful status before scheduling a restart.
     // Sending every byte is not proof that flash finalization succeeded.
@@ -4014,6 +4024,7 @@ async function restoreConfig(file, btn) {
     msg.className = "note ok";
     msg.textContent = "Recuperação validada. O equipamento vai reiniciar e aplicar a cópia completa.";
     toast("Recuperação aceite · a reiniciar", "ok");
+    awaitRestart("Recuperação aceite.");
   } catch (e) {
     msg.className = "note err";
     msg.textContent = e && e.body ? configError(e) : (e.message || "Não foi possível restaurar a configuração.");
@@ -4476,7 +4487,7 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   $("a-reboot").onclick = async (e) => {
     if (!armed(e.currentTarget, "Reiniciar?")) return;
-    try { await api("/reboot", { method: "POST" }); toast("A reiniciar…", "ok"); } catch (err) { toast("Falhou", "err"); }
+    try { await api("/reboot", { method: "POST" }); awaitRestart(); } catch (err) { toast("Falhou", "err"); }
   };
   $("a-update").onclick = async (e) => {
     if (!armed(e.currentTarget, "Atualizar?")) return;
@@ -4487,7 +4498,7 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   $("a-defaults").onclick = async (e) => {
     if (!armed(e.currentTarget, "Apagar tudo?")) return;
-    try { await api("/load-defaults", { method: "POST" }); toast("A repor…", "ok"); } catch (err) { toast("Falhou", "err"); }
+    try { await api("/load-defaults", { method: "POST" }); awaitRestart("A repor de origem. O equipamento pode voltar em modo de configuração (rede própria)."); } catch (err) { toast("Falhou", "err"); }
   };
   // Announce an available update on arrival; the old panel did and people
   // relied on it to know a fix existed.
@@ -4643,4 +4654,76 @@ document.addEventListener("click", (ev) => {
     toast("Servidor escolhido. Mete o utilizador e a palavra-passe e carrega em Guardar.", "ok");
     $("s-mqttUser").focus();
   }
+});
+
+/* ---------------- restart: reopen by itself ----------------
+   Every action that restarts the device (Reiniciar, a save that changes pins or
+   outputs, a template, defaults, a restore, a firmware file) used to end on a
+   toast and a dead page: people reloaded by hand, often too early, and saw an
+   error. The overlay polls /config (1.5 s, then 3 s after 15 s, up to 90 s) and
+   reloads the panel once the device answers with a different bootId. If it
+   does not come back, it says so and offers to try again or open name.local
+   (a device whose Wi-Fi changed comes back elsewhere, or in setup mode). */
+let restartWatch = null;
+function awaitRestart(reason) {
+  const startingBootId = String((config && config.bootId) || "");
+  const name = String((config && config.nodeId) || "");
+  const ov = $("rb-ov");
+  const local = $("rb-local");
+  if (restartWatch) clearTimeout(restartWatch.timer);
+  if (source) { source.close(); source = null; }
+  const watch = { started: Date.now(), timer: 0, sawDown: false };
+  restartWatch = watch;
+  if (reason) $("rb-d").textContent = reason + " Esta página reabre sozinha.";
+  $("rb-fail").classList.add("hide");
+  ov.classList.remove("failed", "hide");
+  $("rb-s2").className = "now"; $("rb-s3").className = "";
+  local.textContent = name ? "Abrir " + name + ".local" : "Abrir o painel";
+  local.href = name ? "http://" + name + ".local/" : baseUrl + "/";
+  const reopen = () => { $("rb-s2").className = "done"; $("rb-s3").className = "now"; setTimeout(() => window.location.replace(baseUrl + "/"), 400); };
+  const fail = () => {
+    ov.classList.add("failed");
+    $("rb-s2").className = "";
+    $("rb-secs").textContent = "";
+    $("rb-fail").classList.remove("hide");
+    $("rb-retry").focus();
+  };
+  const poll = async () => {
+    if (restartWatch !== watch) return;
+    const elapsed = Date.now() - watch.started;
+    $("rb-secs").textContent = "· " + Math.round(elapsed / 1000) + " s";
+    try {
+      // A short deadline of its own: while the device is down a request can
+      // hang until the 20 s API timeout and the countdown would stall.
+      const ctl = new AbortController();
+      const cut = setTimeout(() => ctl.abort(), 4000);
+      let res;
+      try {
+        const r = await fetch(baseUrl + "/config?boot=" + Date.now(), { cache: "no-store", headers: { "Accept": "application/json" }, signal: ctl.signal });
+        res = { res: r, txt: await r.text() };
+      } finally { clearTimeout(cut); }
+      if (res.res.ok) {
+        let snap = null;
+        try { snap = JSON.parse(res.txt); } catch (e) { /* not JSON yet */ }
+        const boot = snap && snap.bootId != null ? String(snap.bootId) : "";
+        // Back with a new boot, or answering after having been down when the
+        // firmware does not report a bootId.
+        if ((boot && boot !== startingBootId) || (!boot && watch.sawDown)) { reopen(); return; }
+      } else if (res.res.status === 401) { reopen(); return; }
+    } catch (e) {
+      watch.sawDown = true;
+    }
+    if (elapsed >= 90000) { fail(); return; }
+    watch.timer = setTimeout(poll, elapsed < 15000 ? 1500 : 3000);
+  };
+  // Give the device a moment to actually go down before the first poll.
+  watch.timer = setTimeout(poll, 2500);
+}
+document.addEventListener("DOMContentLoaded", () => {
+  $("rb-retry").onclick = () => awaitRestart();
+  $("rb-close").onclick = () => {
+    if (restartWatch) clearTimeout(restartWatch.timer);
+    restartWatch = null;
+    $("rb-ov").classList.add("hide");
+  };
 });
