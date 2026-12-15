@@ -386,17 +386,7 @@ EIOT.editor = function (f, i) {
   const STEPS = ["Tipo", "Pinos", "Nome e opções"];
   const W = { step: 1, d: null, p: [], o: [], showOff: false, q: "", busy: false, done: null, err: "" };
   const GROUP_IC = { "Luzes e tomadas": "i-bulb", "Estores e portões": "i-blind", "Iluminação LED": "i-strip", "Aquecimento e Clima": "i-flame", "Sensores": "i-temp" };
-  function offered() {
-    // The strip is offered only by firmwares that carry it; the ESP8266 has no memory for it.
-    return DRIVERS.filter((g) => (config.ledSupport === true || !g.items.some((d) => d.v === 200)) && (config.boilerSupport === true || !g.items.some((d) => d.v === 201)))
-      // The inverter reader is ESP32-only: an ESP8266 reports no deyeSupport.
-      .map((g) => ({ g: g.g, items: g.items.filter((d) => (d.v !== DEYE_DRIVER || config.deyeSupport === true) &&
-        // The Bluetooth reader only where the firmware carries the Bluetooth stack.
-        (d.v !== DEYE_BLE_DRIVER || config.deyeBleSupport === true) &&
-        // Only the modules this image carries (the HAN image has none to add).
-        hasModule(d.m)) }))
-      .filter((g) => g.items.length > 0);
-  }
+  function offered() { return offeredDrivers(); }
   function ensure() {
     if ($("ov-wz")) return;
     const el = document.createElement("div");

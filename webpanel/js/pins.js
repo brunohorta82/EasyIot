@@ -138,6 +138,17 @@
     });
     return h + "</tbody></table>";
   }
+  /* What a free pin offers. Where the firmware has nothing to add (fixedBuild(): the
+     HAN reader), the only use is moving the meter's own pins, so the way in is the
+     meter's editor, not a new function on this pin. */
+  function freeAction(o) {
+    if (o.u || o.rsv) return "";
+    if (!fixedBuild())
+      return '<div class="btns"><button class="btn p keep" type="button" data-puse="' + o.g + '">' + ic("i-plus") + "Usar este pino</button></div>";
+    const han = (config.features || []).find((f) => /^HAN_MODBUS/.test(f.driver));
+    return '<p class="dim" style="margin-top:12px">Livre. Nesta placa só se mudam os pinos do contador HAN.</p>' +
+      (han ? '<div class="btns"><button class="btn p keep" type="button" data-popen="' + esc(han.id) + '">' + ic("i-pin") + "Mudar os pinos do contador HAN</button></div>" : "");
+  }
   function detail(a) {
     const o = a.find((x) => x.g === S.sel);
     if (!o) return '<div class="empty">' + ic("i-pin").replace('class="i"', 'class="i" style="width:34px;height:34px;opacity:.6"') +
@@ -149,7 +160,7 @@
         esc(ROLE_TXT[u.role] || u.role) + "</div></div>" + ((config.features || []).some((f) => f.id === u.by) ? '<button class="btn s keep" type="button" data-popen="' + esc(u.by) + '">Abrir</button>' : "") + "</div>").join("") +
       '<div class="cs">' + chips(o).map(chipc).join("") + "</div>" +
       (w.length ? '<div class="wl">' + w.map((x) => '<div class="wi ' + x.lv + '">' + ic(x.lv === "info" ? "i-info" : "i-alert") + "<div><b>" + esc(x.t) + "</b><span>" + esc(x.d) + "</span></div></div>").join("") + "</div>" : "") +
-      (!o.u && !o.rsv ? '<div class="btns"><button class="btn p keep" type="button" data-puse="' + o.g + '">' + ic("i-plus") + "Usar este pino</button></div>" : "");
+      freeAction(o);
   }
   function paint(root) {
     if (!S.data) return;
@@ -157,7 +168,7 @@
     const warnList = [];
     a.forEach((o) => { if (o.u || o.cf) warns(o).forEach((w) => { if (w.lv !== "info") warnList.push([o, w]); }); });
     const fs = [["all", "Todos"], ["free", "Livres"], ["used", "Em uso"], ["adc", "ADC"], ["touch", "Touch"], ["pwm", "PWM"], ["ino", "Só entrada"], ["warn", "Avisos"]];
-    root.innerHTML = '<div class="ph"><div class="sp"><h1 id="h-pins">Pinos</h1><p class="dim">O que está ligado a cada pino desta placa — e o que ainda está livre.</p></div>' +
+    root.innerHTML = '<div class="ph"><div class="sp"><h1 id="h-pins">Pinos</h1><p class="dim">O que está ligado a cada pino desta placa — e o que ainda está livre.' + (fixedBuild() ? " Aqui só podes mudar os pinos do contador HAN." : "") + '</p></div>' +
       '<div class="seg" role="group" aria-label="Vista"><button type="button" data-pv="map" aria-pressed="' + (S.view === "map") + '">Quadro</button><button type="button" data-pv="list" aria-pressed="' + (S.view === "list") + '">Lista</button></div></div>' +
       '<div class="stat"><span class="chip"><b>' + offered.length + "</b> " + (offered.length === 1 ? "pino oferecido" : "pinos oferecidos") + '</span><span class="chip ok"><b>' + used.length + '</b> em uso</span><span class="chip"><b>' + free.length + "</b> livres</span>" +
       (warnList.length ? '<span class="chip warn"><b>' + warnList.length + "</b> com aviso</span>" : "") + (cf.length ? '<span class="chip bad"><b>' + cf.length + "</b> em conflito</span>" : "") + "</div>" +

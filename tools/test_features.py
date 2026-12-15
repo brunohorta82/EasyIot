@@ -234,8 +234,10 @@ class FeatureSourceContracts(unittest.TestCase):
         has = has[:has.index("\n}\n")]
         # An older firmware lists no modules and carries them all.
         self.assertIn("return !mods || mods.indexOf(m) >= 0;", has)
-        fill = panel[panel.index("  function offered()"):]
-        fill = fill[:fill.index("\n  }\n")]
+        # The assistant and the «Adicionar» button read the same list (index.js).
+        self.assertIn("function offered() { return offeredDrivers(); }", panel)
+        fill = panel[panel.index("function offeredDrivers()"):]
+        fill = fill[:fill.index("\n}\n")]
         self.assertIn("hasModule(d.m)", fill)
         # Nothing this image can add: the assistant says so instead of a form that only fails.
         self.assertIn("Este firmware não tem funções para adicionar.", panel)
