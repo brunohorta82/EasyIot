@@ -4,6 +4,9 @@
 #if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "Boiler.h"
 #endif
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+#include "OnofreMotor.h"
+#endif
 #include "Constants.h"
 #include "Utils.hpp"
 #include <ArduinoJson.h>
@@ -332,6 +335,10 @@ public:
     if (boilerUsesPin(pin))
       return true;
 #endif
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+    if (onofreMotorUsesPin(pin))
+      return true;
+#endif
     return false;
   }
   void requestReloadWifi();
@@ -426,9 +433,10 @@ enum FlavorUiBit : uint8_t
   kFlavorUiThermostat = 4,
   kFlavorUiIrrigation = 8,
   kFlavorUiDeye = 16,
+  kFlavorUiMotor = 32, // Onofre Motor build only (ONOFRE_MOTOR)
 };
 uint8_t flavorUiMask();
-/** The mask as names, in tab order: led, boiler, thermostat, irrigation, deye. */
+/** The mask as names, in tab order: led, boiler, thermostat, irrigation, deye, motor. */
 void flavorUiJson(JsonArray out, uint8_t mask);
 /** True when this build offers the GPIO; inputOnly tells an input-only pin. */
 bool offeredPin(unsigned gpio, bool *inputOnly);

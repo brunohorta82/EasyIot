@@ -51,6 +51,8 @@ EXTRA_SYMBOLS: dict[str, str] = {
     "boiler": r"\bboiler[A-Z]|BoilerConfig|\bespNow[A-Z]|RoomThermostat|\bthermostat[A-Z]|OpenTherm",
     "deye_solarman": r"\bdeye::|\bsolarman::|DeyeSolarman|prepareDeyeSolarman|removeDeyeFromHomeAssistant"
                      r"|Sensor::publishDeyeState|Sensor::deyeSolarmanLoop",
+    # The Onofre Motor (ONOFRE_MOTOR): its driver and its state machine.
+    "motor": r"\bonofreMotor[A-Z]|\bmotorlogic::",
 }
 
 # What each flavor env carries. The base (Wi-Fi, MQTT, cloud, panel, OTA, ...)
@@ -98,7 +100,7 @@ WITHOUT_IRRIGATION = (
     "ESP32C6_EASYHAN_RELEASE",
 )
 for _env in WITHOUT_IRRIGATION:
-    FLAVORS[_env] = {"without": {"irrigation"}, "required": [BASE_SYMBOL]}
+    FLAVORS[_env] = {"without": {"irrigation", "motor"}, "required": [BASE_SYMBOL]}
 
 # BTF-Lighting SP803E: an LED-strip controller. Besides the scheduler it leaves
 # out the boiler and thermostat, every sensor driver with its libraries, the PZEM
@@ -106,7 +108,7 @@ for _env in WITHOUT_IRRIGATION:
 # strip, its music-reactive effects and the base.
 FLAVORS["ESP32_SP803E_RELEASE"] = {
     "without": {"irrigation", "sensors_basic", "sensors_i2c", "presence_ld", "ld2410", "tmf882x",
-                "water_meter", "tofsense", "pzem", "oled", "boiler", "deye_solarman"},
+                "water_meter", "tofsense", "pzem", "oled", "boiler", "deye_solarman", "motor"},
     "required": [BASE_SYMBOL, r"\bledStripSetup\b", r"\baudio::Analyzer::"],
 }
 
@@ -119,6 +121,13 @@ FLAVORS["ESP32_BOILER_RELEASE"] = {
     "required": [BASE_SYMBOL, r"\bboilerOnEspNowPacket\b"],
 }
 
+
+# Onofre Motor (Nuno Barradas's DC gate controller, 15 Dec 2026): the general
+# 4 MB image plus the motor, without the boiler/thermostat and the scheduler.
+FLAVORS["ESP32_MOTOR_RELEASE"] = {
+    "without": {"irrigation", "boiler"},
+    "required": [BASE_SYMBOL, r"\bonofreMotorLoop\b"],
+}
 
 def find_nm(elf: str) -> str:
     """The toolchain nm for an ELF's architecture, from the PlatformIO packages."""

@@ -10,6 +10,9 @@
 #if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "Boiler.h"
 #endif
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+#include "OnofreMotor.h"
+#endif
 extern ConfigOnofre config;
 
 bool homeAssistantOnline(String topic, String payload)
@@ -1039,6 +1042,9 @@ void initHomeAssistantDiscovery()
   ledStripDiscovery();
 #if defined(ESP32) && defined(BOILER_SUPPORT)
   boilerDiscovery();
+#endif
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+  onofreMotorDiscovery();
 #endif
 }
 

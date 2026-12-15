@@ -36,6 +36,9 @@ jobs:
           # BTF SP803E: the strip data pin (GPIO16) and the key (GPIO0) are fixed by the
           # build, so it gets its own variant and is never handed the generic 4 MB image.
           - { env: ESP32_SP803E_RELEASE,     mcu: ESP32-SP803E,    chip: esp32,   flash_size: 4MB }
+          # Onofre Motor (DC gate motor on a BTS7960): ESP32-WROOM 4 MB, same layout as
+          # ESP32_4M, but its own variant so a motor board never takes the generic image.
+          - { env: ESP32_MOTOR_RELEASE,      mcu: ESP32-MOTOR,     chip: esp32,   flash_size: 4MB }
           # Onofre Caldeira / Termóstato: ESP32-WROOM 4 MB, same layout as ESP32_4M, but
           # its own variant: it carries the boiler's panel screens, the 4 MB image does not.
           - { env: ESP32_BOILER_RELEASE,     mcu: ESP32-BOILER,    chip: esp32,   flash_size: 4MB }

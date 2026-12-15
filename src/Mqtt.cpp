@@ -13,6 +13,9 @@
 #if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "Boiler.h"
 #endif
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+#include "OnofreMotor.h"
+#endif
 extern ConfigOnofre config;
 static WiFiClient espClient;
 static PubSubClient mqttClient(espClient);
@@ -62,6 +65,12 @@ void callbackMqtt(char *topic, byte *payload, unsigned int length)
         // consumed by the boiler controller
     }
 #endif
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+    else if (onofreMotorHandleMqtt(topic, payload_as_string))
+    {
+        // consumed by the Onofre Motor
+    }
+#endif
     else
     {
         const ConfigUpdateResult result =
@@ -107,6 +116,9 @@ boolean reconnect()
         ledStripSubscribe();
 #if defined(ESP32) && defined(BOILER_SUPPORT)
         boilerSubscribe();
+#endif
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+        onofreMotorSubscribe();
 #endif
         initHomeAssistantDiscovery();
     }

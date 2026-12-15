@@ -53,6 +53,7 @@ LAZY_JS = (
     (WEB / "js" / "flavor-heat.js", "flavor_heat_js", "FlavorHeatJs.h"),
     (WEB / "js" / "flavor-irrigation.js", "flavor_irrigation_js", "FlavorIrrigationJs.h"),
     (WEB / "js" / "flavor-deye.js", "flavor_deye_js", "FlavorDeyeJs.h"),
+    (WEB / "js" / "flavor-motor.js", "flavor_motor_js", "FlavorMotorJs.h"),
 )
 
 

@@ -1209,16 +1209,17 @@ const NAV = [["dashboard", "Início", "i-home"], ["features", "Funções", "i-gr
   ["wifi", "Wi-Fi", "i-wifi"], ["mqtt", "MQTT", "i-link"], ["sistema", "Sistema", "i-cpu"]];
 const FLAVORS = {
   led: ["Fita LED", "i-strip"], boiler: ["Caldeira", "i-flame"], thermostat: ["Clima", "i-temp"],
-  irrigation: ["Rega", "i-drop"], deye: ["Inversor", "i-sun"],
+  irrigation: ["Rega", "i-drop"], deye: ["Inversor", "i-sun"], motor: ["Motor", "i-gate"],
 };
 /* Flavor screens this build of the panel carries, and the /js/ file each one
    lives in (after flavor-base.js, the shared helpers and styles). The firmware
    only routes the files its build needs; a flavor without a file shows the
    generic Início under the flavor's name. */
-const FLAVOR_FILES = { led: "flavor-led", boiler: "flavor-heat", thermostat: "flavor-heat", irrigation: "flavor-irrigation", deye: "flavor-deye" };
+const FLAVOR_FILES = { led: "flavor-led", boiler: "flavor-heat", thermostat: "flavor-heat", irrigation: "flavor-irrigation", deye: "flavor-deye", motor: "flavor-motor" };
 function loadFlavor(name) {
   // The strip and the boiler reuse the assistant's pin and KNX helpers.
-  const deps = [loadScript("flavor-base")];
+  // The motor screen carries its own styles and helpers: no flavor-base.
+  const deps = name === "motor" ? [] : [loadScript("flavor-base")];
   if (name === "led" || name === "boiler") deps.push(loadScript("wizard"));
   return Promise.all(deps).then(() => loadScript(FLAVOR_FILES[name]));
 }
@@ -1871,6 +1872,13 @@ function connectEvents() {
   });
   // Every feature publishes its state under its own id.
   source.onmessage = () => {};
+  // The motor sends its live state as an event named "motor"; the mounted Motor
+  // screen gets it through event(name, data). The other flavors follow their
+  // features' own events.
+  ["motor"].forEach((f) => source.addEventListener(f, (e) => {
+    const mod = screen === "flavor" && activeFlavor === f && EIOT.flavors[f];
+    if (mod && mod.event) mod.event(f, e.data);
+  }));
   source.addEventListener("error", () => {
     addLog("i", "[aviso] ligação de eventos interrompida");
     // The browser retries by itself; only a connection that stays down is
