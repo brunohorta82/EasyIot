@@ -995,13 +995,13 @@ ConfigOnofre &ConfigOnofre::load()
     if (actuatores.empty() && sensors.empty() && !keptFeatures)
     {
       if (loadTemplate(Template::HAN_MODULE) && !persist())
-        deviceLog("HAN: funcao criada mas nao guardada");
+        deviceLogP(PSTR("HAN: funcao criada mas nao guardada"));
     }
     else
     {
       templateId = Template::HAN_MODULE;
       if (!persist())
-        deviceLog("HAN: modelo nao guardado");
+        deviceLogP(PSTR("HAN: modelo nao guardado"));
     }
   }
 #endif
