@@ -11,6 +11,11 @@ All notable changes to this project are documented in this file.
 - `include/AudioReactive.h` (pure C++, host-tested): DC removal, a noise floor that follows the quiet moments, an adaptive peak (automatic gain) with a fixed minimum range, a smoothed volume, bass / mid / treble from seven Goertzel bins (100 and 150 Hz; 600, 1200 and 2000 Hz; 3000 and 4000 Hz) and a beat detector with a 200 ms refractory time. No FFT: the Goertzel bins cost about 0.4 ms per 20 ms block.
 - Settings stored with the strip (additive: `mi` microphone on, default on; `mg` sensitivity 0..255, default 128 = neutral, 0 = x0.25, 255 = about x4). In the device panel (strip settings): a microphone switch, the sensitivity slider and a live line with the sampling rate, the DC base, the noise floor and the signal in ADC counts, to check the pin. Over MQTT / the cloud: `"mic": true|false` and `"micGain": 0..255` in the command and in the state; Home Assistant discovery adds a `sensibilidade do microfone` number (`.../led/micgain`, `.../led/micgain/set`) like the speed and intensity sliders. The effects list shows the new names only on this board.
 - Host tests: `tools/test_audio_reactive.py` (synthetic silence, stuck pins, tones per band, 120 bpm bursts, steady noise, automatic gain, sensitivity, and the effects on synthetic frames), and a contract that `AUDIO_REACTIVE` is set only in the SP803E env.
+- The cloud sync now carries the Wi-Fi signal (`wifiRssi`, dBm, only while
+  connected) and, for boards whose build names it, the hardware model
+  (`BOARD_MODEL`; the SP803E reports `SP803E`). The CloudIO panel showed both as
+  «não reporta» for EasyIot boards. Needs the CloudIO release that stores them;
+  an older cloud ignores the two extra fields.
 
 ### Para testers
 
