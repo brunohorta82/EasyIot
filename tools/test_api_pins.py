@@ -52,13 +52,18 @@ class ApiPinsContract(unittest.TestCase):
     def test_route_is_authorized_and_leased(self) -> None:
         route = SERVER.split('server.on(ROUTE("/api/pins"), HTTP_GET', 1)[1].split("request->send(response); });", 1)[0]
         order = [route.index(x) for x in (
-            "authorizeRequest(request)", 'config.waitBeginFeatureAccess("pins"', "pinsJson(root);", "config.endFeatureAccess();")]
+            "authorizeRequest(request)", 'config.waitBeginFeatureAccess("web"', "pinsJson(root);", "config.endFeatureAccess();")]
         self.assertEqual(order, sorted(order))
         self.assertIn("sendFeatureBusy(request);", route)
 
     def test_only_offered_pins_and_every_owner(self) -> None:
-        self.assertIn("for (auto gpio : DefaultPins::outputInputPins)", PINS)
-        self.assertIn("for (auto gpio : DefaultPins::intputOnlyPins)", PINS)
+        self.assertIn("offeredPin(gpio, &inputOnly)", PINS)
+        self.assertNotIn("DefaultPins::outputInputPins", PINS)  # one table copy in RAM
+        config_src = (ROOT / "src" / "ConfigOnofre.cpp").read_text(encoding="utf-8")
+        offered = config_src.split("bool offeredPin(unsigned gpio, bool *inputOnly)", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("DefaultPins::outputInputPins", offered)
+        self.assertIn("DefaultPins::intputOnlyPins", offered)
+        self.assertIn("antennaReservesPin(p)", offered)
         for role in ('F("input")', 'F("output")', 'F("sensor")', 'F("strip")', 'F("boiler")'):
             self.assertIn(role, PINS)
         self.assertIn("Sensor::fixedRuntimeInputs(s.driver, claimed)", PINS)

@@ -40,7 +40,7 @@ constexpr bool kXiaoPads = false;
 
 void addPin(JsonArray pins, JsonObject pad, unsigned gpio, bool inputOnly)
 {
-  const pincaps::Caps c = pincaps::describe(kTarget, gpio, kXiaoPads);
+  pincaps::Caps c = pincaps::describe(kTarget, gpio, kXiaoPads);
   JsonObject pin = pins.add<JsonObject>();
   pin[PIN_KEY("g")] = gpio;
   pin[PIN_KEY("io")] = inputOnly ? PIN_KEY("in") : PIN_KEY("io");
@@ -50,22 +50,22 @@ void addPin(JsonArray pins, JsonObject pad, unsigned gpio, bool inputOnly)
   char text[10];
   if (c.adc1 >= 0)
   {
-    snprintf(text, sizeof(text), "adc1:%d", c.adc1);
+    snprintf_P(text, sizeof(text), PSTR("adc1:%d"), c.adc1);
     caps.add(text);
   }
   if (c.adc2 >= 0)
   {
-    snprintf(text, sizeof(text), "adc2:%d", c.adc2);
+    snprintf_P(text, sizeof(text), PSTR("adc2:%d"), c.adc2);
     caps.add(text);
   }
   if (c.touch >= 0)
   {
-    snprintf(text, sizeof(text), "touch%d", c.touch);
+    snprintf_P(text, sizeof(text), PSTR("touch%d"), c.touch);
     caps.add(text);
   }
   if (c.dac >= 0)
   {
-    snprintf(text, sizeof(text), "dac%d", c.dac);
+    snprintf_P(text, sizeof(text), PSTR("dac%d"), c.dac);
     caps.add(text);
   }
   if (c.flags != 0)
@@ -82,10 +82,10 @@ void addPin(JsonArray pins, JsonObject pad, unsigned gpio, bool inputOnly)
     if (c.flags & pincaps::kFlagJtag)
       flags.add(PIN_KEY("jtag"));
   }
-  if (c.pad != nullptr)
+  if (c.pad[0] != 0)
   {
-    snprintf(text, sizeof(text), "%u", gpio);
-    pad[text] = c.pad;
+    snprintf_P(text, sizeof(text), PSTR("%u"), gpio);
+    pad[text] = static_cast<char *>(c.pad); // char*: copied into the document
   }
 }
 
@@ -99,6 +99,14 @@ void addUse(JsonArray used, unsigned gpio, const char *by, const char *name, con
     use[PIN_KEY("name")] = name;
   use[PIN_KEY("role")] = role;
 }
+// The strip and the boiler: a fixed owner, kept in flash.
+void addFixedUse(JsonArray used, unsigned gpio, const __FlashStringHelper *by, const __FlashStringHelper *role)
+{
+  JsonObject use = used.add<JsonObject>();
+  use[PIN_KEY("g")] = gpio;
+  use[PIN_KEY("by")] = by;
+  use[PIN_KEY("role")] = role;
+}
 } // namespace
 
 void pinsJson(JsonVariant root)
@@ -108,13 +116,13 @@ void pinsJson(JsonVariant root)
   root[PIN_KEY("flavor")] = firmwareFlavor();
   JsonArray pins = root[PIN_KEY("pins")].to<JsonArray>();
   JsonObject pad = root[PIN_KEY("pad")].to<JsonObject>();
-  for (auto gpio : DefaultPins::outputInputPins)
-    addPin(pins, pad, gpio, false);
-#if defined(ESP32) && !defined(ESP32C6) && !defined(ESP32C3)
-  // Same condition as ConfigOnofre::validInputPin, which accepts them.
-  for (auto gpio : DefaultPins::intputOnlyPins)
-    addPin(pins, pad, gpio, true);
-#endif
+  // In GPIO order; offeredPin keeps the DefaultPins tables out of this file.
+  for (unsigned gpio = 0; gpio < 49; gpio++)
+  {
+    bool inputOnly = false;
+    if (offeredPin(gpio, &inputOnly))
+      addPin(pins, pad, gpio, inputOnly);
+  }
 
   JsonArray used = root[PIN_KEY("used")].to<JsonArray>();
   for (const auto &a : config.actuatores)
@@ -140,10 +148,10 @@ void pinsJson(JsonVariant root)
   for (unsigned gpio = 0; gpio < 49; gpio++)
   {
     if (ledStripUsesPin(gpio))
-      addUse(used, gpio, "led", nullptr, F("strip"));
+      addFixedUse(used, gpio, F("led"), F("strip"));
 #if defined(ESP32) && defined(BOILER_SUPPORT)
     if (boilerUsesPin(gpio))
-      addUse(used, gpio, "boiler", nullptr, F("boiler"));
+      addFixedUse(used, gpio, F("boiler"), F("boiler"));
 #endif
   }
   JsonObject bus = root[PIN_KEY("i2c")].to<JsonObject>();

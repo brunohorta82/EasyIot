@@ -34,7 +34,10 @@ struct Caps
   int8_t dac = -1;
   bool pwm = true;
   uint8_t flags = 0;
-  const char *pad = nullptr; // board silkscreen label, when the board is known
+  // Board silkscreen label ("D6", "RX"), empty when the board is unknown. Kept
+  // in the struct, written char by char, so no label table sits in the
+  // ESP8266's static RAM.
+  char pad[4] = {0, 0, 0, 0};
 };
 
 inline int8_t indexIn(const uint8_t *list, uint8_t count, unsigned gpio)
@@ -43,6 +46,14 @@ inline int8_t indexIn(const uint8_t *list, uint8_t count, unsigned gpio)
     if (list[i] == gpio)
       return static_cast<int8_t>(i);
   return -1;
+}
+
+inline void setPad(Caps &c, char a, char b, char d = 0)
+{
+  c.pad[0] = a;
+  c.pad[1] = b;
+  c.pad[2] = d;
+  c.pad[3] = 0;
 }
 
 inline Caps describe(Target target, unsigned gpio, bool xiaoC3Pads = false)
@@ -89,11 +100,17 @@ inline Caps describe(Target target, unsigned gpio, bool xiaoC3Pads = false)
       c.flags |= kFlagJtag;
     if (xiaoC3Pads)
     {
-      static const uint8_t pads[] = {2, 3, 4, 5, 6, 7, 21, 20, 8, 9, 10};
-      static const char *const names[] = {"D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10"};
-      const int8_t i = indexIn(pads, sizeof(pads), gpio);
-      if (i >= 0)
-        c.pad = names[i];
+      // XIAO ESP32-C3: D0..D5 = GPIO2..7, D6 = 21, D7 = 20, D8..D10 = 8..10.
+      if (gpio >= 2 && gpio <= 9)
+        setPad(c, 'D', static_cast<char>('0' + gpio - 2));
+      if (gpio == 21)
+        setPad(c, 'D', '6');
+      else if (gpio == 20)
+        setPad(c, 'D', '7');
+      else if (gpio == 8 || gpio == 9)
+        setPad(c, 'D', static_cast<char>('0' + gpio));
+      else if (gpio == 10)
+        setPad(c, 'D', '1', '0');
     }
     break;
   }
@@ -123,11 +140,29 @@ inline Caps describe(Target target, unsigned gpio, bool xiaoC3Pads = false)
     if (gpio == 1 || gpio == 3)
       c.flags |= kFlagUart;
     // NodeMCU / Wemos D1 mini silkscreen.
-    static const uint8_t pads[] = {16, 5, 4, 0, 2, 14, 12, 13, 15, 3, 1};
-    static const char *const names[] = {"D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "RX", "TX"};
-    const int8_t i = indexIn(pads, sizeof(pads), gpio);
-    if (i >= 0)
-      c.pad = names[i];
+    // An if chain, not a switch: a jump table would land in static RAM.
+    if (gpio == 16)
+      setPad(c, 'D', '0');
+    else if (gpio == 5)
+      setPad(c, 'D', '1');
+    else if (gpio == 4)
+      setPad(c, 'D', '2');
+    else if (gpio == 0)
+      setPad(c, 'D', '3');
+    else if (gpio == 2)
+      setPad(c, 'D', '4');
+    else if (gpio == 14)
+      setPad(c, 'D', '5');
+    else if (gpio == 12)
+      setPad(c, 'D', '6');
+    else if (gpio == 13)
+      setPad(c, 'D', '7');
+    else if (gpio == 15)
+      setPad(c, 'D', '8');
+    else if (gpio == 3)
+      setPad(c, 'R', 'X');
+    else if (gpio == 1)
+      setPad(c, 'T', 'X');
     break;
   }
   }

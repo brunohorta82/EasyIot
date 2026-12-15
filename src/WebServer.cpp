@@ -1577,7 +1577,7 @@ void loadAPI()
             {
     if (!authorizeRequest(request))
       return;
-    if (!config.waitBeginFeatureAccess("pins", kRequestLeaseWaitMs))
+    if (!config.waitBeginFeatureAccess("web", kRequestLeaseWaitMs))
     {
       sendFeatureBusy(request);
       return;

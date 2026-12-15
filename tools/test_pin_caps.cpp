@@ -33,15 +33,22 @@ int main()
   c = describe(Target::C3, 18);
   CHECK(c.flags & kFlagUsb);
   c = describe(Target::C3, 20, true);
-  CHECK(c.pad && std::strcmp(c.pad, "D7") == 0 && (c.flags & kFlagUart));
+  CHECK(std::strcmp(c.pad, "D7") == 0 && (c.flags & kFlagUart));
   c = describe(Target::C3, 20, false);
-  CHECK(c.pad == nullptr);
+  CHECK(c.pad[0] == 0);
   c = describe(Target::C6, 26);
   CHECK(c.flags & kFlagFlash);
   c = describe(Target::C6, 3);
   CHECK(c.adc1 == 3 && c.touch < 0 && c.dac < 0);
   c = describe(Target::Esp8266, 16);
   CHECK(!c.pwm && std::strcmp(c.pad, "D0") == 0);
+  for (unsigned g = 2; g <= 7; g++)
+    CHECK(describe(Target::C3, g, true).pad[1] == static_cast<char>('0' + g - 2));
+  CHECK(std::strcmp(describe(Target::C3, 21, true).pad, "D6") == 0);
+  CHECK(std::strcmp(describe(Target::C3, 9, true).pad, "D9") == 0);
+  CHECK(std::strcmp(describe(Target::C3, 10, true).pad, "D10") == 0);
+  CHECK(std::strcmp(describe(Target::Esp8266, 3).pad, "RX") == 0);
+  CHECK(std::strcmp(describe(Target::Esp8266, 1).pad, "TX") == 0);
   c = describe(Target::Esp8266, 15);
   CHECK((c.flags & kFlagStrap) && std::strcmp(c.pad, "D8") == 0);
   return failures == 0 ? 0 : 1;
