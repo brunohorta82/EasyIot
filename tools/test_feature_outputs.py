@@ -20,6 +20,7 @@ import subprocess
 import tempfile
 import unittest
 import firmware_source
+from panel_sources import panel_js
 
 ROOT = Path(__file__).resolve().parent.parent
 TEST_SOURCE = ROOT / "tools" / "test_feature_outputs.cpp"
@@ -69,7 +70,7 @@ class FeatureOutputsWiringTest(unittest.TestCase):
         self.templates = _read("src", "Templates.cpp")
         self.web = _read("src", "WebServer.cpp")
         self.config = _read("src", "ConfigOnofre.cpp")
-        self.panel = _read("webpanel", "js", "index.js")
+        self.panel = panel_js()
         self.html = _read("webpanel", "index.html")
 
     def test_the_target_none_is_passed_in(self) -> None:
@@ -144,11 +145,13 @@ class FeatureOutputsWiringTest(unittest.TestCase):
         for entry in actuators:
             expected = "o: 2" if "COVER" in entry else "o: 1"
             self.assertIn(expected, entry, entry)
-        self.assertIn('id="nf-o1"', self.html)
-        self.assertIn('id="nf-o2"', self.html)
+        # The «Adicionar função» assistant (wizard.js) asks for each relay output
+        # after the inputs; «Nenhum» keeps the function virtual.
+        self.assertIn('r.push({ kind: "out", k: k, label: outputLabel(d.o, k)', self.panel)
+        self.assertIn("Opcional · sem relé a função fica virtual", self.panel)
         self.assertIn("Nenhuma (virtual)", self.panel)
         self.assertIn('"ENTRADA (botão)"', self.panel)
-        add = _block(self.panel, "async function addFeature()")
+        add = _block(self.panel, "async function create()", "\n  }\n")
         self.assertIn("body.output1 = outs[0];", add)
         self.assertIn("body.output2 = outs[1];", add)
         # Only pins this board can drive are offered as outputs.

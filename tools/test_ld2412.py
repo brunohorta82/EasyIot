@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from panel_sources import panel_js
 
 ROOT = Path(__file__).resolve().parent.parent
 TEST_SOURCE = ROOT / "tools" / "test_ld2412.cpp"
@@ -60,7 +61,7 @@ class Ld2412WiringTest(unittest.TestCase):
         self.assertIn("  LD2412 = 100,", header)
         numbers = re.findall(r"^\s+[A-Z0-9_]+ = (\d+)", header[header.index("enum SensorDriver"):header.index("};")], re.M)
         self.assertEqual(len(numbers), len(set(numbers)), "no two sensor drivers share a number")
-        self.assertIn('{ v: 100, m: "presence_ld", t: "LD2412", n: "Presença (LD2412)", pins: 2', _read("webpanel", "js", "index.js"))
+        self.assertIn('{ v: 100, m: "presence_ld", t: "LD2412", n: "Presença (LD2412)", pins: 2', panel_js())
 
     def test_known_as_a_two_pin_esp32_presence_sensor(self) -> None:
         header = _read("include", "Sensors.h")

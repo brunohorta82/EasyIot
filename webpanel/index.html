@@ -3,339 +3,216 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>OnOfre</title>
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#161616">
+<title>OnOfre · Painel</title>
 <link rel="stylesheet" href="css/styles.css?v=__ASSET_VERSION__">
 <script>/* Applied before the first paint, otherwise the page flashes the wrong theme. */
-try{var t=localStorage.getItem("onofre-theme")||(matchMedia("(prefers-color-scheme:light)").matches?"light":"dark");document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+try{var t=localStorage.getItem("onofre-theme");if(t)document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
 </head>
-<body>
+<body data-screen="dashboard" data-state="loading">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="gA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#97d700" stop-opacity=".38"/><stop offset="1" stop-color="#97d700" stop-opacity="0"/></linearGradient>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+<symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></symbol>
+<symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></symbol>
+<symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/></symbol>
+<symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-12 0zM12 17v5"/></symbol>
+<symbol id="i-gate" viewBox="0 0 24 24"><path d="M3 21V9l9-6 9 6v12M7 21v-9h10v9M7 15h10"/></symbol>
+<symbol id="i-blind" viewBox="0 0 24 24"><path d="M4 4h16M4 8h16M4 12h16M12 12v6"/><circle cx="12" cy="20" r="1.5"/></symbol>
+<symbol id="i-temp" viewBox="0 0 24 24"><path d="M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z"/></symbol>
+<symbol id="i-door" viewBox="0 0 24 24"><path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M4 21h16M14 12h.01"/></symbol>
+<symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2zM12 10v5M12 18h.01"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7M21 3v6h-6"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M12 15V3m0 0L8 7m4-4l4 4M5 21h14"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10M6.3 6.3a8 8 0 1 0 11.4 0"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+<symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></symbol>
+<symbol id="i-logo" viewBox="0 0 69 67"><path fill-rule="evenodd" clip-rule="evenodd" fill="currentColor" stroke="none" d="M9.93 67c-1.37 0-2.48-1.13-2.48-2.52V34.87c0-3.69 1.59-7.19 4.36-9.58l15.6-13.51c4.69-4.05 11.59-4.01 16.23.09l15.18 13.44a12.63 12.63 0 0 1 4.25 9.49v5.88c3.44 1.07 5.93 4.28 5.93 8.08a8.45 8.45 0 0 1-8.44 8.46 8.45 8.45 0 0 1-8.44-8.46c0-3.82 2.52-7.04 5.98-8.1v-5.86c0-2.18-.93-4.26-2.55-5.69L40.37 15.67a6.6 6.6 0 0 0-9.73-.05l-15.61 13.5a7.55 7.55 0 0 0-2.59 5.75v29.61c0 1.39-1.11 2.52-2.48 2.52Z"/><circle cx="8.44" cy="8.46" r="8.44" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><rect x="7" y="4" width="10" height="16" rx="2"/><path d="M3 8h4M3 12h4M3 16h4M17 8h4M17 12h4M17 16h4"/></symbol>
+<symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/></symbol>
+<symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 3c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 .5 1.5 1.5 2 2 2 0-3-1-5 1-8z"/></symbol>
+<symbol id="i-strip" viewBox="0 0 24 24"><rect x="2" y="9" width="20" height="6" rx="3"/><path d="M7 12h.01M12 12h.01M17 12h.01"/></symbol>
+<symbol id="i-ruler" viewBox="0 0 24 24"><rect x="2" y="8" width="20" height="8" rx="2"/><path d="M6 8v3M10 8v4M14 8v3M18 8v4"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+<symbol id="i-motion" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2"/><path d="M12 8v6l-3 6M12 14l3 6M7 11l5-2 5 2"/></symbol>
+<symbol id="i-pylon" viewBox="0 0 24 24"><path d="M12 2l-5 20M12 2l5 20M8 9h8M7 15h10M4 7h16"/></symbol>
+<symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.4"/><circle cx="8" cy="17" r="2.4"/></symbol>
+<symbol id="i-snow" viewBox="0 0 24 24"><path d="M12 3v18M4.5 7.5l15 9M19.5 7.5l-15 9M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5"/></symbol>
+<symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></symbol>
+<symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L4 12l5 5M4 12h10a6 6 0 010 8"/></symbol>
+</defs></svg>
 
-<div class="hdr">
-  <div class="brand">
-    <svg viewBox="0 0 69 67" fill="none" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M9.93 67c-1.37 0-2.48-1.13-2.48-2.52V34.87c0-3.69 1.59-7.19 4.36-9.58l15.6-13.51c4.69-4.05 11.59-4.01 16.23.09l15.18 13.44a12.63 12.63 0 0 1 4.25 9.49v5.88c3.44 1.07 5.93 4.28 5.93 8.08a8.45 8.45 0 0 1-8.44 8.46 8.45 8.45 0 0 1-8.44-8.46c0-3.82 2.52-7.04 5.98-8.1v-5.86c0-2.18-.93-4.26-2.55-5.69L40.37 15.67a6.6 6.6 0 0 0-9.73-.05l-15.61 13.5a7.55 7.55 0 0 0-2.59 5.75v29.61c0 1.39-1.11 2.52-2.48 2.52Z" fill="currentColor"/><path d="M8.44 16.92a8.45 8.45 0 0 0 8.44-8.46A8.45 8.45 0 0 0 8.44 0 8.45 8.45 0 0 0 0 8.46a8.45 8.45 0 0 0 8.44 8.46Z" fill="currentColor"/></svg>
-    ONOFRE
+<div id="app">
+<aside class="side" aria-label="Navegação">
+  <div class="br"><svg class="logo"><use href="#i-logo"/></svg><span class="wm">ONOFRE</span></div>
+  <nav id="nav-side" style="display:contents"></nav>
+  <div class="dv"><b style="font-size:15px" id="sd-name" class="live">Equipamento</b><div class="dim" style="font-size:12.5px;font-weight:700;margin:2px 0 0" id="sd-label">—</div><div class="dim mono" style="font-size:12px;margin:2px 0 8px"><span id="sd-raw">—</span> · FW <span id="sd-fw">—</span></div><div class="row" style="display:flex;align-items:center;gap:8px"><span class="conn"><i class="pulse"></i><span class="ct">A ligar…</span></span><span class="sp" style="flex:1"></span><button type="button" class="btn s g keep" data-theme-btn aria-label="Mudar tema"><svg class="i"><use href="#i-sun"/></svg></button></div></div>
+</aside>
+<div>
+<header class="top"><svg class="logo"><use href="#i-logo"/></svg><span class="wm">ONOFRE</span><span class="sp"></span><span class="conn"><i class="pulse"></i><span class="ct">A ligar…</span></span><button type="button" class="btn s g keep" data-theme-btn aria-label="Mudar tema"><svg class="i"><use href="#i-sun"/></svg></button></header>
+<div id="banner" role="status" aria-live="polite"><span class="spin"></span><span id="banner-t">A ler o equipamento…</span><button class="btn s keep" id="retry" type="button">Tentar agora</button></div>
+<main id="main">
+
+<!-- ===== INÍCIO ===== -->
+<section id="s-dashboard" aria-labelledby="h-dash">
+  <h1 id="h-dash" class="sr">Início</h1>
+  <div id="s-dashboard-body">
+  <div class="card errcard" id="ov-err" style="border-color:var(--bad)">
+    <div class="hd"><span class="big bad" style="margin:0;width:48px;height:48px"><svg class="i"><use href="#i-alert"/></svg></span><div><h3>Não foi possível ler a configuração</h3><p class="dim" id="ov-err-t">O equipamento não respondeu.</p></div></div>
+    <div class="note"><svg class="i"><use href="#i-info"/></svg><span>O equipamento continua a funcionar: luzes e botões de parede não dependem deste painel. Fecha outros separadores deste painel e tenta de novo.</span></div>
+    <div class="btns"><button class="btn p keep" type="button" id="ov-retry"><svg class="i"><use href="#i-refresh"/></svg>Tentar de novo</button></div>
   </div>
-  <span class="hid"><b id="h-name">…</b> · <span id="h-chip"></span> · <span id="h-mcu"></span> ·
-    <button type="button" class="header-fw" id="h-fw-link" title="Firmware instalado" disabled>
-      <span>FW</span> <span class="notranslate" id="h-fw" translate="no">—</span>
-      <svg class="header-fw-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11m0 0 4-4m-4 4-4-4M5 19h14"/></svg>
-      <span class="notranslate header-fw-latest" id="h-fw-latest" translate="no"></span>
-      <svg class="header-fw-warning" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5m0 3h.01"/></svg>
-    </button>
-  </span>
-  <span class="spacer"></span>
-  <span class="pill" id="h-wifi">WiFi <b>—</b></span>
-  <span class="pill" id="h-mqtt">MQTT <b>—</b></span>
-  <span class="pill" id="h-up">ligado há <b>—</b></span>
-  <span class="dirty hide" id="dirty">por guardar</span>
-  <button class="btn ico" id="theme-btn" title="Mudar tema" aria-label="Mudar tema"></button>
-  <button class="btn p" id="save-btn" disabled>Guardar</button>
-</div>
-
-<div class="tabs">
-  <button class="tab on" data-view="overview">VISÃO GERAL</button>
-  <button class="tab" data-view="pinout">PINOUT</button>
-  <button class="tab" data-view="features">FUNÇÕES</button>
-  <button class="tab hide" data-view="irrigation" id="tab-irrigation">REGA</button>
-  <button class="tab" data-view="diag">DIAGNÓSTICO</button>
-  <button class="tab" data-view="system">SISTEMA</button>
-</div>
-
-<!-- ============ VISÃO GERAL ============ -->
-<div class="view on" id="v-overview"><div class="wrap">
-  <div class="sec">ACESSÓRIOS</div>
-  <!-- Skeleton: painted with the document, replaced by renderOverview() once
-       /config answers, so the page has its final shape before any data. -->
-  <div id="ov-actuators"><div class="tiles" aria-busy="true" aria-label="A ler o equipamento"><div class="skel tile-skel"></div><div class="skel tile-skel"></div><div class="skel tile-skel"></div><div class="skel tile-skel"></div></div></div>
-  <div class="sec" id="ov-sensors-title">SENSORES</div>
-  <div class="grid g3" id="ov-sensors"><div class="skel sensor-skel"></div><div class="skel sensor-skel"></div><div class="skel sensor-skel"></div></div>
-</div></div>
-
-<!-- ============ PINOUT ============ -->
-<div class="view" id="v-pinout"><div class="wrap">
-  <div class="sec">MAPA DE PINOS</div>
-  <p class="note" style="margin:0 2px 12px">
-    Lido da própria placa. Um pino ocupado mostra a que função pertence; os reservados
-    não podem ser usados — a lista vem do firmware, não desta página.
-  </p>
-  <div class="board">
-    <div class="pinlist" id="pin-left"></div>
-    <div class="chip"><b id="pin-board">—</b><span id="pin-mcu"></span></div>
-    <div class="pinlist" id="pin-right"></div>
-  </div>
-  <div class="sec">PREDEFINIÇÕES</div>
-  <p class="note" style="margin:0 2px 10px">
-    Substituem a configuração de funções por um esquema pronto. Não afetam Wi-Fi nem MQTT.
-  </p>
-  <div class="btns" id="tpl-btns"></div>
-</div></div>
-
-<!-- ============ FUNÇÕES ============ -->
-<div class="view" id="v-features"><div class="wrap">
-  <div class="sec" id="nf-sec">ADICIONAR</div>
-  <div class="card feature-add" id="nf-card">
-    <div class="feature-add-head">
-      <div>
-        <h3>Nova função</h3>
-        <p class="note">Escolhe o tipo e os pinos. A placa valida a configuração antes de a criar.</p>
-      </div>
-      <span class="feature-badge kind-new">NOVO</span>
+  <div class="hero okonly" id="dev">
+    <div>
+      <div class="eye"><span class="conn"><i class="pulse"></i><span class="ct">A ligar…</span></span><span class="mono live" id="hv-id">—</span></div>
+      <div class="nm live" id="hv-name">Equipamento</div>
+      <div class="chips live" id="hv-chips"></div>
+      <div class="meta live"><span>IP <b class="mono" id="hv-ip">—</b></span><span>Rede <b id="hv-ssid">—</b></span><span>Ligado há <b class="mono" id="hv-up">—</b></span><span>FW <b class="mono" id="hv-fw">—</b></span></div>
     </div>
-    <div class="feature-add-grid" id="nf-fields">
-      <div class="field">
-        <label>NOME</label>
-        <input id="nf-name" maxlength="23" placeholder="ex: Luz da cozinha">
-      </div>
-      <div class="field">
-        <label>TIPO</label>
-        <select id="nf-driver"></select>
-      </div>
-      <div class="field" id="nf-p1-box"><label id="nf-p1-lbl">PINO</label><select id="nf-p1"></select></div>
-      <div class="field" id="nf-p2-box"><label id="nf-p2-lbl">SEGUNDO PINO</label><select id="nf-p2"></select></div>
-      <div class="field hide" id="nf-leds-box"><label>NÚMERO DE LEDS</label><input type="number" id="nf-leds" min="1" max="600" value="60"></div>
-    </div>
-    <div class="feature-add-grid two-pins hide" id="nf-outs" style="margin-top:9px">
-      <div class="field" id="nf-o1-box"><label id="nf-o1-lbl">SAÍDA (relé)</label><select id="nf-o1"></select></div>
-      <div class="field" id="nf-o2-box"><label id="nf-o2-lbl">SAÍDA (relé)</label><select id="nf-o2"></select></div>
-    </div>
-    <div class="hide" id="nf-deye-box">
-      <div class="row2">
-        <div class="field"><label>IP OU NOME DO LOGGER</label><input id="nf-deye-host" maxlength="63" placeholder="ex: 192.168.1.50" autocomplete="off"></div>
-        <div class="field"><label>Nº DE SÉRIE DO LOGGER</label><input id="nf-deye-serial" inputmode="numeric" maxlength="10" placeholder="ex: 2712345678" autocomplete="off"></div>
-      </div>
-      <div class="row2" style="grid-template-columns:1fr 1fr 1fr">
-        <div class="field"><label>MODELO</label><select id="nf-deye-model"><option value="3P">Trifásico (…LP3)</option><option value="1P">Monofásico (…LP1)</option></select></div>
-        <div class="field"><label>ENDEREÇO MODBUS</label><input type="number" id="nf-deye-slave" min="1" max="247" value="1"></div>
-        <div class="field"><label>INTERVALO (s)</label><input type="number" id="nf-deye-interval" min="10" max="3600" value="30"></div>
-      </div>
-      <p class="note" style="margin:0 2px 10px">O logger é o módulo Wi-Fi Solarman ligado ao inversor; o número de série está impresso nele. A placa lê-o pela rede local (porta 8899), sem fios nem pinos.</p>
-    </div>
-    <div class="hide" id="nf-deyeble-box">
-      <div class="row2">
-        <div class="field"><label>ENDEREÇO BLUETOOTH DO LOGGER</label><input id="nf-deyeble-address" maxlength="17" placeholder="vazio = procurar" autocomplete="off"></div>
-        <div class="field"><label>NOME DO LOGGER (OPCIONAL)</label><input id="nf-deyeble-name" maxlength="31" placeholder="ex: nº de série do logger" autocomplete="off"></div>
-      </div>
-      <div class="row2" style="grid-template-columns:1fr 1fr 1fr">
-        <div class="field"><label>MODELO</label><select id="nf-deyeble-model"><option value="3P">Trifásico (…LP3)</option><option value="1P">Monofásico (…LP1)</option></select></div>
-        <div class="field"><label>ENDEREÇO MODBUS</label><input type="number" id="nf-deyeble-slave" min="1" max="247" value="1"></div>
-        <div class="field"><label>INTERVALO (s)</label><input type="number" id="nf-deyeble-interval" min="10" max="3600" value="30"></div>
-      </div>
-      <div class="field"><label>LIGAÇÃO AO LOGGER</label><select id="nf-deyeble-keep"><option value="read">Ler e desligar (a app Deye continua a funcionar)</option><option value="keep">Manter ligado (a app e a cloud Deye deixam de atualizar)</option></select></div>
-      <p class="note" style="margin:0 2px 10px">Para inversores com o logger Bluetooth (WiBLE). O logger só aceita uma ligação Bluetooth de cada vez: em «Ler e desligar» a placa liga-se, lê e larga-o, e a app Deye continua a funcionar. Sem endereço, a placa procura o logger sozinha; o nome (normalmente o nº de série impresso no logger) ajuda quando há mais do que um.</p>
-    </div>
-    <div class="feature-add-actions">
-      <div class="note" id="nf-msg"></div>
-      <button class="btn p" id="nf-add">Adicionar função</button>
+    <div class="rings">
+      <div class="rg live" id="rg-s"><svg viewBox="0 0 120 120"><circle class="t" cx="60" cy="60" r="52" pathLength="100"/><circle class="p" id="rgp-s" cx="60" cy="60" r="52" pathLength="100"/></svg><span><b id="hv-rssi">—</b><small id="hv-rssi-t">dBm · sinal</small></span></div>
+      <div class="rg live" id="rg-m"><svg viewBox="0 0 120 120"><circle class="t" cx="60" cy="60" r="52" pathLength="100"/><circle class="p" id="rgp-m" cx="60" cy="60" r="52" pathLength="100"/></svg><span><b id="hv-heap">—</b><small>KB livres</small></span></div>
     </div>
   </div>
-
-  <div class="feature-section-head">
-    <div class="sec">CONFIGURADAS</div>
-    <span class="feature-count" id="feat-count">0</span>
+  <h2 class="okonly">Acessórios <span class="chip" id="n-act">…</span></h2>
+  <!-- Skeleton: painted with the document, replaced once /config answers, so
+       the page has its final shape before any data. -->
+  <div class="tiles okonly" id="tiles-act" aria-busy="true"><div class="skel tile-skel"></div><div class="skel tile-skel"></div><div class="skel tile-skel"></div></div>
+  <h2 class="okonly" id="h-sen">Energia e sensores <span class="chip" id="n-sen">…</span></h2>
+  <div class="tiles okonly" id="tiles-sen"><div class="skel sensor-skel"></div><div class="skel sensor-skel"></div></div>
   </div>
-  <div class="feature-grid" id="feat-list"></div>
-</div></div>
+</section>
 
-<!-- ============ REGA ============ -->
-<div class="view" id="v-irrigation"><div class="wrap">
-  <div class="sec">ESTADO</div>
-  <div id="irr-status"></div>
-  <div class="sec">ZONAS</div>
-  <p class="note" id="irr-zones-note" style="margin:0 2px 10px"></p>
-  <div class="tiles" id="irr-zones"></div>
-  <div class="sec">PROGRAMAS</div>
-  <p class="note" id="irr-programs-note" style="margin:0 2px 10px">
-    Os programas correm no próprio equipamento, por isso continuam a regar se a
-    internet falhar. Um ciclo interrompido por falta de energia não é retomado.
-  </p>
-  <div id="irr-programs"></div>
-  <div class="btns" id="irr-prog-btns" style="margin-top:12px">
-    <button class="btn" id="irr-add">Novo programa</button>
-    <button class="btn p" id="irr-save" disabled>Guardar programas</button>
-  </div>
-  <div class="note" id="irr-msg"></div>
-</div></div>
+<!-- ===== FUNÇÕES ===== -->
+<section id="s-features" aria-labelledby="h-feat">
+  <div class="hd"><div class="sp"><h1 id="h-feat">Funções</h1><p class="dim">O que este equipamento faz: luzes, estores, sensores. <span id="feat-count"></span></p></div><button class="btn p keep" type="button" data-act="add"><svg class="i"><use href="#i-plus"/></svg><span>Adicionar</span></button></div>
+  <div class="note bad formerr" id="feat-err" hidden><svg class="i"><use href="#i-alert"/></svg><span></span></div>
+  <div class="chips2" id="chips" role="group" aria-label="Filtrar"></div>
+  <div class="fl" id="fl"></div>
+</section>
 
-<!-- ============ DIAGNÓSTICO ============ -->
-<div class="view" id="v-diag"><div class="wrap">
-  <div class="grid g2">
-    <div class="card status-card off">
-      <h4>MEMÓRIA LIVRE</h4>
-      <div class="big" id="d-heap">—</div>
-      <svg class="spark" id="d-heap-spark" viewBox="0 0 200 36" preserveAspectRatio="none"></svg>
-      <div class="note" id="d-heap-note"></div>
-    </div>
-    <div class="card status-card off">
-      <h4>SISTEMA</h4>
-      <div class="kv"><span>último arranque</span><b id="d-reset">—</b></div>
-      <div class="kv"><span>ligado há</span><b id="d-uptime">—</b></div>
-      <div class="kv"><span>firmware</span><b class="kv-wrap notranslate" id="d-fw" translate="no">—</b></div>
-      <div class="kv"><span>programa</span><b id="d-sketch">—</b></div>
-    </div>
-    <div class="card status-card" id="d-net-card">
-      <div class="diag-card-head"><h4>REDE</h4><span class="status-badge health-badge off" id="d-net-status">—</span></div>
-      <div class="kv"><span>rede</span><b id="d-ssid">—</b></div>
-      <div class="kv"><span>sinal</span><b id="d-rssi">—</b></div>
-      <div class="kv"><span>IP</span><b id="d-ip">—</b></div>
-      <div class="kv"><span>máscara / gateway</span><b id="d-net">—</b></div>
-    </div>
-    <div class="card status-card" id="d-links-card">
-      <h4>LIGAÇÕES</h4>
-      <div class="kv"><span>MQTT local</span><b class="status-badge health-badge off" id="d-mqtt">—</b></div>
-      <div class="kv"><span>servidor</span><b id="d-broker">—</b></div>
-      <div class="kv"><span>cloud</span><b class="status-badge health-badge off" id="d-cloud">—</b></div>
-      <div class="kv"><span>relógio</span><b class="status-badge health-badge off" id="d-clock">—</b></div>
-    </div>
-  </div>
-  <div class="sec">REGISTO DO EQUIPAMENTO</div>
-  <p class="note" style="margin:0 0 9px">O que o equipamento registou desde que arrancou:
-    rede, cloud, atualizações e ciclos de rega. Vive na memória dele, por isso
-    recomeça a cada reinício — e é isto que interessa colar num relato.</p>
-  <div class="log" id="d-devlog"><div class="dim">a ler…</div></div>
-  <div class="btns" style="margin-top:9px">
-    <button class="btn" id="d-devlog-refresh">Atualizar</button>
-    <button class="btn" id="d-devlog-copy">Copiar</button>
-  </div>
-
-  <div class="sec">REGISTO AO VIVO</div>
-  <div class="log" id="d-log"><div class="dim">à espera de eventos…</div></div>
-  <div class="btns" style="margin-top:9px">
-    <button class="btn" id="d-log-pause">Pausar</button>
-    <button class="btn" id="d-log-copy">Copiar</button>
-    <button class="btn" id="d-log-clear">Limpar</button>
-  </div>
-</div></div>
-
-<!-- ============ SISTEMA ============ -->
-<div class="view" id="v-system"><div class="wrap">
-  <div class="system-tabs" role="tablist" aria-label="Definições do sistema">
-    <button type="button" class="system-tab on" role="tab" aria-selected="true" aria-controls="system-general" data-system-view="general">GERAL</button>
-    <button type="button" class="system-tab" role="tab" aria-selected="false" aria-controls="system-network" data-system-view="network">REDE</button>
-    <button type="button" class="system-tab" role="tab" aria-selected="false" aria-controls="system-access" data-system-view="access">ACESSO E CÓPIA</button>
-    <button type="button" class="system-tab" role="tab" aria-selected="false" aria-controls="system-firmware" data-system-view="firmware">FIRMWARE</button>
-  </div>
-
-  <div class="system-pane on" id="system-general" role="tabpanel">
-  <div class="system-section-head"><div class="sec">IDENTIFICAÇÃO</div>
-    <span class="status-badge warn hide" id="s-name-dirty">ALTERADO</span></div>
-  <div class="card"><div class="field"><label>NOME DO DISPOSITIVO</label>
-    <input id="s-nodeId" maxlength="30" placeholder="ex: Sala"></div></div>
-  </div>
-
-  <div class="system-pane" id="system-network" role="tabpanel">
-  <div class="sec">WI-FI</div>
+<!-- ===== WI-FI ===== -->
+<section id="s-wifi" aria-labelledby="h-wifi">
+  <h1 id="h-wifi">Wi-Fi</h1><p class="lead">A rede a que este equipamento se liga.</p>
   <div class="card">
-    <div class="field"><label>REDE (SSID)</label><input id="s-ssid" maxlength="23"></div>
-    <div class="field"><label>PALAVRA-PASSE</label><input id="s-wpw" type="password" maxlength="63"></div>
-    <div class="field"><label><input type="checkbox" id="s-dhcp"> obter IP automaticamente (DHCP)</label></div>
-    <div class="field hide" id="s-antenna-box"><label>ANTENA (XIAO ESP32-C6)</label>
-      <select id="s-antenna">
-        <option value="0">não gerir — outras placas C6</option>
-        <option value="1">interna (cerâmica)</option>
-        <option value="2">externa (conector U.FL)</option>
-      </select></div>
-    <div id="s-static" class="hide">
-      <div class="field"><label>IP</label><input id="s-ip" maxlength="15"></div>
-      <div class="row2">
-        <div class="field"><label>MÁSCARA</label><input id="s-mask" maxlength="15"></div>
-        <div class="field"><label>GATEWAY</label><input id="s-gw" maxlength="15"></div>
-      </div>
-    </div>
+    <div class="hd"><h3 class="sp">Ligação atual</h3><span class="chip" id="w-chip"><i class="dot"></i>—</span></div>
+    <dl class="kv c3"><div><dt>Rede</dt><dd class="live" id="w-ssid">—</dd></div><div><dt>Sinal</dt><dd class="live"><span class="sig" id="w-sig"><i></i><i></i><i></i><i></i></span> <span class="mono" id="w-rssi">—</span></dd></div><div><dt>Endereço IP</dt><dd class="mono live" id="w-ip">—</dd></div><div><dt>Máscara</dt><dd class="mono live" id="w-mask">—</dd></div><div><dt>Gateway</dt><dd class="mono live" id="w-gw">—</dd></div><div><dt>MAC</dt><dd class="mono live" id="w-mac">—</dd></div></dl>
   </div>
-
-  <div class="sec">MQTT LOCAL</div>
   <div class="card">
-    <div class="row2">
-      <div class="field"><label>SERVIDOR</label><input id="s-mqttHost" maxlength="39"></div>
-      <div class="field"><label>PORTA</label><input id="s-mqttPort" type="number" min="1" max="65535"></div>
-    </div>
-    <div class="row2">
-      <div class="field"><label>UTILIZADOR</label><input id="s-mqttUser" maxlength="31"></div>
-      <div class="field"><label>PALAVRA-PASSE</label><input id="s-mqttPw" type="password" maxlength="63"></div>
-    </div>
-    <div class="btns" style="margin-top:11px"><button type="button" class="btn" id="s-mqttFind">Procurar servidores</button></div>
-    <div id="s-mqttFound" class="hide"></div>
+    <h3>Alterar rede</h3>
+    <label class="f" style="margin-top:12px"><span>Nome da rede (SSID)</span><input type="text" id="s-ssid" maxlength="32" autocomplete="off" data-dirty="wifi"></label>
+    <label class="f"><span>Palavra-passe</span><span class="pw-w"><input type="password" id="s-wpw" maxlength="64" placeholder="•••••••• (mantida)" autocomplete="new-password" data-dirty="wifi"><button type="button" data-eye aria-label="Mostrar palavra-passe"><svg class="i"><use href="#i-eye"/></svg></button></span><small>Deixa em branco para manter a atual.</small></label>
+    <button type="button" class="sw-row" role="switch" aria-checked="true" id="s-dhcp"><div>Obter IP automaticamente<small>DHCP. Desliga para usar um endereço fixo.</small></div><i class="swt"></i></button>
+    <div id="s-static" hidden><div class="r2 st"><label class="f"><span>Endereço IP</span><input type="text" class="mono" id="s-ip" inputmode="decimal" data-dirty="wifi"></label><label class="f"><span>Máscara</span><input type="text" class="mono" id="s-mask" inputmode="decimal" data-dirty="wifi"></label></div><label class="f"><span>Gateway</span><input type="text" class="mono" id="s-gw" inputmode="decimal" data-dirty="wifi"></label></div>
+    <label class="f" id="s-antenna-box" hidden><span>Antena</span><select id="s-antenna" data-dirty="wifi"><option value="0">Interna (cerâmica)</option><option value="1">Externa (conector U.FL)</option></select><small>Só nas placas XIAO ESP32-C6 com comutador de antena.</small></label>
+    <div class="note warn"><svg class="i"><use href="#i-alert"/></svg><span>Ao guardar, o equipamento liga-se à rede indicada e <b>este painel deixa de responder</b> até abrires o novo endereço. Se não conseguir ligar, volta a criar a rede própria de configuração.</span></div>
   </div>
-  </div>
+</section>
 
-  <div class="system-pane" id="system-access" role="tabpanel">
-  <div class="sec">ACESSO A ESTE PAINEL</div>
-  <div class="card">
-    <div class="row2">
-      <div class="field"><label>UTILIZADOR</label><input id="s-apiUser" maxlength="31"></div>
-      <div class="field"><label>PALAVRA-PASSE</label><input id="s-apiPw" type="password" maxlength="63"></div>
-    </div>
-    <div class="note">Deixa a palavra-passe em branco para a manter como está.</div>
+<!-- ===== MQTT ===== -->
+<section id="s-mqtt" aria-labelledby="h-mqtt">
+  <h1 id="h-mqtt">MQTT e Home Assistant</h1><p class="lead">Liga o equipamento ao teu broker. O Home Assistant descobre as funções sozinho.</p>
+  <div class="card" id="mq-empty" hidden style="text-align:center;padding:36px 20px"><span class="big"><svg class="i"><use href="#i-link"/></svg></span><h3>MQTT desativado</h3><p class="dim" style="max-width:36ch;margin:6px auto 0">Sem servidor configurado, o equipamento funciona na mesma, mas o Home Assistant não o vê. Indica o endereço do teu broker (por exemplo, o Mosquitto do Home Assistant).</p><div class="btns" style="justify-content:center"><button class="btn p keep" type="button" data-act="mqon">Configurar servidor</button></div></div>
+  <div id="mq-on">
+  <div class="card status-card off" id="mq-card">
+    <div class="hd"><h3 class="sp">Estado</h3><span class="status-badge health-badge off" id="d-mqtt">—</span></div>
+    <dl class="kv c3"><div class="w"><dt>Servidor</dt><dd class="mono live" id="mq-server">—</dd></div><div><dt>Utilizador</dt><dd class="live" id="mq-user">—</dd></div></dl>
   </div>
+  <div class="card">
+    <h3>Servidor</h3>
+    <div class="r2 n" style="grid-template-columns:2fr 1fr;margin-top:12px"><label class="f"><span>Endereço</span><input type="text" id="s-mqttHost" maxlength="63" autocomplete="off" data-dirty="mqtt"></label><label class="f"><span>Porta</span><input type="number" id="s-mqttPort" min="1" max="65535" inputmode="numeric" data-dirty="mqtt"></label></div>
+    <div class="r2"><label class="f"><span>Utilizador</span><input type="text" id="s-mqttUser" maxlength="31" autocomplete="off" data-dirty="mqtt"></label><label class="f"><span>Palavra-passe</span><span class="pw-w"><input type="password" id="s-mqttPw" maxlength="63" placeholder="•••••••• (mantida)" autocomplete="new-password" data-dirty="mqtt"><button type="button" data-eye aria-label="Mostrar palavra-passe"><svg class="i"><use href="#i-eye"/></svg></button></span></label></div>
+    <div class="btns"><button class="btn keep" type="button" id="s-mqttFind"><svg class="i"><use href="#i-search"/></svg>Procurar servidores</button></div>
+    <div id="s-mqttFound" hidden></div>
+  </div>
+  <div class="card">
+    <div class="hd"><h3 class="sp">Home Assistant</h3><span class="chip ac">Descoberta automática</span></div>
+    <p class="dim">Com o servidor ligado, cada função aparece no Home Assistant como entidade, com o prefixo <span class="mono">homeassistant</span>. Não é preciso configurar nada em YAML.</p>
+  </div>
+  </div>
+</section>
 
-  <div class="sec">CÓPIA DE CONFIGURAÇÃO</div>
-  <div class="card">
-    <p class="note" style="margin:0 0 11px">
-      Cria uma cópia completa das funções, sensores, nomes, pinos, tempos, KNX e
-      programas de rega. Não inclui palavras-passe. Num equipamento de substituição,
-      configura primeiro a mesma rede Wi-Fi e a respetiva palavra-passe.
-    </p>
-    <div class="btns"><button class="btn" id="a-export">Exportar configuração</button></div>
-    <div class="field" style="margin:11px 0 0"><label>RESTAURAR DE UM FICHEIRO</label>
-      <input type="file" id="r-file" accept=".json,application/json"></div>
-    <div class="btns"><button class="btn" id="r-send">Aplicar configuração</button></div>
-    <div class="note" id="r-msg">Escolhe uma cópia JSON EasyIot da mesma variante de equipamento.</div>
-  </div>
-  </div>
-
-  <div class="system-pane" id="system-firmware" role="tabpanel">
-  <div class="sec">ATUALIZAR POR FICHEIRO</div>
-  <div class="card">
-    <p class="note" style="margin:0 0 11px">
-      Envia um <b>.bin</b> diretamente para o dispositivo, sem passar pela cloud — é a via
-      de recurso quando não há internet. Tem de ser a imagem da variante
-      <b id="u-mcu">—</b>: outra qualquer deixa o dispositivo inacessível e só se recupera
-      por cabo USB. Não desligues a corrente durante o envio.
-    </p>
-    <div class="btns" style="margin-bottom:11px">
-      <button class="btn" id="u-list">Ver versões disponíveis</button>
-    </div>
+<!-- ===== SISTEMA ===== -->
+<section id="s-sistema" aria-labelledby="h-sis">
+  <h1 id="h-sis">Sistema</h1><p class="lead">Firmware, cópias de segurança e manutenção.</p>
+  <div class="card idc" id="idc"><div class="hd"><span class="bdg on"><svg class="i"><use href="#i-cpu"/></svg></span><div class="sp"><div class="dim" style="font-size:12.5px;font-weight:700">Este equipamento</div><h3 style="font-size:22px;letter-spacing:-.03em;margin:0" id="id-label">—</h3></div><span class="chip ac mono" id="id-raw">—</span></div><dl class="kv c3" style="margin-top:14px"><div><dt>Chip</dt><dd id="id-chip">—</dd></div><div><dt>Firmware</dt><dd class="mono" id="id-fw">—</dd></div><div><dt>MAC</dt><dd class="mono" id="id-mac">—</dd></div></dl></div>
+  <div class="card"><h3>Identificação</h3><label class="f" style="margin-top:12px"><span>Nome do equipamento</span><input type="text" id="s-nodeId" maxlength="30" data-dirty="name"></label><small class="dim" id="s-name-dirty" hidden>O nome muda ao guardar; o endereço <span class="mono">.local</span> passa a usar o nome novo.</small></div>
+  <div class="card" id="fw">
+    <div class="hd"><h3 class="sp">Firmware</h3><span class="chip" id="fw-chip">—</span></div>
+    <dl class="kv"><div><dt>Instalado</dt><dd class="mono live" id="fw-inst">—</dd></div><div><dt>Disponível</dt><dd class="mono live" id="fw-avail">—</dd></div></dl>
+    <div class="note" id="u-avail"></div>
+    <div class="btns"><button class="btn keep" type="button" id="a-update">Procurar atualização</button><button class="btn g keep" type="button" id="u-list">Ver versões disponíveis</button></div>
     <div id="u-versions"></div>
-    <div class="field"><input type="file" id="u-file" accept=".bin"></div>
-    <div class="bar hide" id="u-bar"><i style="width:0%"></i></div>
-    <div class="btns" style="margin-top:10px"><button class="btn" id="u-send">Enviar firmware</button></div>
+    <div class="bar hide" id="ota-bar" role="progressbar" aria-label="Atualização" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+    <div class="note" id="ota-msg"></div>
+    <div class="drop"><svg class="i"><use href="#i-up"/></svg><b>Atualizar por ficheiro (.bin)</b><span>Funciona sem Internet. Tem de ser a imagem <b class="mono" id="u-mcu">—</b>: outra variante deixa o equipamento inacessível até ser recuperado por cabo USB.</span><input type="file" id="u-file" accept=".bin,application/octet-stream" class="file"><div class="bar hide" id="u-bar"><i></i></div><button class="btn s keep" type="button" id="u-send">Enviar ficheiro</button></div>
     <div class="note" id="u-msg"></div>
   </div>
-
-  <div class="sec">AÇÕES</div>
-  <div class="btns">
-    <button class="btn" id="a-reboot">Reiniciar</button>
-    <button class="btn" id="a-update">Procurar atualização</button>
-    <button class="btn d" id="a-defaults">Repor de origem</button>
+  <div class="card">
+    <h3>Cópia de segurança</h3><p class="dim">Funções, pinos, nomes e programas. Não inclui palavras-passe.</p>
+    <div class="btns"><button class="btn keep" type="button" id="a-export"><svg class="i"><use href="#i-down"/></svg>Exportar configuração</button></div>
+    <label class="f"><span>Restaurar de ficheiro</span><input type="file" id="r-file" accept=".json,application/json" class="file"></label>
+    <div class="btns"><button class="btn keep" type="button" id="r-send">Validar e aplicar</button></div>
+    <div class="note" id="r-msg">Escolhe uma cópia JSON EasyIot da mesma variante de equipamento.</div>
   </div>
-  <div class="note" id="u-avail"></div>
-  <div class="bar hide" id="ota-bar" role="progressbar" aria-label="Progresso da atualização" aria-valuemin="0" aria-valuemax="100"><i style="width:0"></i></div>
-  <div class="note" id="ota-msg"></div>
-  <div class="note">Repor de origem apaga tudo: funções, Wi-Fi e MQTT.</div>
+  <div class="card"><h3>Acesso ao painel</h3><div class="r2" style="margin-top:12px"><label class="f"><span>Utilizador</span><input type="text" id="s-apiUser" maxlength="31" autocomplete="off" data-dirty="api"></label><label class="f"><span>Palavra-passe</span><span class="pw-w"><input type="password" id="s-apiPw" maxlength="63" placeholder="•••••••• (mantida)" autocomplete="new-password" data-dirty="api"><button type="button" data-eye aria-label="Mostrar palavra-passe"><svg class="i"><use href="#i-eye"/></svg></button></span></label></div></div>
+  <div class="card" id="tpl-card"><h3>Predefinições</h3><p class="dim">Substituem a configuração de funções por um esquema pronto. Não afetam Wi-Fi nem MQTT. O equipamento reinicia.</p><div class="btns" id="tpl-btns"></div></div>
+  <div class="card status-card" id="d-links-card">
+    <div class="hd"><h3 class="sp">Ligações</h3></div>
+    <dl class="kv c3"><div><dt>Wi-Fi</dt><dd><span class="status-badge health-badge off" id="d-net-status">—</span></dd></div><div><dt>Cloud</dt><dd><span class="status-badge health-badge off" id="d-cloud">—</span></dd></div><div><dt>Relógio</dt><dd><span class="status-badge health-badge off" id="d-clock">—</span></dd></div></dl>
   </div>
-</div></div>
+  <div class="card" id="diag">
+    <div class="hd"><h3 class="sp">Diagnóstico</h3><button class="btn s g keep" type="button" id="d-devlog-copy"><svg class="i"><use href="#i-copy"/></svg>Copiar</button><button class="btn s g keep" type="button" id="d-devlog-refresh"><svg class="i"><use href="#i-refresh"/></svg>Ler</button></div>
+    <dl class="kv c3"><div><dt>Último arranque</dt><dd class="live" id="d-reset">—</dd></div><div><dt>Fragmentação</dt><dd class="mono live" id="d-frag">—</dd></div><div><dt>Maior bloco livre</dt><dd class="mono live" id="d-block">—</dd></div><div><dt>Firmware</dt><dd class="mono live" id="d-fw">—</dd></div><div><dt>Imagem</dt><dd class="mono live" id="d-sketch">—</dd></div><div><dt>Memória livre</dt><dd class="mono live" id="d-heap">—</dd></div></dl>
+    <svg class="spark" id="d-heap-spark" viewBox="0 0 200 40" preserveAspectRatio="none" role="img" aria-label="Memória livre"></svg>
+    <div class="hint">Memória livre · enquanto esta página está aberta</div>
+    <div class="log" id="d-devlog" aria-label="Registo do equipamento"></div>
+    <div class="hint">Eventos ao vivo</div>
+    <div class="log" id="d-log" aria-label="Eventos ao vivo"></div>
+  </div>
+  <div class="card risk"><h3>Zona de risco</h3><p class="dim">Estas ações interrompem o equipamento.</p>
+    <div class="btns"><button class="btn keep" type="button" data-act="reboot"><svg class="i"><use href="#i-power"/></svg>Reiniciar</button><button class="btn d keep" type="button" data-act="reset">Repor de origem…</button></div></div>
+</section>
 
-<div id="toast" role="status" aria-live="polite" aria-atomic="true">
-  <span id="toast-msg"></span>
-  <button id="toast-close" type="button" aria-label="Fechar notificação">&times;</button>
+<!-- ===== PINOS (pins.js, carregado ao abrir) ===== -->
+<section id="s-pins" aria-labelledby="h-pins">
+  <div id="pins-root"><div class="card"><div class="skel tile-skel"></div></div></div>
+</section>
+
+<!-- ===== FLAVOR (ecrã próprio do firmware: substitui o Início) ===== -->
+<section id="s-flavor" aria-label="Equipamento"><div id="flv"></div></section>
+</main>
 </div>
+</div>
+
+<nav class="tabbar" id="nav-tab" aria-label="Navegação"></nav>
+<div class="savebar" id="savebar" role="region" aria-label="Alterações por guardar"><span id="sv-t"></span><button class="btn g keep" type="button" id="sv-x">Descartar</button><button class="btn p keep" type="button" id="sv-s">Guardar</button></div>
+<div id="toast" role="status" aria-live="polite" aria-atomic="true"><span id="toast-msg"></span><button id="toast-close" type="button" aria-label="Fechar notificação"><svg class="i"><use href="#i-x"/></svg></button></div>
+
+<div class="ov" id="ov-more" role="dialog" aria-modal="true" aria-labelledby="om-t"><div class="box"><h3 id="om-t" style="font-size:20px">Mais</h3><nav class="more" id="nav-more"></nav><div class="btns"><button class="btn g keep" type="button" data-close style="flex:1">Fechar</button></div></div></div>
+<div class="ov" id="ov-rb" role="dialog" aria-modal="true" aria-labelledby="orb-t"><div class="box"><h3 id="orb-t" style="font-size:20px">Reiniciar o equipamento?</h3><p class="dim" style="margin-top:6px">Demora cerca de 20 s. As luzes e os estores mantêm o estado e os botões de parede continuam a funcionar.</p><div class="btns"><button class="btn g keep" type="button" data-close style="flex:1">Cancelar</button><button class="btn p keep" type="button" style="flex:1" id="a-reboot">Reiniciar</button></div></div></div>
+<div class="ov" id="ov-rs" role="dialog" aria-modal="true" aria-labelledby="ors-t"><div class="box"><h3 id="ors-t" style="font-size:20px">Repor de origem?</h3><p class="dim" style="margin-top:6px">Apaga <b>todas as funções, o Wi-Fi e o MQTT</b>. O equipamento volta ao modo de primeira configuração. Faz antes uma cópia de segurança.</p>
+  <label class="f"><span>Escreve <b class="mono">REPOR</b> para confirmar</span><input type="text" id="rsin" autocomplete="off" autocapitalize="characters"></label>
+  <div class="btns"><button class="btn g keep" type="button" data-close style="flex:1">Cancelar</button><button class="btn d keep" type="button" id="a-defaults" style="flex:1" disabled>Apagar tudo</button></div></div></div>
+<div class="ov full" id="rb-ov" role="alertdialog" aria-labelledby="rb-t"><div class="box"><div class="pr ind"><svg viewBox="0 0 120 120"><circle class="t" cx="60" cy="60" r="50" pathLength="100"/><circle class="p" cx="60" cy="60" r="50" pathLength="100"/></svg><span class="radar" style="margin:0;width:90px;height:90px"><span class="core" style="width:76px;height:76px"><svg><use href="#i-power"/></svg></span></span></div><h1 id="rb-t" style="font-size:26px">A reiniciar…</h1><p class="dim" id="rb-d">A aguardar que o equipamento volte. Esta página reabre sozinha.</p>
+  <ul class="steps"><li class="done"><svg class="i"><use href="#i-check"/></svg>Pedido enviado</li><li class="now" id="rb-s2"><span class="spin"></span>A aguardar resposta <span class="mono dim" id="rb-secs"></span></li><li id="rb-s3"><i class="o"></i>A abrir o painel</li></ul>
+  <div id="rb-fail" hidden><p class="note bad"><svg class="i"><use href="#i-alert"/></svg><span>O equipamento não voltou em 90 s. Pode ter mudado de endereço ou estar no modo de configuração (rede própria).</span></p><div class="btns" style="justify-content:center"><button class="btn p keep" type="button" id="rb-retry">Tentar outra vez</button><a class="btn keep" id="rb-local" href="/">Abrir o painel</a></div></div>
+  <div class="btns" style="justify-content:center"><button class="btn g keep" type="button" id="rb-close">Fechar e continuar offline</button></div></div></div>
 <script src="js/index.js?v=__ASSET_VERSION__"></script>
-<div class="rb-ov hide" id="rb-ov" role="alertdialog" aria-modal="true" aria-labelledby="rb-t" aria-describedby="rb-d">
-  <div class="rb-box">
-    <div class="rb-ring" aria-hidden="true"><svg viewBox="0 0 120 120"><circle class="t" cx="60" cy="60" r="50" pathLength="100"/><circle class="p" cx="60" cy="60" r="50" pathLength="100"/></svg></div>
-    <h2 id="rb-t">A reiniciar…</h2>
-    <p class="rb-dim" id="rb-d">A aguardar que o equipamento volte. Esta página reabre sozinha.</p>
-    <ul class="rb-steps" aria-live="polite">
-      <li class="done" id="rb-s1"><i class="o"></i>Pedido enviado</li>
-      <li class="now" id="rb-s2"><i class="o"></i>A aguardar resposta <span class="rb-dim" id="rb-secs"></span></li>
-      <li id="rb-s3"><i class="o"></i>A ler a configuração</li>
-    </ul>
-    <div class="rb-fail hide" id="rb-fail">
-      <p><b>Não voltou.</b> O equipamento ainda não respondeu. Se mudou de rede, procura-o na app ou no router.</p>
-      <div class="btns"><button class="btn p" id="rb-retry">Tentar outra vez</button><a class="btn" id="rb-local" href="#">Abrir</a></div>
-    </div>
-    <button class="btn link" id="rb-close">Fechar e continuar offline</button>
-  </div>
-</div>
 </body>
 </html>

@@ -4,6 +4,7 @@
 from pathlib import Path
 import re
 import unittest
+from panel_sources import panel_js
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,7 +14,7 @@ class WebUiFunctionStateContracts(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.css = (ROOT / "webpanel/css/styles.css").read_text(encoding="utf-8")
-        cls.js = (ROOT / "webpanel/js/index.js").read_text(encoding="utf-8")
+        cls.js = panel_js()
 
     def test_only_truthful_gpio_binary_drivers_receive_live_state(self) -> None:
         self.assertIn(
@@ -30,7 +31,7 @@ class WebUiFunctionStateContracts(unittest.TestCase):
         self.assertIn("!isVirtual(f)", helper.group("body"))
 
     def test_function_cards_keep_text_and_matching_edge(self) -> None:
-        self.assertIn(".feature-card.on { border-left-color: var(--grn); }", self.css)
+        self.assertIn(".bdg.on{", self.css)
         self.assertIn(".feature-state.off", self.css)
         self.assertIn(".feature-state.on", self.css)
         self.assertIn('badge.textContent = on ? "LIGADO" : "DESLIGADO";', self.js)
@@ -56,7 +57,7 @@ class WebUiFunctionStateContracts(unittest.TestCase):
         self.assertIn('api("/config?featureState=" + Date.now(), { cache: "no-store" })', refresh.group("body"))
         self.assertIn("applyFeatureState(fresh.id, fresh.state)", refresh.group("body"))
         self.assertNotIn("renderFeatures()", refresh.group("body"))
-        self.assertIn('if (tab.dataset.view === "features") refreshFeatureStates();', self.js)
+        self.assertIn('if (screen === "features") refreshFeatureStates();', self.js)
 
 
 if __name__ == "__main__":

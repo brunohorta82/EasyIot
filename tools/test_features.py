@@ -35,11 +35,12 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
 import check_flavor_symbols  # noqa: E402
+from panel_sources import panel_js
 
 MODULES = ["ACTUATORS", "KNX", "HAN", "IRRIGATION", "OLED", "PZEM", "SENSORS_BASIC", "SENSORS_I2C",
            "PRESENCE_LD", "LD2410", "TMF882X", "WATER_METER", "TOFSENSE"]
 LEGACY_FLAGS = {"OLED": "NO_OLED_DISPLAY"}
-GENERATED = {"IndexHtml.h", "IndexJs.h", "StylesMinCss.h", "Features.h"}
+GENERATED = {"IndexHtml.h", "IndexJs.h", "StylesMinCss.h", "PinsJs.h", "WizardJs.h", "Features.h"}
 
 
 def _read(*parts: str) -> str:
@@ -219,7 +220,7 @@ class FeatureSourceContracts(unittest.TestCase):
             self.assertEqual(token, module.lower(), module)
         self.assertIn('JsonArray modules = root[F("modules")].to<JsonArray>();', config)
         # Everything the panel or the symbol check names is a module /config lists.
-        panel = _read("webpanel", "js", "index.js")
+        panel = panel_js()
         for token in set(re.findall(r'\bm: "([a-z0-9_]+)"', panel)):
             self.assertIn(token, tokens.values(), token)
         self.assertIn('"modules", "firmware"', panel)  # never posted back
@@ -228,19 +229,17 @@ class FeatureSourceContracts(unittest.TestCase):
         self.assertEqual(set(check_flavor_symbols.MODULE_SYMBOLS), set(tokens.values()))
 
     def test_the_panel_offers_only_what_the_image_carries(self) -> None:
-        panel = _read("webpanel", "js", "index.js")
+        panel = panel_js()
         has = panel[panel.index("function hasModule(m)"):]
         has = has[:has.index("\n}\n")]
         # An older firmware lists no modules and carries them all.
         self.assertIn("return !mods || mods.indexOf(m) >= 0;", has)
-        fill = panel[panel.index("function fillNewFeatureForm()"):]
-        fill = fill[:fill.index("\n}\n")]
+        fill = panel[panel.index("  function offered()"):]
+        fill = fill[:fill.index("\n  }\n")]
         self.assertIn("hasModule(d.m)", fill)
-        self.assertIn('$("nf-card").classList.toggle("hide", !canAdd);', fill)
+        # Nothing this image can add: the assistant says so instead of a form that only fails.
+        self.assertIn("Este firmware não tem funções para adicionar.", panel)
         self.assertIn("hasModule(t.m)", panel)
-        html = _read("webpanel", "index.html")
-        self.assertIn('id="nf-sec"', html)
-        self.assertIn('id="nf-card"', html)
         # Every relay, light, cover, gate and valve driver needs the actuators.
         drivers = panel[panel.index("const DRIVERS = ["):panel.index("const DEYE_DRIVER")]
         for v in (1, 2, 3, 4, 5, 7, 8, 9, 10):

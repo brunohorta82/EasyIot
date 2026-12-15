@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from panel_sources import panel_js
 
 ROOT = Path(__file__).resolve().parent.parent
 TEST_SOURCE = ROOT / "tools" / "test_solarman_v5.cpp"
@@ -75,7 +76,7 @@ class DeyeDriverContracts(unittest.TestCase):
         cls.sensors = read("src", "Sensors.cpp")
         cls.sensor_header = read("include", "Sensors.h")
         cls.worker = read("src", "DeyeSolarman.cpp")
-        cls.panel = read("webpanel", "js", "index.js")
+        cls.panel = panel_js()
 
     def test_settings_survive_every_round_trip(self) -> None:
         # Host, serial and model cannot be rediscovered from the hardware; a

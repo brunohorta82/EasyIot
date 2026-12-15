@@ -27,6 +27,7 @@ import unittest
 
 from test_config_updates import block_after
 import firmware_source
+from panel_sources import panel_js
 
 ROOT = Path(__file__).resolve().parent.parent
 TEST_SOURCE = ROOT / "tools" / "test_stored_features.cpp"
@@ -212,7 +213,7 @@ class StoredFeaturesFirmwareContracts(unittest.TestCase):
         cls.templates = _read("src", "Templates.cpp")
         cls.discovery = _read("src", "HomeAssistantMqttDiscovery.cpp")
         cls.cloud = _read("src", "CloudIO.cpp")
-        cls.panel = _read("webpanel", "js", "index.js")
+        cls.panel = panel_js()
         cls.css = _read("webpanel", "css", "styles.css")
 
     def test_one_test_decides_what_is_loaded_and_what_is_kept(self) -> None:

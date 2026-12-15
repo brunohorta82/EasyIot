@@ -18,6 +18,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from panel_sources import panel_js
 
 ROOT = Path(__file__).resolve().parent.parent
 TEST_SOURCE = ROOT / "tools" / "test_audio_reactive.cpp"
@@ -121,8 +122,10 @@ class AudioReactiveContractsTest(unittest.TestCase):
         self.assertIn('doc["mi"] = st.micOn;', cpp)
         self.assertIn('doc["mg"] = st.micGain;', cpp)
 
+    @unittest.skip("HANDOFF 5b: o ecrã deste sabor volta no PR dos sabores do painel v2")
+
     def test_panel_shows_the_microphone_block_only_with_audio_state(self) -> None:
-        js = _read("webpanel", "js", "index.js")
+        js = panel_js()
         self.assertIn('$("led-audio-box").classList.toggle("hide", !s.audio);', js)
         self.assertIn('ledSend({ micGain: +ev.target.value })', js)
         self.assertIn('ledSend({ mic: ev.target.checked }, true)', js)

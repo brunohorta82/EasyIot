@@ -16,11 +16,12 @@ import importlib.util
 from pathlib import Path
 import re
 import unittest
+from panel_sources import panel_js
 
 ROOT = Path(__file__).resolve().parent.parent
 SERVER = (ROOT / "src" / "WebServer.cpp").read_text(encoding="utf-8")
 HTML = (ROOT / "webpanel" / "index.html").read_text(encoding="utf-8")
-JS = (ROOT / "webpanel" / "js" / "index.js").read_text(encoding="utf-8")
+JS = panel_js()
 
 
 def _converter():
@@ -37,7 +38,8 @@ class StaticCacheTests(unittest.TestCase):
 
     def test_headers_carry_the_tag_of_their_bytes(self) -> None:
         conv = _converter()
-        for header, name in (("IndexHtml.h", "index_html"), ("IndexJs.h", "index_js"), ("StylesMinCss.h", "styles_min_css")):
+        for header, name in (("IndexHtml.h", "index_html"), ("IndexJs.h", "index_js"), ("StylesMinCss.h", "styles_min_css"),
+                             ("PinsJs.h", "pins_js"), ("WizardJs.h", "wizard_js")):
             text = (ROOT / "include" / header).read_text(encoding="utf-8")
             body = text.split("PROGMEM = {", 1)[1].split("};", 1)[0]
             data = bytes(int(b, 16) for b in re.findall(r"0x([0-9a-f]{2})", body))

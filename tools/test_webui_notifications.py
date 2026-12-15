@@ -4,6 +4,7 @@
 from pathlib import Path
 import re
 import unittest
+from panel_sources import panel_js
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,7 +15,7 @@ class WebUiNotificationContracts(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.html = (ROOT / "webpanel/index.html").read_text(encoding="utf-8")
         cls.css = (ROOT / "webpanel/css/styles.css").read_text(encoding="utf-8")
-        cls.js = (ROOT / "webpanel/js/index.js").read_text(encoding="utf-8")
+        cls.js = panel_js()
 
     def test_notification_has_live_region_and_close_control(self) -> None:
         self.assertRegex(
@@ -53,8 +54,8 @@ class WebUiNotificationContracts(unittest.TestCase):
     def test_close_button_is_wired_without_removing_inline_errors(self) -> None:
         self.assertIn('$("toast-close").onclick = dismissToast;', self.js)
         self.assertIn('toast(configError(e), "err");', self.js)
-        self.assertIn('class="note" id="nf-msg"', self.html)
-        self.assertIn('class="note" id="irr-msg"', self.html)
+        # The assistant keeps its own inline error next to the step that failed.
+        self.assertIn('\'<div class="note bad">\' + ic("i-alert") + "<span>" + esc(W.err)', self.js)
 
 
 if __name__ == "__main__":

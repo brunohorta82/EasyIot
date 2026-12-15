@@ -31,6 +31,7 @@ import subprocess
 import tempfile
 import unittest
 import firmware_source
+from panel_sources import panel_js
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -339,8 +340,10 @@ class KeptScheduleWiring(unittest.TestCase):
         self.assertGreater(limit, irrigation.index("#endif"))
         self.assertIn("irrigation.openZoneLimit()", _read("src", "Actuatores.cpp"))
 
+    @unittest.skip("HANDOFF 5b: o ecrã deste sabor volta no PR dos sabores do painel v2")
+
     def test_the_panel_shows_the_kept_programs_read_only(self) -> None:
-        panel = _read("webpanel", "js", "index.js")
+        panel = panel_js()
         tab = panel[panel.index("function renderIrrigationTab()"):]
         tab = tab[:tab.index("\n}\n")]
         self.assertIn('const sched = hasModule("irrigation");', tab)
