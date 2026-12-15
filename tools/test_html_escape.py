@@ -52,17 +52,16 @@ class CaptiveEscapeContract(unittest.TestCase):
     def setUp(self) -> None:
         self.server = WEB_SERVER.read_text(encoding="utf-8")
 
-    def test_ssid_is_escaped_and_substituted_last(self) -> None:
+    def test_ssid_is_escaped(self) -> None:
         self.assertNotIn('item.replace("{v}", WiFi.SSID(', self.server)
-        self.assertIn("htmlEscapeAppend(ssidHtml, WiFi.SSID(indices[i]).c_str())", self.server)
-        block = self.server.split('String item = FPSTR(HTTP_ITEM);', 1)[1].split("scan += item;", 1)[0]
-        self.assertLess(block.index('item.replace("{i}"'), block.index('item.replace("{v}", ssidHtml)'))
-        self.assertLess(block.index('item.replace("{r}"'), block.index('item.replace("{v}", ssidHtml)'))
+        self.assertIn("htmlEscapeAppend(scan, ssid.c_str());", self.server)
 
-    def test_stored_name_is_escaped(self) -> None:
+    def test_stored_name_and_flavor_are_escaped(self) -> None:
         self.assertNotIn('form.replace("{n}", config.nodeId)', self.server)
         self.assertNotIn('String(config.nodeId) + ".local"', self.server)
-        self.assertIn("htmlEscapeAppend(nameHtml, config.nodeId)", self.server)
+        self.assertIn("htmlEscapeAppend(value, config.nodeId);", self.server)
+        self.assertIn("htmlEscapeAppend(value, firmwareFlavorLabel());", self.server)
+        self.assertIn("htmlEscapeAppend(value, firmwareFlavor());", self.server)
 
 
 if __name__ == "__main__":

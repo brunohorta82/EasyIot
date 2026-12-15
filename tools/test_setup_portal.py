@@ -23,7 +23,7 @@ LOGIC_SOURCE = ROOT / "src" / "SetupPortalLogic.cpp"
 PORTAL_SOURCE = ROOT / "src" / "SetupPortal.cpp"
 WEB_SERVER = ROOT / "src" / "WebServer.cpp"
 CORE_WIFI = ROOT / "src" / "CoreWiFi.cpp"
-CAPTIVE_HEADER = ROOT / "include" / "CaptivePortal.h"
+CAPTIVE_HEADER = ROOT / "webpanel" / "captive" / "portal.html"
 CONSTANTS = ROOT / "include" / "Constants.h"
 
 
@@ -96,7 +96,7 @@ class SetupPortalContracts(unittest.TestCase):
         handler = _block(self.server, "void handleRequest(AsyncWebServerRequest *request)")
         api = handler.index("setupApiHandleRequest(request)")
         self.assertLess(api, handler.index("waitBeginFeatureAccess"))
-        self.assertLess(api, handler.index("beginResponseStream"))
+        self.assertLess(api, handler.index("beginChunkedResponse"))
         self.assertIn("setupApiHandleBody(request, data, len, index, total);", self.server)
         captive = _block(self.server, "void setupCaptivePortal()")
         self.assertIn("setupPortalBegin();", captive)
@@ -113,9 +113,9 @@ class SetupPortalContracts(unittest.TestCase):
         self.assertEqual(members[-1], "LED_STRIP_BOARD")
 
     def test_template_names_match_the_html_select(self) -> None:
-        select = re.search(r"<select[^>]*name='t'[^>]*>(.*?)</select>", self.captive)
+        select = re.search(r'<select[^>]*name="t"[^>]*>(.*?)</select>', self.captive)
         self.assertIsNotNone(select)
-        options = dict(re.findall(r"<option value='(\d+)'>([^<]*)</option>", select.group(1)))
+        options = dict(re.findall(r'<option value="(\d+)">([^<]*)</option>', select.group(1)))
         enum = re.search(r"enum Template\s*\{(.*?)\};", self.constants, re.DOTALL)
         members = [m.strip() for m in enum.group(1).split(",") if m.strip()]
         table = re.search(r"kTemplateNames\[\] PROGMEM = \{(.*?)\};", self.portal, re.DOTALL)
@@ -130,8 +130,8 @@ class SetupPortalContracts(unittest.TestCase):
             self.assertEqual(strings[symbol], name, f"template {template_id}")
 
     def test_form_accepts_a_full_wpa2_password(self) -> None:
-        self.assertNotIn("maxlength='24'", self.captive)
-        self.assertEqual(self.captive.count("name='p' maxlength='63'"), 2)
+        self.assertNotIn('maxlength="24"', self.captive)
+        self.assertRegex(self.captive, r'<input id="p" name="p" type="password" maxlength="63"')
 
     def test_password_never_reaches_a_log(self) -> None:
         for line in re.findall(r"Log\.\w+\((.*?)\);", self.portal, re.DOTALL):

@@ -11,42 +11,36 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 CAPTIVE_HEADER = ROOT / "include" / "CaptivePortal.h"
+PORTAL_HTML = ROOT / "webpanel" / "captive" / "portal.html"
 WEB_SERVER = ROOT / "src" / "WebServer.cpp"
 CONFIG = ROOT / "src" / "ConfigOnofre.cpp"
 
 
 class CaptivePortalTests(unittest.TestCase):
-    def test_base_page_uses_one_small_buffer_and_compact_brand(self) -> None:
-        header = CAPTIVE_HEADER.read_text(encoding="utf-8")
+    def test_page_is_streamed_from_the_v2_template(self) -> None:
+        """The v2 page (~21 KB) is never assembled in RAM: a chunked response
+        copies it from flash a window at a time (CaptiveTemplate.h)."""
         server = WEB_SERVER.read_text(encoding="utf-8")
-
-        self.assertIn(
-            'beginResponseStream("text/html", 4096)',
-            server,
-        )
-        self.assertIn("FPSTR(HTTP_CAPTIVE_BODY_START)", server)
-        self.assertNotIn("FPSTR(HTTP_HEADER_END)", server)
-
-        match = re.search(
-            r"const char HTTP_CAPTIVE_BODY_START\[\] PROGMEM =\s*"
-            r"((?:\s*\"(?:[^\"\\]|\\.)*\")+)\s*;",
-            header,
-        )
-        self.assertIsNotNone(match)
-        fragments = re.findall(r'\"(?:[^\"\\]|\\.)*\"', match.group(1))
-        compact_brand = "".join(ast.literal_eval(fragment) for fragment in fragments)
-        self.assertLess(len(compact_brand), 1024)
-        self.assertIn("ONOFRE", compact_brand)
+        self.assertNotIn("beginResponseStream", server.split("class CaptiveRequestHandler", 1)[1].split("};", 1)[0])
+        self.assertIn("request->beginChunkedResponse(", server)
+        self.assertIn("captive::TemplateStream<String>", server)
+        self.assertIn('#include "CaptivePortalHtml.h"', server)
+        html = PORTAL_HTML.read_text(encoding="utf-8")
+        self.assertIn("ONOFRE", html)
 
     def test_han_image_records_its_only_template(self) -> None:
         """The HAN form has no template field, so setup must never ask for one.
 
         templateSelect() builds the meter but leaves templateId at NO_TEMPLATE;
         with that, every save from the HAN form was refused (400, empty page).
+        The v2 page hides the choice whenever a template is recorded.
         """
-        form = CAPTIVE_HEADER.read_text(encoding="utf-8")
-        han_form = form.split("#ifdef HAN_MODE", 1)[1].split("#else", 1)[0]
-        self.assertNotIn("name='t'", han_form)
+        server = WEB_SERVER.read_text(encoding="utf-8")
+        self.assertIn('page->set("TH", config.templateId == Template::NO_TEMPLATE ? String() : String(F(" hid")));', server)
+        html = PORTAL_HTML.read_text(encoding="utf-8")
+        self.assertIn('class="f{TH}" id="ft"', html)
+        # Never required: a hidden required select blocks the submit.
+        self.assertNotRegex(html, r"<select[^>]*name=\"t\"[^>]*required")
 
         config = CONFIG.read_text(encoding="utf-8")
         blocks = [
@@ -60,11 +54,11 @@ class CaptivePortalTests(unittest.TestCase):
         self.assertIn("loadTemplate(Template::HAN_MODULE)", stored_block)
 
     def test_all_captive_forms_submit_credentials_with_post(self) -> None:
-        source = CAPTIVE_HEADER.read_text(encoding="utf-8")
-        methods = re.findall(r"<form method='([^']+)' action='/'", source)
+        source = PORTAL_HTML.read_text(encoding="utf-8")
+        methods = re.findall(r'<form[^>]*method="([^"]+)" action="/"', source)
 
-        self.assertEqual(methods, ["post", "post"])
-        self.assertNotIn("method='get'", source)
+        self.assertEqual(methods, ["post"])
+        self.assertNotIn('method="get"', source)
 
     def test_configuration_mutation_requires_post(self) -> None:
         source = WEB_SERVER.read_text(encoding="utf-8")
@@ -93,8 +87,9 @@ class CaptivePortalTests(unittest.TestCase):
         source = WEB_SERVER.read_text(encoding="utf-8")
 
         self.assertIn('response->addHeader("Cache-Control", "no-store");', source)
-        self.assertIn("response->setCode(400);", source)
-        self.assertIn("response->print(FPSTR(HTTP_CAPTIVE_INVALID));", source)
+        self.assertIn("code = 400;", source)
+        self.assertIn("response->setCode(code);", source)
+        self.assertIn('page->set("RS", String(F("<style>#invalid{display:block}', source)
 
     def test_wifi_repair_preserves_an_existing_template(self) -> None:
         source = WEB_SERVER.read_text(encoding="utf-8")

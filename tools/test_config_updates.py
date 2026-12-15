@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG_HEADER = ROOT / "include" / "ConfigOnofre.h"
 CONFIG_SOURCE = ROOT / "src" / "ConfigOnofre.cpp"
 CONSTANTS_HEADER = ROOT / "include" / "Constants.h"
-CAPTIVE_PORTAL_HEADER = ROOT / "include" / "CaptivePortal.h"
+CAPTIVE_PORTAL_HEADER = ROOT / "webpanel" / "captive" / "portal.html"
 ACTUATOR_HEADER = ROOT / "include" / "Actuatores.h"
 ACTUATOR_SOURCE = ROOT / "src" / "Actuatores.cpp"
 SENSOR_HEADER = ROOT / "include" / "Sensors.h"
@@ -1125,7 +1125,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         self.assertEqual(water_id, 7)
 
         portal = firmware_source.read(CAPTIVE_PORTAL_HEADER)
-        self.assertIn(f"<option value='{water_id}'>", portal)
+        self.assertIn(f'<option value="{water_id}">', portal)
         self.assertRegex(self.panel, r"\{\s*v:\s*7\s*,\s*(?:m:\s*\"water_meter\"\s*,\s*)?n:\s*\"Contador de água\"")
 
     def test_web_requests_wait_for_the_lease_instead_of_failing_once(self) -> None:
@@ -1170,7 +1170,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             'config.waitBeginFeatureAccess("captive", kRequestLeaseWaitMs)',
             "config.featureAccessOwnerName()",
             "config.featureAccessHeldMs()",
-            "response->setCode(409);",
+            "request->beginResponse(409,",
         )
 
         busy = block_after(self.server, r"void\s+sendFeatureBusy\s*\(")
@@ -1779,13 +1779,16 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             captive_class,
             r"void\s+handleRequest\s*\(\s*AsyncWebServerRequest\s*\*request\s*\)",
         )
-        store = block_after(captive, r"if\s*\(\s*store\s*\)")
+        store = block_after(captive, r"else\s+if\s*\(\s*store\s*\)")
         self.assertIn("if (config.persist())", store)
-        self.assertIn("response->setCode(507);", store)
-        self.assertIn('response->addHeader("Connection", "close");', store)
-        self.assertIn("request->onDisconnect", store)
-        self.assertIn("config.requestRestart(", store)
+        self.assertIn("code = 507;", store)
         self.assertNotIn("config.endFeatureAccess();", store)
+        reply = captive.split("response->setCode(code);", 1)[1]
+        restart = block_after(reply, r"if\s*\(\s*store\s*\)")
+        self.assertIn('response->addHeader("Connection", "close");', restart)
+        self.assertIn("request->onDisconnect", restart)
+        self.assertIn("config.requestRestart(", restart)
+        self.assertNotIn("config.endFeatureAccess();", restart)
 
     def test_full_backup_is_non_secret_and_restore_is_server_validated(self) -> None:
         export = block_after(self.panel, r"function\s+exportConfig\s*\(")
