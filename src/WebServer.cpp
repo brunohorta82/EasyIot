@@ -22,6 +22,7 @@
 #if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "Boiler.h"
 #include "RoomThermostat.h"
+#include "HeatingScheduleJson.h"
 #endif
 #if defined(ESP32) && defined(ONOFRE_MOTOR)
 #include "OnofreMotor.h"
@@ -37,6 +38,25 @@
 #include "IndexJs.h"
 #include "PinsJs.h"
 #include "WizardJs.h"
+// Flavor screens: only those this build can show (see the routes below).
+#if defined(LED_STRIP) || defined(WITH_PANEL_HEAT) || defined(WITH_IRRIGATION) || defined(WITH_DEYE_SOLARMAN)
+#define EIOT_FLAVOR_SCREENS
+#endif
+#ifdef EIOT_FLAVOR_SCREENS
+#include "FlavorBaseJs.h"
+#endif
+#ifdef LED_STRIP
+#include "FlavorLedJs.h"
+#endif
+#ifdef WITH_PANEL_HEAT
+#include "FlavorHeatJs.h"
+#endif
+#ifdef WITH_IRRIGATION
+#include "FlavorIrrigationJs.h"
+#endif
+#ifdef WITH_DEYE_SOLARMAN
+#include "FlavorDeyeJs.h"
+#endif
 #if defined(ESP32) && defined(ONOFRE_MOTOR)
 #include "FlavorMotorJs.h"
 #endif
@@ -1076,6 +1096,44 @@ void loadWebPanel()
     if (!authorizeRequest(request))
       return;
     sendStaticAsset(request, "application/javascript", wizard_js, sizeof(wizard_js), wizard_js_etag); });
+  // The device's own screens (Fita LED, Caldeira, Clima, Rega, Inversor), loaded
+  // when one is opened, after flavor-base.js (their shared helpers and styles).
+  // Only the ones this build can show are carried; the ESP8266 carries none.
+#ifdef EIOT_FLAVOR_SCREENS
+  server.on(ROUTE("/js/flavor-base.js"), HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    sendStaticAsset(request, "application/javascript", flavor_base_js, sizeof(flavor_base_js), flavor_base_js_etag); });
+#endif
+#ifdef LED_STRIP
+  server.on(ROUTE("/js/flavor-led.js"), HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    sendStaticAsset(request, "application/javascript", flavor_led_js, sizeof(flavor_led_js), flavor_led_js_etag); });
+#endif
+#ifdef WITH_PANEL_HEAT
+  server.on(ROUTE("/js/flavor-heat.js"), HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    sendStaticAsset(request, "application/javascript", flavor_heat_js, sizeof(flavor_heat_js), flavor_heat_js_etag); });
+#endif
+#ifdef WITH_IRRIGATION
+  server.on(ROUTE("/js/flavor-irrigation.js"), HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    sendStaticAsset(request, "application/javascript", flavor_irrigation_js, sizeof(flavor_irrigation_js), flavor_irrigation_js_etag); });
+#endif
+#ifdef WITH_DEYE_SOLARMAN
+  server.on(ROUTE("/js/flavor-deye.js"), HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    sendStaticAsset(request, "application/javascript", flavor_deye_js, sizeof(flavor_deye_js), flavor_deye_js_etag); });
+#endif
 #if defined(ESP32) && defined(ONOFRE_MOTOR)
   // The Motor flavor screen: only the motor build carries it.
   server.on(ROUTE("/js/flavor-motor.js"), HTTP_GET, [](AsyncWebServerRequest *request)
@@ -1092,6 +1150,51 @@ void loadWebPanel()
       return;
     sendStaticAsset(request, "text/css", styles_min_css, sizeof(styles_min_css), styles_min_css_etag); });
 }
+
+#if defined(ESP32) && defined(BOILER_SUPPORT)
+// Mode and schedule (BRIEF §13.11): 400 malformed, 403 {"owner"} on the
+// follower, 422 auto where there is no schedule. True when the body may be queued.
+static bool heatSetAllowed(AsyncWebServerRequest *request, JsonVariant &json, bool owner, bool schedAvail, bool boilerSide)
+{
+  const int code = heating::checkCommand(json, heating::kRoomRanges, owner, schedAvail);
+  if (code == 0)
+    return true;
+  if (code == 403)
+  {
+    AsyncJsonResponse *response = errorResponse(F("Managed by the other device"), 403);
+    response->getRoot()[F("owner")] = boilerSide ? F("thermostat") : F("boiler");
+    response->setLength();
+    request->send(response);
+  }
+  else
+    request->send(errorResponse(code == 422 ? F("No schedule without a thermostat") : F("Invalid mode or targets"), code));
+  return false;
+}
+
+// Which schedule /schedule means: ?dev=boiler|thermostat, otherwise this board's
+// thermostat when it is one, else its boiler.
+static bool scheduleIsBoiler(AsyncWebServerRequest *request)
+{
+  if (request->hasParam(F("dev")))
+    return request->getParam(F("dev"))->value() == F("boiler");
+  return config.templateId != Template::THERMOSTAT;
+}
+
+static void scheduleReply(AsyncWebServerRequest *request, int code, const __FlashStringHelper *key, long value, const char *error = nullptr)
+{
+  AsyncJsonResponse *response = new AsyncJsonResponse();
+  JsonVariant &root = response->getRoot();
+  if (key)
+    root[key] = value;
+  if (code == 200)
+    root[F("applied")] = false;
+  if (error)
+    root[F("error")] = error;
+  response->setCode(code);
+  response->setLength();
+  request->send(response);
+}
+#endif
 
 void loadAPI()
 {
@@ -1473,6 +1576,36 @@ void loadAPI()
      old paths are therefore registered here, ahead of it, pointing at the right
      code. Order is the mechanism: the server takes the first handler that accepts
      the request. */
+#ifdef WITH_IRRIGATION
+  // "Regar agora" with a duration: one zone, {"zone":"<uniqueId>","minutes":1..240}.
+  // 400 for a bad body, 404 when the zone is not a garden valve; otherwise the
+  // irrigation body, "running.manual" true. Only images with the scheduler.
+  server.addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/irrigation/zone"), [](AsyncWebServerRequest *request, JsonVariant json)
+                                                    {
+    if (!authorizeRequest(request))
+      return;
+    const char *zone = json[F("zone")] | "";
+    const long minutes = json[F("minutes")] | 0L;
+    if (zone[0] == 0 || minutes < 1 || minutes > kMaxZoneRunMinutes)
+    {
+      request->send(errorResponse(F("zone and minutes (1-240) required"), 400));
+      return;
+    }
+    if (!config.waitBeginFeatureAccess("web", kRequestLeaseWaitMs))
+    {
+      sendFeatureBusy(request);
+      return;
+    }
+    AsyncJsonResponse *response = new AsyncJsonResponse();
+    JsonVariant &root = response->getRoot();
+    const bool started = irrigation.runZone(zone, (uint16_t)minutes);
+    irrigation.jsonBody(root);
+    config.endFeatureAccess();
+    if (!started)
+      response->setCode(404);
+    response->setLength();
+    request->send(response); }));
+#endif
   server.on(ROUTE("/irrigation/stop"), HTTP_POST, irrigationStopHandler);
   server.on(ROUTE("/irrigation/stop"), HTTP_GET, irrigationStopHandler);
   server.addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/irrigation/run"), irrigationRunHandler));
@@ -1742,9 +1875,75 @@ void loadAPI()
     response->setLength();
     request->send(response); });
 
+  // Weekly schedule (BRIEF §13.11). GET {"rev","step","days"}; POST
+  // {"baseRev","days"} -> 200 {"rev","applied":false} | 409 {"rev"} | 422 {"error"}
+  // | 403 {"owner"}. The write is queued to the module's loop, like /set.
+  server.on(ROUTE("/schedule"), HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    const bool boiler = scheduleIsBoiler(request);
+    if (boiler ? !boilerIsCreated() : config.templateId != Template::THERMOSTAT)
+    {
+      request->send(errorResponse(F("No schedule on this device"), 404));
+      return;
+    }
+    AsyncJsonResponse *response = new AsyncJsonResponse();
+    JsonVariant &root = response->getRoot();
+    if (boiler)
+      boilerScheduleJson(root);
+    else
+      thermostatScheduleJson(root);
+    response->setLength();
+    request->send(response); });
+  server.addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/schedule"), [](AsyncWebServerRequest *request, JsonVariant json)
+                                                    {
+    if (!authorizeRequest(request))
+      return;
+    const bool boiler = scheduleIsBoiler(request);
+    if (boiler ? !boilerIsCreated() : config.templateId != Template::THERMOSTAT)
+    {
+      request->send(errorResponse(F("No schedule on this device"), 404));
+      return;
+    }
+    if (!(boiler ? boilerHeatOwner() : thermostatHeatOwner()))
+    {
+      AsyncJsonResponse *response = errorResponse(F("Managed by the other device"), 403);
+      response->getRoot()[F("owner")] = boiler ? F("thermostat") : F("boiler");
+      response->setLength();
+      request->send(response);
+      return;
+    }
+    if (boiler && !boilerScheduleAvailable())
+    {
+      scheduleReply(request, 422, nullptr, 0, "sem termóstato não há horário");
+      return;
+    }
+    heating::Day days[7];
+    char err[64];
+    if (!heating::parseDays(json[F("days")], days, err, sizeof(err)))
+    {
+      scheduleReply(request, 422, nullptr, 0, err);
+      return;
+    }
+    const uint16_t rev = boiler ? boilerScheduleRev() : thermostatScheduleRev();
+    if (!json[F("baseRev")].is<long>() || json[F("baseRev")].as<long>() != (long)rev)
+    {
+      scheduleReply(request, 409, F("rev"), rev);
+      return;
+    }
+    if (!(boiler ? boilerQueueCommand(json) : thermostatQueueCommand(json)))
+    {
+      request->send(errorResponse(F("Busy or schedule too large"), 503));
+      return;
+    }
+    scheduleReply(request, 200, F("rev"), (long)(uint16_t)(rev + 1)); }));
+
   server.addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/boiler/set"), [](AsyncWebServerRequest *request, JsonVariant json)
                                                     {
     if (!authorizeRequest(request))
+      return;
+    if (!heatSetAllowed(request, json, boilerHeatOwner(), boilerScheduleAvailable(), true))
       return;
     if (!boilerQueueCommand(json))
     {
@@ -1806,6 +2005,8 @@ void loadAPI()
   server.addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/thermostat/set"), [](AsyncWebServerRequest *request, JsonVariant json)
                                                     {
     if (!authorizeRequest(request))
+      return;
+    if (!heatSetAllowed(request, json, thermostatHeatOwner(), true, false))
       return;
     if (!thermostatQueueCommand(json))
     {

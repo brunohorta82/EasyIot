@@ -168,8 +168,16 @@ class MotorPanelContractTest(unittest.TestCase):
     def test_panel_knows_the_flavor(self) -> None:
         js = _read("webpanel", "js", "index.js")
         self.assertIn('motor: ["Motor", "i-gate"]', js)
-        self.assertRegex(js, r'const FLAVOR_FILES = \[[^\]]*"motor"')
-        self.assertIn("config.motorSupport === true", js)
+        self.assertIn('motor: "flavor-motor"', js)
+        self.assertIn('name === "motor" ? []', js)  # no flavor-base: the motor file is self-contained
+        # The firmware names the motor in flavorUi, only in the motor build.
+        cfg = _read("src", "ConfigOnofre.cpp")
+        mask = cfg[cfg.index("uint8_t flavorUiMask()"):]
+        mask = mask[:mask.index("\n}\n")]
+        self.assertIn(GUARD + "\n  // The Onofre Motor build exists for the motor", mask)
+        self.assertIn("mask |= kFlavorUiMotor;", mask)
+        names = cfg[cfg.index("void flavorUiJson(JsonArray out, uint8_t mask)"):]
+        self.assertIn(GUARD + "\n  if (mask & kFlavorUiMotor)\n    out.add(F(\"motor\"));", names)
         flavor = _read("webpanel", "js", "flavor-motor.js")
         self.assertIn('E.registerFlavor("motor"', flavor)
         for route in ("/motor/state", "/motor/set", "/motor/pins", "/motor/create", "/motor/remove"):

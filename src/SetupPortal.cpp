@@ -249,6 +249,7 @@ void handleInfo(AsyncWebServerRequest *request)
   strlcpy(chipId, config.chipId, sizeof(chipId));
   strlcpy(nodeId, config.nodeId, sizeof(nodeId));
   const int templateId = config.templateId;
+  const uint8_t flavorUi = flavorUiMask();
   config.endFeatureAccess();
 
   JsonDocument doc;
@@ -258,6 +259,7 @@ void handleInfo(AsyncWebServerRequest *request)
   doc[JSON_KEY("flavor")] = firmwareFlavor();
   doc[JSON_KEY("flavorLabel")] = firmwareFlavorLabel();
   doc[JSON_KEY("chip")] = chipFamilyName();
+  flavorUiJson(doc[JSON_KEY("flavorUi")].to<JsonArray>(), flavorUi);
   doc[JSON_KEY("model")] = JSON_PGM(templateName(templateId));
   doc[JSON_KEY("mac")] = WiFi.macAddress();
   doc[JSON_KEY("name")] = nodeId;

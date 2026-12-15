@@ -39,6 +39,9 @@ jobs:
           # Onofre Motor (DC gate motor on a BTS7960): ESP32-WROOM 4 MB, same layout as
           # ESP32_4M, but its own variant so a motor board never takes the generic image.
           - { env: ESP32_MOTOR_RELEASE,      mcu: ESP32-MOTOR,     chip: esp32,   flash_size: 4MB }
+          # Onofre Caldeira / Termóstato: ESP32-WROOM 4 MB, same layout as ESP32_4M, but
+          # its own variant: it carries the boiler's panel screens, the 4 MB image does not.
+          - { env: ESP32_BOILER_RELEASE,     mcu: ESP32-BOILER,    chip: esp32,   flash_size: 4MB }
           - { env: ESP32C3_HAN,              mcu: ESP32-C3-HAN,    chip: esp32c3, flash_size: 4MB }
           # The Deye bridge (Bluetooth to the inverter's stick) on an 8 MB C6, set up from
           # the app over Bluetooth. Its own partition table, so it may only ever be handed

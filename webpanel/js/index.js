@@ -1211,20 +1211,32 @@ const FLAVORS = {
   led: ["Fita LED", "i-strip"], boiler: ["Caldeira", "i-flame"], thermostat: ["Clima", "i-temp"],
   irrigation: ["Rega", "i-drop"], deye: ["Inversor", "i-sun"], motor: ["Motor", "i-gate"],
 };
-/* Flavor screens this build of the panel carries as /js/flavor-<name>.js. The
-   flavors PR fills this in (and adds the routes); until then a flavor device
-   shows the generic Início under the flavor's name. */
-const FLAVOR_FILES = ["motor"];
+/* Flavor screens this build of the panel carries, and the /js/ file each one
+   lives in (after flavor-base.js, the shared helpers and styles). The firmware
+   only routes the files its build needs; a flavor without a file shows the
+   generic Início under the flavor's name. */
+const FLAVOR_FILES = { led: "flavor-led", boiler: "flavor-heat", thermostat: "flavor-heat", irrigation: "flavor-irrigation", deye: "flavor-deye", motor: "flavor-motor" };
+function loadFlavor(name) {
+  // The strip and the boiler reuse the assistant's pin and KNX helpers.
+  // The motor screen carries its own styles and helpers: no flavor-base.
+  const deps = name === "motor" ? [] : [loadScript("flavor-base")];
+  if (name === "led" || name === "boiler") deps.push(loadScript("wizard"));
+  return Promise.all(deps).then(() => loadScript(FLAVOR_FILES[name]));
+}
 const EIOT = window.EIOT = window.EIOT || { flavors: {} };
 
 /* Which flavor screens this device shows: "flavorUi" from /config (firmware
-   9.272+). An older firmware does not say, and gets the generic Início. */
+   9.272+). An older firmware does not say; guess from what it has set up. */
 function deviceFlavors() {
-  let list = Array.isArray(config.flavorUi) ? config.flavorUi : [];
-  // The Onofre Motor build (ONOFRE_MOTOR) says "motorSupport": its screen shows
-  // even before the motor is set up, so the empty state offers the first step.
-  if (config.motorSupport === true && list.indexOf("motor") < 0) list = list.concat("motor");
-  return list.filter((f) => FLAVORS[f]);
+  if (Array.isArray(config.flavorUi)) return config.flavorUi.filter((f) => FLAVORS[f]);
+  const feats = config.features || [];
+  const list = [];
+  if (config.ledStrip) list.push("led");
+  if (config.boiler) list.push("boiler");
+  else if (config.boilerSupport && Number(config.templateId) === 10) list.push("thermostat");
+  if (feats.some((f) => f.driver === "GARDEN_VALVE")) list.push("irrigation");
+  if (feats.some((f) => isDeye(f))) list.push("deye");
+  return list;
 }
 function navItems() {
   const fl = deviceFlavors();
@@ -1334,9 +1346,14 @@ function showFlavor(name) {
   if (mountedFlavor && mountedFlavor !== name && EIOT.flavors[mountedFlavor] && EIOT.flavors[mountedFlavor].unmount) EIOT.flavors[mountedFlavor].unmount();
   const mod = EIOT.flavors[name];
   if (mod) { mountedFlavor = name; mod.mount(el, EIOT.ctx()); return; }
-  if (FLAVOR_FILES.indexOf(name) >= 0) {
+  // Hand the dashboard body back if the generic fallback had borrowed it.
+  const db = $("s-dashboard-body");
+  if (db && el.contains(db)) $("s-dashboard").appendChild(db);
+  if (FLAVOR_FILES[name]) {
+    mountedFlavor = null;
     el.innerHTML = '<div class="card"><div class="skel tile-skel"></div></div>';
-    loadScript("flavor-" + name).catch(() => { el.innerHTML = loadFailCard("flavor-" + name); });
+    const fail = () => { if (activeFlavor === name) el.innerHTML = loadFailCard(FLAVOR_FILES[name]); };
+    loadFlavor(name).then(() => { if (!EIOT.flavors[name]) { delete lazy[FLAVOR_FILES[name]]; fail(); } }).catch(fail);
     return;
   }
   // No screen of its own yet: the dashboard content, titled with the flavor.
@@ -1675,6 +1692,14 @@ function renderAll() {
   if (screen === "flavor") showFlavor(activeFlavor);
 }
 
+/* First run of a strip whose firmware asks for it: the LED file's questions. */
+let ledWizardShown = false;
+function ledWizardMaybe() {
+  if (ledWizardShown || config.ledSupport !== true || !config.ledStrip || config.ledSetupDone !== false) return;
+  ledWizardShown = true;
+  loadFlavor("led").then(() => ledWizardOpen()).catch(() => { ledWizardShown = false; });
+}
+
 /* ---------------- load ---------------- */
 async function load() {
   setState("loading");
@@ -1698,6 +1723,7 @@ async function load() {
   fillSystem();
   show();
   renderAll();
+  ledWizardMaybe();
   return true;
 }
 
@@ -1846,9 +1872,10 @@ function connectEvents() {
   });
   // Every feature publishes its state under its own id.
   source.onmessage = () => {};
-  // A flavor with live state of its own (the motor) sends it as an event named
-  // after the flavor; the mounted flavor screen gets it through event(name, data).
-  Object.keys(FLAVORS).forEach((f) => source.addEventListener(f, (e) => {
+  // The motor sends its live state as an event named "motor"; the mounted Motor
+  // screen gets it through event(name, data). The other flavors follow their
+  // features' own events.
+  ["motor"].forEach((f) => source.addEventListener(f, (e) => {
     const mod = screen === "flavor" && activeFlavor === f && EIOT.flavors[f];
     if (mod && mod.event) mod.event(f, e.data);
   }));

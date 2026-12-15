@@ -40,7 +40,7 @@ from panel_sources import panel_js
 MODULES = ["ACTUATORS", "KNX", "HAN", "IRRIGATION", "OLED", "PZEM", "SENSORS_BASIC", "SENSORS_I2C",
            "PRESENCE_LD", "LD2410", "TMF882X", "WATER_METER", "TOFSENSE"]
 LEGACY_FLAGS = {"OLED": "NO_OLED_DISPLAY"}
-GENERATED = {"IndexHtml.h", "IndexJs.h", "StylesMinCss.h", "PinsJs.h", "WizardJs.h", "Features.h"}
+GENERATED = {"IndexHtml.h", "IndexJs.h", "StylesMinCss.h", "PinsJs.h", "WizardJs.h", "FlavorBaseJs.h", "FlavorLedJs.h", "FlavorHeatJs.h", "FlavorIrrigationJs.h", "FlavorDeyeJs.h", "Features.h"}
 
 
 def _read(*parts: str) -> str:

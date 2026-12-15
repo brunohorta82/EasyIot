@@ -62,6 +62,17 @@
 #if defined(ESP32) && !defined(NO_DEYE_SOLARMAN)
 #define WITH_DEYE_SOLARMAN
 #endif
+// WITH_PANEL_HEAT  the panel's «Caldeira» and «Clima» screens (/js/flavor-heat.js,
+//                  15 KB). On every build with the boiler and room thermostat,
+//                  except one that says -D NO_PANEL_HEAT: the generic 4 MB image
+//                  keeps the boiler logic (a board already running it keeps
+//                  working after an update) but has no room for the screens; there
+//                  the boiler and the thermostat show on the generic Início. The
+//                  boiler's own image (ESP32_BOILER_RELEASE) carries them.
+#if defined(ESP32) && defined(BOILER_SUPPORT) && !defined(NO_PANEL_HEAT)
+#define WITH_PANEL_HEAT
+#endif
+
 #if defined(DEYE_BLE_SUPPORT) && defined(NO_DEYE_SOLARMAN)
 #error "DEYE_BLE_SUPPORT shares the Wi-Fi poller's types: it cannot be built with NO_DEYE_SOLARMAN"
 #endif
