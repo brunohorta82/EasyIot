@@ -1,4 +1,5 @@
-#ifdef ESP32
+#include "Features.h"
+#ifdef WITH_DEYE_SOLARMAN
 #include "DeyeSolarman.h"
 #include <Arduino.h>
 #include <ArduinoJson.h>

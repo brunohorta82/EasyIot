@@ -4,7 +4,7 @@
 #include "ConfigOnofre.h"
 #include "Irrigation.h"
 #include "LedStrip.h"
-#ifdef ESP32
+#ifdef WITH_DEYE_SOLARMAN
 #include "SolarmanV5.h"
 #endif
 #if defined(ESP32) && defined(BOILER_SUPPORT)
@@ -88,7 +88,7 @@ void createHaSwitch(Actuator &sw)
   doc.clear();
 }
 
-#ifdef ESP32
+#ifdef WITH_DEYE_SOLARMAN
 namespace
 {
 // Home Assistant entities of a Deye inverter feature (DEYE_SOLARMAN and
@@ -842,7 +842,7 @@ void addToHomeAssistant(Sensor &s)
 #endif
     break;
 #endif
-#ifdef ESP32
+#ifdef WITH_DEYE_SOLARMAN
 #ifdef DEYE_BLE_SUPPORT
   case DEYE_BLE: // the same payload as the Wi-Fi reader
 #endif

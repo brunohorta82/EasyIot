@@ -42,7 +42,7 @@ enum SensorDriver
 
 };
 
-#ifdef ESP32
+#ifdef WITH_DEYE_SOLARMAN
 namespace deye
 {
 struct PollResult;
@@ -213,7 +213,7 @@ public:
 #ifdef DEYE_BLE_SUPPORT
     case DEYE_BLE:
 #endif
-#ifdef ESP32
+#ifdef WITH_DEYE_SOLARMAN
     case DEYE_SOLARMAN:
 #endif
       break;
@@ -569,6 +569,8 @@ public:
   /** The inverter's serial number, read once (DEYE_SOLARMAN and DEYE_BLE),
    *  so the cloud can attach this board to the inverter it already knows. */
   char deyeInverterSerial[11] = {0};
+#endif
+#ifdef WITH_DEYE_SOLARMAN
   /** Hands a poll to the worker or publishes the one that finished. */
   void deyeSolarmanLoop();
   void publishDeyeState(const deye::PollResult &result);
