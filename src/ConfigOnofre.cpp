@@ -3189,6 +3189,7 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
   root[F("flavor")] = firmwareFlavor();
   root[F("flavorLabel")] = firmwareFlavorLabel();
   root[F("chip")] = chipFamilyName();
+  flavorUiJson(root[F("flavorUi")].to<JsonArray>(), flavorUiMask());
   root[F("mac")] = WiFi.macAddress();
   if (allFields)
     root[F("signal")] = WiFi.RSSI();
@@ -3627,4 +3628,51 @@ bool offeredPin(unsigned gpio, bool *inputOnly)
     }
 #endif
   return false;
+}
+
+// The flavor screens panel v2 puts in its tab bar (one tab each, the first in
+// place of «Início»). A build that exists for one flavor shows it even before
+// it is set up, so its empty state can offer the first step: the SP803E (strip
+// pin fixed by the build), the irrigation controller, the Deye BLE bridge. On a
+// general build a flavor appears once configured. The panel only fetches the
+// flavor files named here, and the device only serves the ones it carries.
+uint8_t flavorUiMask()
+{
+  uint8_t mask = 0;
+#ifdef LED_STRIP
+  if (ledStripCreated() || ledStripBoardPin() >= 0)
+    mask |= kFlavorUiLed;
+#endif
+#if defined(ESP32) && defined(BOILER_SUPPORT)
+  if (boilerIsCreated())
+    mask |= kFlavorUiBoiler;
+  if (config.templateId == Template::THERMOSTAT)
+    mask |= kFlavorUiThermostat;
+#endif
+#ifdef WITH_IRRIGATION
+  mask |= kFlavorUiIrrigation;
+#endif
+#ifdef WITH_DEYE_SOLARMAN
+#ifdef DEYE_BLE_SUPPORT
+  mask |= kFlavorUiDeye;
+#endif
+  for (const auto &s : config.sensors)
+    if (Sensor::isPinless(s.driver))
+      mask |= kFlavorUiDeye;
+#endif
+  return mask;
+}
+
+void flavorUiJson(JsonArray out, uint8_t mask)
+{
+  if (mask & kFlavorUiLed)
+    out.add(F("led"));
+  if (mask & kFlavorUiBoiler)
+    out.add(F("boiler"));
+  if (mask & kFlavorUiThermostat)
+    out.add(F("thermostat"));
+  if (mask & kFlavorUiIrrigation)
+    out.add(F("irrigation"));
+  if (mask & kFlavorUiDeye)
+    out.add(F("deye"));
 }

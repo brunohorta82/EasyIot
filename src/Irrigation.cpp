@@ -213,6 +213,8 @@ void Irrigation::jsonBody(JsonVariant &irr)
   {
     JsonObject run = irr["running"].to<JsonObject>();
     run["programId"] = p->id;
+    if (runningProgram == kManualRun)
+      run["manual"] = true; // a single zone started with a duration (runZone)
     // The first open zone stays at the top level as a single zone plus a single
     // countdown: panels and apps written before concurrency read exactly that,
     // and an update that blanked their status card would be a regression.
@@ -288,6 +290,21 @@ bool Irrigation::command(const char *payload)
     runProgram((uint8_t)programId);
     return true;
   }
+  if (strncmp(payload, "ZONE:", 5) == 0)
+  {
+    // ZONE:<uniqueId>:<minutes>
+    const char *id = payload + 5;
+    const char *sep = strrchr(id, ':');
+    if (sep == nullptr || sep == id || (size_t)(sep - id) >= sizeof(IrrigationZone::uniqueId))
+      return false;
+    char zone[sizeof(IrrigationZone::uniqueId)];
+    memcpy(zone, id, sep - id);
+    zone[sep - id] = 0;
+    const long minutes = atol(sep + 1);
+    if (minutes < 1 || minutes > kMaxZoneRunMinutes)
+      return false;
+    return runZone(zone, (uint16_t)minutes);
+  }
   if (strncmp(payload, "MAX:", 4) == 0)
   {
     const long wanted = atol(payload + 4);
@@ -305,6 +322,10 @@ bool Irrigation::command(const char *payload)
 
 const IrrigationProgram *Irrigation::running() const
 {
+#ifdef WITH_IRRIGATION
+  if (runningProgram == kManualRun)
+    return &manualRun;
+#endif
   if (runningProgram < 0 || (size_t)runningProgram >= programs.size())
     return nullptr;
   return &programs[runningProgram];
@@ -460,6 +481,27 @@ bool Irrigation::runProgram(uint8_t programId)
   return false;
 }
 
+bool Irrigation::runZone(const char *uniqueId, uint16_t minutes)
+{
+  if (uniqueId == nullptr || minutes < 1 || minutes > kMaxZoneRunMinutes)
+    return false;
+  if (findZone(uniqueId) == nullptr)
+    return false;
+  if (isRunning())
+    stop();
+  manualRun = IrrigationProgram();
+  manualRun.id = 0;
+  IrrigationZone z;
+  strlcpy(z.uniqueId, uniqueId, sizeof(z.uniqueId));
+  z.minutes = minutes;
+  manualRun.zones.push_back(z);
+  runningProgram = kManualRun;
+  active.clear();
+  nextZone = 0;
+  startPendingZones();
+  return isRunning();
+}
+
 void Irrigation::loop()
 {
   if (isRunning())
@@ -586,6 +628,8 @@ bool Irrigation::update(JsonObject &) { return false; }
 bool Irrigation::command(const char *) { return false; }
 
 bool Irrigation::runProgram(uint8_t) { return false; }
+
+bool Irrigation::runZone(const char *, uint16_t) { return false; }
 
 void Irrigation::loop() {}
 

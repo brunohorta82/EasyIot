@@ -417,5 +417,18 @@ private:
 const char *firmwareFlavor();
 const char *firmwareFlavorLabel();
 const char *chipFamilyName();
+/** Which flavor screens this device shows (panel v2, "flavorUi" in /config and
+    /api/info): bit per flavor, read under the feature lease. */
+enum FlavorUiBit : uint8_t
+{
+  kFlavorUiLed = 1,
+  kFlavorUiBoiler = 2,
+  kFlavorUiThermostat = 4,
+  kFlavorUiIrrigation = 8,
+  kFlavorUiDeye = 16,
+};
+uint8_t flavorUiMask();
+/** The mask as names, in tab order: led, boiler, thermostat, irrigation, deye. */
+void flavorUiJson(JsonArray out, uint8_t mask);
 /** True when this build offers the GPIO; inputOnly tells an input-only pin. */
 bool offeredPin(unsigned gpio, bool *inputOnly);
