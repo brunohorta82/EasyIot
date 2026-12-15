@@ -26,11 +26,11 @@
 #include "DeviceLog.h"
 #include "StoredFeatures.h"
 #include "FeatureOutputs.h"
-#ifdef ESP32
+#ifdef WITH_DEYE_SOLARMAN
 #include "DeyeSolarman.h"
+#endif
 #ifdef DEYE_BLE_SUPPORT
 #include "DeyeBle.h"
-#endif
 #endif
 #include <algorithm>
 
@@ -923,7 +923,7 @@ ConfigOnofre &ConfigOnofre::load()
 #ifdef ESP32
       readRadarSettings(d, sensor);
 #endif
-#ifdef ESP32
+#ifdef WITH_DEYE_SOLARMAN
       if (sensor.driver == SensorDriver::DEYE_SOLARMAN)
       {
         // Every field falls back to its default, so a configuration written
@@ -1148,7 +1148,7 @@ bool ConfigOnofre::persist(const std::vector<String> *forget)
 #ifdef ESP32
     writeRadarSettings(ss, a);
 #endif
-#ifdef ESP32
+#ifdef WITH_DEYE_SOLARMAN
     if (ss.driver == SensorDriver::DEYE_SOLARMAN)
     {
       deye::Settings deyeSettings;
@@ -1288,7 +1288,7 @@ bool ConfigOnofre::backup(JsonVariant &root)
 #ifdef ESP32
     writeRadarSettings(sensor, item);
 #endif
-#ifdef ESP32
+#ifdef WITH_DEYE_SOLARMAN
     if (sensor.driver == SensorDriver::DEYE_SOLARMAN)
     {
       // No secret here: the logger answers anyone on the LAN who knows its serial.
@@ -1841,7 +1841,7 @@ ConfigUpdateResult preparePinUpdate(ConfigOnofre &cfg, JsonObject &root,
         plan->inputsProvided = true;
       }
 
-#ifdef ESP32
+#if defined(WITH_DEYE_SOLARMAN) || defined(DEYE_BLE_SUPPORT)
       if (kind == FeatureKind::SENSOR)
       {
         // Validate an inverter's logger settings with the pins, before any
@@ -1849,6 +1849,7 @@ ConfigUpdateResult preparePinUpdate(ConfigOnofre &cfg, JsonObject &root,
         auto sensor = std::find_if(cfg.sensors.begin(), cfg.sensors.end(),
                                    [&id](const Sensor &item)
                                    { return id.equals(item.uniqueId); });
+#ifdef WITH_DEYE_SOLARMAN
         if (sensor != cfg.sensors.end() &&
             sensor->driver == SensorDriver::DEYE_SOLARMAN)
         {
@@ -1857,6 +1858,7 @@ ConfigUpdateResult preparePinUpdate(ConfigOnofre &cfg, JsonObject &root,
           if (!deye::readSettings(feature, next))
             return ConfigUpdateResult::INVALID_REQUEST;
         }
+#endif
 #ifdef DEYE_BLE_SUPPORT
         if (sensor != cfg.sensors.end() &&
             sensor->driver == SensorDriver::DEYE_BLE)
@@ -2301,7 +2303,7 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
         writeRadarSettings(scratch, storedFeature);
 #endif
       }
-#ifdef ESP32
+#ifdef WITH_DEYE_SOLARMAN
       if (plan.sensorDriver == SensorDriver::DEYE_SOLARMAN)
       {
         // A backup always carries the logger; without a valid one the
@@ -2704,7 +2706,7 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
       {
         removeFromHomeAssistant("binary_sensor", id.c_str());
         removeFromHomeAssistant("sensor", id.c_str());
-#ifdef ESP32
+#ifdef WITH_DEYE_SOLARMAN
         if (match->driver == SensorDriver::DEYE_SOLARMAN
 #ifdef DEYE_BLE_SUPPORT
             || match->driver == SensorDriver::DEYE_BLE
@@ -2894,7 +2896,7 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
             }
           }
 
-#ifdef ESP32
+#ifdef WITH_DEYE_SOLARMAN
           if (sensor.driver == SensorDriver::DEYE_SOLARMAN)
           {
             // Already validated in preparePinUpdate(). A changed logger is
@@ -3058,9 +3060,10 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
 #else
     root[F("boilerSupport")] = false;
 #endif
-#ifdef ESP32
+#ifdef WITH_DEYE_SOLARMAN
     // The panel offers the Deye inverter only where the driver can run; the
-    // ESP8266 omits the key, which the panel reads as "not supported".
+    // ESP8266 and the images that leave it out (NO_DEYE_SOLARMAN) omit the key,
+    // which the panel reads as "not supported".
     root["deyeSupport"] = true;
 #endif
 #ifdef DEYE_BLE_SUPPORT
@@ -3246,7 +3249,7 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
       writeRadarReported(s, a);
     }
 #endif
-#ifdef ESP32
+#ifdef WITH_DEYE_SOLARMAN
     if (allFields && s.driver == SensorDriver::DEYE_SOLARMAN)
     {
       // The panel edits these; the cloud payload has no use for them.

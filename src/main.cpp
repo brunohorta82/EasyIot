@@ -24,7 +24,9 @@
 #endif
 #ifdef ESP32
 #include "OtaWatchdog.h"
+#ifdef WITH_DEYE_SOLARMAN
 #include "DeyeSolarman.h"
+#endif
 #ifdef DEYE_BLE_SUPPORT
 #include "DeyeBle.h"
 #endif
@@ -144,8 +146,10 @@ void quiesceForUpdate()
 {
   disconnectMqttForUpdate();
   disconnectCloudIOForUpdate();
+#ifdef WITH_DEYE_SOLARMAN
   if (!deye::holdForUpdate(kDeyeUpdateHoldMs))
     deviceLog("atualizacao: leitura do Deye ainda em curso");
+#endif
 #ifdef DEYE_BLE_SUPPORT
   if (!deyeble::holdForUpdate(kDeyeUpdateHoldMs))
     deviceLog("atualizacao: leitura do Deye BLE ainda em curso");

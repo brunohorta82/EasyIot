@@ -1,4 +1,5 @@
 #pragma once
+#include "Features.h"
 #include "Constants.h"
 #include "Actuatores.h"
 #include "Sensors.h"
@@ -15,7 +16,7 @@ void preparePzem(String name, unsigned int tx, unsigned int rx, int hwAddress, S
 int prepareNewFeature(String name, unsigned int input1, unsigned int input2, int driverCode,
                       unsigned int output1 = DefaultPins::noGPIO,
                       unsigned int output2 = DefaultPins::noGPIO);
-#ifdef ESP32
+#ifdef WITH_DEYE_SOLARMAN
 /** Creates a DEYE_SOLARMAN feature from POST /features (name, deyeHost,
  *  deyeSerial, deyeModel, optional deyeSlaveId and delayRead). 0 on success. */
 int prepareDeyeSolarman(JsonVariantConst json);

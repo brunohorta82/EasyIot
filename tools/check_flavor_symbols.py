@@ -43,6 +43,16 @@ MODULE_SYMBOLS: dict[str, str] = {
     "tofsense": r"(?i)tofsense",
 }
 
+# Left-out things that are not one of the numbered modules (include/Features.h),
+# so they are not in MODULE_SYMBOLS (that list is the one /config and the panel
+# name): the boiler with the room thermostat and its ESP-NOW link, and the Deye
+# inverter poller over Wi-Fi. A "without" flavor may list them like a module.
+EXTRA_SYMBOLS: dict[str, str] = {
+    "boiler": r"\bboiler[A-Z]|BoilerConfig|\bespNow[A-Z]|RoomThermostat|\bthermostat[A-Z]|OpenTherm",
+    "deye_solarman": r"\bdeye::|\bsolarman::|DeyeSolarman|prepareDeyeSolarman|removeDeyeFromHomeAssistant"
+                     r"|Sensor::publishDeyeState|Sensor::deyeSolarmanLoop",
+}
+
 # What each flavor env carries. The base (Wi-Fi, MQTT, cloud, panel, OTA, ...)
 # is not listed: it is in every image. "modules": the image carries these and
 # nothing else (FEATURES_EXPLICIT). "without": a legacy env, which must leave
@@ -83,12 +93,22 @@ FLAVORS["ESP32C6_IRRIGATION_DEBUG"] = FLAVORS["ESP32C6_IRRIGATION"]
 # the irrigation scheduler is left out.
 WITHOUT_IRRIGATION = (
     "ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG", "ESP32_4M_RELEASE", "ESP32_4M_DEBUG",
-    "ESP32_SP803E_RELEASE", "ESP32C3_HAN", "ESP32C3_LED_RELEASE", "ESP32C3_LED_DEBUG",
+    "ESP32C3_HAN", "ESP32C3_LED_RELEASE", "ESP32C3_LED_DEBUG",
     "ESP32C6_NANO_TOFSENSE_DEBUG", "ESP32C6_DEYE_BLE_BENCH", "ESP32C6_DEYE_8M",
     "ESP32C6_EASYHAN_RELEASE",
 )
 for _env in WITHOUT_IRRIGATION:
     FLAVORS[_env] = {"without": {"irrigation"}, "required": [BASE_SYMBOL]}
+
+# BTF-Lighting SP803E: an LED-strip controller. Besides the scheduler it leaves
+# out the boiler and thermostat, every sensor driver with its libraries, the PZEM
+# and its OLED, and the Deye poller (Bruno, 15 Dec 2026). It must still carry the
+# strip, its music-reactive effects and the base.
+FLAVORS["ESP32_SP803E_RELEASE"] = {
+    "without": {"irrigation", "sensors_basic", "sensors_i2c", "presence_ld", "ld2410", "tmf882x",
+                "water_meter", "tofsense", "pzem", "oled", "boiler", "deye_solarman"},
+    "required": [BASE_SYMBOL, r"\bledStripSetup\b", r"\baudio::Analyzer::"],
+}
 
 
 def find_nm(elf: str) -> str:
@@ -130,7 +150,7 @@ def check(env: str, names: list[str]) -> list[str]:
         left_out = set(MODULE_SYMBOLS) - set(flavor["modules"])
     else:
         left_out = set(flavor["without"])
-    for module, pattern in MODULE_SYMBOLS.items():
+    for module, pattern in {**MODULE_SYMBOLS, **EXTRA_SYMBOLS}.items():
         if module not in left_out:
             continue
         found = sorted({name for name in names if re.search(pattern, name)})

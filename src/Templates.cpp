@@ -10,7 +10,7 @@
 #if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "Boiler.h"
 #endif
-#ifdef ESP32
+#ifdef WITH_DEYE_SOLARMAN
 #include "DeyeSolarman.h"
 #endif
 #ifdef DEYE_BLE_SUPPORT
@@ -461,7 +461,7 @@ int prepareNewFeature(String name, unsigned int input1, unsigned int input2, int
     }
     return 0;
 }
-#ifdef ESP32
+#ifdef WITH_DEYE_SOLARMAN
 int prepareDeyeSolarman(JsonVariantConst json)
 {
     // Same result codes as prepareNewFeature(), plus 8 for logger settings the

@@ -1,4 +1,5 @@
 #pragma once
+#include "Features.h"
 #include <Arduino.h>
 #include "Sensors.h"
 #include "Actuatores.h"
@@ -8,7 +9,7 @@ void removeFromHomeAssistant(String family, String uniqueId);
 /** Publishes one sensor's entities. The HAN reader calls it again once the meter
     has said it is three-phase, to add the per-phase entities. */
 void addToHomeAssistant(Sensor &s);
-#ifdef ESP32
+#ifdef WITH_DEYE_SOLARMAN
 /** Clears every entity of a Deye inverter feature (about seventy, each under its
     own unique id, which removeFromHomeAssistant(family, id) does not reach). */
 void removeDeyeFromHomeAssistant(const Sensor &s);

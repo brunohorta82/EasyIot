@@ -100,9 +100,13 @@ class DeyeDriverContracts(unittest.TestCase):
             self.sensor_header.index("static bool isSupportedOnCurrentTarget("):
         ]
         switch = capability[:capability.index("#ifdef ESP8266")]
-        # Accepted only inside an ESP32 guard; the ESP8266 falls to default.
-        self.assertRegex(switch, r"#ifdef ESP32\s*case DEYE_SOLARMAN:\s*#endif\s*break;")
-        self.assertTrue(self.worker.startswith("#ifdef ESP32"))
+        # Accepted only inside the Wi-Fi poller's guard, which is the ESP32 family
+        # minus the images that say NO_DEYE_SOLARMAN (include/Features.h); the
+        # ESP8266 falls to default.
+        self.assertRegex(switch, r"#ifdef WITH_DEYE_SOLARMAN\s*case DEYE_SOLARMAN:\s*#endif\s*break;")
+        self.assertTrue(self.worker.startswith('#include "Features.h"\n#ifdef WITH_DEYE_SOLARMAN'))
+        features = (ROOT / "include" / "Features.h").read_text(encoding="utf-8")
+        self.assertIn("#if defined(ESP32) && !defined(NO_DEYE_SOLARMAN)\n#define WITH_DEYE_SOLARMAN", features)
 
     def test_the_socket_stays_out_of_the_feature_lease(self) -> None:
         # Sensor::loop() runs with the lease the actuators and web handlers

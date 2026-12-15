@@ -9,8 +9,11 @@
  * Sensor::loop() only hands over a copy of the settings and later collects the
  * decoded reading. A feature removed mid-poll leaves nothing dangling, because
  * the worker never touches the Sensor object.
+ *
+ * Left out of an image that says -D NO_DEYE_SOLARMAN (include/Features.h).
  */
-#ifdef ESP32
+#include "Features.h"
+#ifdef WITH_DEYE_SOLARMAN
 #include <stddef.h>
 #include <stdint.h>
 #include <ArduinoJson.h>

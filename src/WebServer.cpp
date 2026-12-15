@@ -1210,7 +1210,7 @@ void loadAPI()
       result = boilerCreate(featureJson);
     else
 #endif
-#ifdef ESP32
+#ifdef WITH_DEYE_SOLARMAN
     // The inverter carries its logger settings instead of pins.
     if ((featureJson["driver"] | 999) == SensorDriver::DEYE_SOLARMAN)
       result = prepareDeyeSolarman(featureJson);

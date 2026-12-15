@@ -48,6 +48,23 @@
 //
 // LED_STRIP, BOILER_SUPPORT and DEYE_BLE_SUPPORT are still opt-in flags of
 // their own; they move here when their envs are converted.
+//
+// WITH_DEYE_SOLARMAN  the Deye inverter poller over Wi-Fi (a Solarman logger on
+//                     the LAN; DeyeSolarman.cpp). ESP32 family only, and in BOTH
+//                     modes on unless the env says -D NO_DEYE_SOLARMAN, so every
+//                     image that carried it keeps it. It is not one of the
+//                     modules /config lists: the panel already reads the
+//                     "deyeSupport" key. A stored DEYE_SOLARMAN feature on an
+//                     image without it is kept as it was and shown greyed out
+//                     like any driver left out of a build
+//                     (Sensor::isSupportedOnCurrentTarget). The Bluetooth reader
+//                     shares the poller's types, so it needs the poller.
+#if defined(ESP32) && !defined(NO_DEYE_SOLARMAN)
+#define WITH_DEYE_SOLARMAN
+#endif
+#if defined(DEYE_BLE_SUPPORT) && defined(NO_DEYE_SOLARMAN)
+#error "DEYE_BLE_SUPPORT shares the Wi-Fi poller's types: it cannot be built with NO_DEYE_SOLARMAN"
+#endif
 
 #ifndef FEATURES_EXPLICIT
 

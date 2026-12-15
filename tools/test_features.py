@@ -410,7 +410,8 @@ class FlavorSymbolCheck(unittest.TestCase):
         envs = {s[4:] for s in ini.sections() if s.startswith("env:ESP32")}
         envs -= {"ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG"}
         explicit = {env for env, flavor in check_flavor_symbols.FLAVORS.items()
-                    if "irrigation" not in flavor.get("modules", {"irrigation"})}
+                    if "irrigation" not in flavor.get("modules", {"irrigation"})
+                    or "irrigation" in flavor.get("without", ())}
         self.assertLessEqual(envs, set(check_flavor_symbols.WITHOUT_IRRIGATION) | explicit)
         for env in explicit & envs:
             problems = check_flavor_symbols.check(env, ["Irrigation::startPendingZones()"])

@@ -772,7 +772,7 @@ void Sensor::loop()
   {
   case INVALID_SENSOR:
     return;
-#ifdef ESP32
+#ifdef WITH_DEYE_SOLARMAN
   case DEYE_SOLARMAN:
     // The socket work runs on its own task (DeyeSolarman.cpp); this only
     // hands over a poll or publishes a finished one, so the feature lease is

@@ -221,5 +221,127 @@ class Sp803eContracts(unittest.TestCase):
             out = subprocess.run([str(exe)], check=True, capture_output=True, text=True).stdout.split()
         self.assertEqual(out, ["1", "0", "2", "1", "0", "1", "0", "-1", "-1", "-1", "-1", "-1", "1"])
 
+
+LEFT_OUT = ("SENSORS_BASIC", "SENSORS_I2C", "PRESENCE_LD", "LD2410", "TMF882X", "WATER_METER", "TOFSENSE",
+            "PZEM", "OLED_DISPLAY", "DEYE_SOLARMAN")
+MODULES = ("ACTUATORS", "KNX", "HAN", "IRRIGATION", "OLED", "PZEM", "SENSORS_BASIC", "SENSORS_I2C",
+           "PRESENCE_LD", "LD2410", "TMF882X", "WATER_METER", "TOFSENSE", "DEYE_SOLARMAN")
+
+
+def env_section() -> configparser.SectionProxy:
+    ini = configparser.ConfigParser(interpolation=None, strict=False, inline_comment_prefixes=(";",))
+    ini.read(ROOT / "platformio.ini", encoding="utf-8")
+    return ini[ENV]
+
+
+def lines(value: str) -> list:
+    return [line.strip() for line in value.splitlines() if line.strip() and not line.strip().startswith(";")]
+
+
+class Sp803eDiet(unittest.TestCase):
+    """The strip controller leaves out what it never uses (9.270)."""
+
+    def test_the_env_leaves_the_modules_out_and_only_this_env(self) -> None:
+        section = env_section()
+        own = lines(section["build_flags"])
+        for module in LEFT_OUT:
+            self.assertIn("-D NO_" + module, own, module)
+        self.assertIn("-D BOILER_SUPPORT", lines(section["build_unflags"]))
+        # Nothing else in platformio.ini says NO_DEYE_SOLARMAN, so no other image moves.
+        ini = (ROOT / "platformio.ini").read_text(encoding="utf-8")
+        self.assertEqual(len(re.findall(r"^\s*-D NO_DEYE_SOLARMAN\b", ini, re.M)), 1)
+        # The strip, its audio effects and the board's wiring stay.
+        for kept in ("-D LED_STRIP_PIN=16", "-D LED_STRIP_BUTTON_PIN=0", "-D AUDIO_REACTIVE", "-D LED_STRIP_MODE"):
+            self.assertIn(kept, own)
+        # A first-boot template needs its module: none of these is one.
+        for forbidden in ("HAN_MODE", "WATER_METER_MODE", "TOFSENSE_MODE", "IRRIGATION_MODE"):
+            self.assertNotIn("-D " + forbidden, own)
+
+    def test_the_libraries_of_the_left_out_modules_are_not_linked(self) -> None:
+        deps = " ".join(lines(env_section()["lib_deps"]))
+        for library in ("DHT", "DallasTemperature", "PZEM", "Sensirion", "SSD1306", "NewPing", "TMF882x",
+                        "LD2410", "Unified Sensor"):
+            self.assertNotIn(library, deps, library)
+        # What the strip, the cloud and the panel need.
+        for library in ("NeoPixelBus", "AsyncMqttClient", "AsyncWebServer", "PubSubClient", "ArduinoJson",
+                        "Button2", "JustWifi", "ESP KNX IP Library"):
+            self.assertIn(library, deps, library)
+
+    def test_features_h_gives_this_env_the_actuators_knx_and_han_only(self) -> None:
+        cxx = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
+        if cxx is None:
+            self.skipTest("no C++ compiler")
+        program = '#include "Features.h"\n#include <cstdio>\nint main() {\n'
+        for module in MODULES:
+            program += '#ifdef WITH_%s\n  std::puts("%s");\n#endif\n' % (module, module)
+        program += "  return 0;\n}\n"
+        defines = ["-D" + flag[3:].replace(" ", "") for flag in lines(env_section()["build_flags"])
+                   if flag.startswith("-D NO_")]
+        defines += ["-DESP32", "-DLED_STRIP", "-DLED_STRIP_PIN=16", "-DLED_STRIP_MODE"]
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "probe.cpp"
+            exe = Path(tmp) / "probe"
+            src.write_text(program, encoding="utf-8")
+            subprocess.run([cxx, "-std=c++11", *defines, "-I", str(ROOT / "include"), str(src), "-o", str(exe)],
+                           check=True, capture_output=True)
+            out = subprocess.run([str(exe)], check=True, capture_output=True, text=True).stdout.split()
+        self.assertEqual(out, ["ACTUATORS", "KNX", "HAN"])
+
+    def test_the_deye_poller_is_on_everywhere_else(self) -> None:
+        cxx = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
+        if cxx is None:
+            self.skipTest("no C++ compiler")
+        program = '#include "Features.h"\n#ifndef WITH_DEYE_SOLARMAN\n#error off\n#endif\nint main(){return 0;}\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "probe.cpp"
+            src.write_text(program, encoding="utf-8")
+            for extra in ([], ["-DDEYE_BLE_SUPPORT"], ["-DFEATURES_EXPLICIT", "-DWITH_WATER_METER"]):
+                run = subprocess.run([cxx, "-std=c++11", "-DESP32", *extra, "-I", str(ROOT / "include"), str(src),
+                                      "-fsyntax-only"], capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, (extra, run.stderr))
+            # The ESP8266 never had it; the Bluetooth reader cannot do without it.
+            off = subprocess.run([cxx, "-std=c++11", "-I", str(ROOT / "include"), str(src), "-fsyntax-only"],
+                                 capture_output=True, text=True)
+            self.assertNotEqual(off.returncode, 0)
+            both = Path(tmp) / "both.cpp"
+            both.write_text('#include "Features.h"\nint main(){return 0;}\n', encoding="utf-8")
+            run = subprocess.run([cxx, "-std=c++11", "-DESP32", "-DDEYE_BLE_SUPPORT", "-DNO_DEYE_SOLARMAN",
+                                  "-I", str(ROOT / "include"), str(both), "-fsyntax-only"],
+                                 capture_output=True, text=True)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn("cannot be built with NO_DEYE_SOLARMAN", run.stderr)
+
+    def test_a_deye_feature_stored_by_an_older_build_is_kept_not_run(self) -> None:
+        # A DEYE_SOLARMAN feature falls to the default of the support switch, so
+        # storedFeatureRuns() is false and load() keeps it as stored (StoredFeatures.h).
+        header = firmware_source.read(ROOT / "include/Sensors.h")
+        switch = header.split("static bool isSupportedOnCurrentTarget(", 1)[1].split("case INVALID_SENSOR:", 1)[0]
+        self.assertRegex(switch, r"#ifdef WITH_DEYE_SOLARMAN\s*case DEYE_SOLARMAN:\s*#endif")
+        cfg = firmware_source.read(ROOT / "src/ConfigOnofre.cpp")
+        gate = cfg.split("bool storedFeatureRuns(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("Sensor::isSupportedOnCurrentTarget(", gate)
+        # Nothing of the poller is built or called without the flag.
+        worker = (ROOT / "src/DeyeSolarman.cpp").read_text(encoding="utf-8")
+        self.assertTrue(worker.startswith('#include "Features.h"\n#ifdef WITH_DEYE_SOLARMAN'))
+        self.assertIn("#ifdef WITH_DEYE_SOLARMAN", (ROOT / "include/DeyeSolarman.h").read_text(encoding="utf-8"))
+        # The panel is told through "deyeSupport", which only the poller's builds report.
+        self.assertRegex(cfg, r'#ifdef WITH_DEYE_SOLARMAN\s*(?://[^\n]*\s*)*root\["deyeSupport"\] = true;')
+
+    def test_the_symbol_check_knows_this_env(self) -> None:
+        import check_flavor_symbols as checker
+        flavor = checker.FLAVORS[ENV[4:]]
+        self.assertLessEqual({"boiler", "deye_solarman", "sensors_basic", "pzem", "oled", "irrigation"},
+                             flavor["without"])
+        base = ["ConfigOnofre::loop()", "ledStripSetup()", "audio::Analyzer::processBlock(unsigned short const*, unsigned short)"]
+        self.assertEqual(checker.check(ENV[4:], base), [])
+        for leaked in ("boilerLoop()", "deye::startPoll(char const*)", "DHT::read(bool)",
+                       "PZEM004T::crc(unsigned char*, unsigned char)", "Adafruit_GFX::display()",
+                       "Irrigation::startPendingZones()", "ltr303::computeLux()"):
+            self.assertTrue(checker.check(ENV[4:], base + [leaked]), leaked)
+        # An empty symbol table (nm printed nothing) cannot pass.
+        self.assertTrue(checker.check(ENV[4:], []))
+        self.assertTrue(checker.check(ENV[4:], ["ConfigOnofre::loop()"]))
+
+
 if __name__ == "__main__":
     unittest.main()
