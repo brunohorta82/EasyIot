@@ -840,6 +840,56 @@ void addToHomeAssistant(Sensor &s)
       }
     }
 #endif
+#if defined(ESP8266) && defined(HAN_METER_AUTODETECT)
+    // The same fourteen entities the ESP32 builds keep in the table above. Here
+    // that table would be about a kilobyte of static RAM, so every piece is a
+    // flash string and the key, the name and the template are put together as
+    // each one is published. Same keys, names and order as the ESP32 list.
+    if (hanMeterPhases() == 3)
+    {
+      object["stat_cla"] = "measurement";
+      for (uint8_t metric = 0; metric < 5; ++metric)
+      {
+        PGM_P key;
+        PGM_P label;
+        PGM_P unit = nullptr;
+        PGM_P deviceClass;
+        uint8_t phases; // bit 0 L1, bit 1 L2, bit 2 L3, bit 3 Total
+        // An if chain, not a switch: the compiler makes a jump table of a dense
+        // switch, and on the ESP8266 a table is static RAM.
+        if (metric == 0)
+          key = PSTR("voltage"), label = PSTR("Voltage"), unit = PSTR("V"), deviceClass = PSTR("voltage"), phases = 0x06;
+        else if (metric == 1)
+          key = PSTR("current"), label = PSTR("Current"), unit = PSTR("A"), deviceClass = PSTR("current"), phases = 0x0E;
+        else if (metric == 2)
+          key = PSTR("power"), label = PSTR("Power Import"), unit = PSTR("W"), deviceClass = PSTR("power"), phases = 0x07;
+        else if (metric == 3)
+          key = PSTR("export"), label = PSTR("Power Export"), unit = PSTR("W"), deviceClass = PSTR("power"), phases = 0x07;
+        else
+          key = PSTR("powerFactor"), label = PSTR("Power Factor"), deviceClass = PSTR("power_factor"), phases = 0x07;
+        for (uint8_t phase = 0; phase < 4; ++phase)
+        {
+          if (!(phases & (1u << phase)))
+            continue;
+          PGM_P suffix = phase == 0 ? PSTR("L1") : phase == 1 ? PSTR("L2")
+                                               : phase == 2   ? PSTR("L3")
+                                                              : PSTR("Total");
+          const String field = String(FPSTR(key)) + FPSTR(suffix);
+          object["name"] = String(FPSTR(label)) + " " + FPSTR(suffix);
+          object["uniq_id"] = field + chip;
+          if (unit != nullptr)
+            object["unit_of_meas"] = String(FPSTR(unit));
+          else
+            object.remove("unit_of_meas");
+          object["dev_cla"] = String(FPSTR(deviceClass));
+          object["val_tpl"] = String(F("{{value_json.")) + field + F("}}");
+          objectStr.clear();
+          serializeJson(object, objectStr);
+          publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
+        }
+      }
+    }
+#endif
     break;
 #endif
 #ifdef WITH_DEYE_SOLARMAN

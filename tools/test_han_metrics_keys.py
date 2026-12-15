@@ -29,6 +29,8 @@ PACE = (ROOT / "include" / "HanPace.h").read_text()
 PROFILE = (ROOT / "include" / "HanLoadProfile.h").read_text()
 # Column names are chosen in key(), not written as obj["lpImport"].
 PUBLISHED = set(re.findall(r'obj\["([^"]+)"\]', case_block(SENSORS, "HAN") + PACE))
+# The per-phase keys go through HAN_KEY("...") so the ESP8266 keeps them in flash.
+PUBLISHED.update(re.findall(r'obj\[HAN_KEY\("([^"]+)"\)\]', PACE))
 PUBLISHED.update(re.findall(r'return "([^"]+)"', PROFILE[PROFILE.index("inline const char *key("):]))
 READ_BY_HA = set(re.findall(r"value_json\.(\w+)", case_block(DISCOVERY, "HAN")))
 
@@ -42,6 +44,22 @@ class HanMetricsKeysTests(unittest.TestCase):
         self.assertTrue(READ_BY_HA, "no HAN discovery templates found")
         missing = sorted(READ_BY_HA - PUBLISHED)
         self.assertEqual(missing, [], "HA entities that would never get a value")
+
+    def test_esp8266_phase_entities_match_the_esp32_table(self) -> None:
+        """The ESP8266 builds the per-phase entities from flash pieces; they must
+        come out as the same keys the ESP32 table lists, and all must be published."""
+        han = case_block(DISCOVERY, "HAN")
+        table = set(re.findall(r'\{"((?:voltage|current|power|export|powerFactor)(?:L[123]|Total))"', han))
+        self.assertEqual(len(table), 14, "the ESP32 table lists fourteen phase entities")
+        block = han[han.index("hanMeterPhases() == 3", han.index("defined(ESP8266)")):]
+        suffixes = {0: "L1", 1: "L2", 2: "L3", 3: "Total"}
+        built = set()
+        for key, mask in re.findall(r'key = PSTR\("(\w+)"\).*?phases = (0x[0-9A-Fa-f]+);', block):
+            for bit, suffix in suffixes.items():
+                if int(mask, 16) & (1 << bit):
+                    built.add(key + suffix)
+        self.assertEqual(built, table)
+        self.assertTrue(built <= PUBLISHED, sorted(built - PUBLISHED))
 
     def test_load_profile_keys_are_prefixed_and_discoverable(self) -> None:
         for key in ("lpDate", "lpGmt", "lpAmr", "lpImport", "lpExport", "lpReactiveRi", "lpReactiveRc",

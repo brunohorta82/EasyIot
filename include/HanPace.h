@@ -451,6 +451,16 @@ namespace hanpace
   using WithPhases = std::true_type;
   using SinglePhaseOnly = std::false_type;
 
+  // A per-phase key as a flash string on the ESP8266: there a plain literal is
+  // static RAM, and these fourteen would be about 190 bytes of it. The ESP32
+  // images keep the literal they always had, and the host tests (no Arduino)
+  // compile this header with plain text.
+#ifdef ESP8266
+#define HAN_KEY(text) F(text)
+#else
+#define HAN_KEY(text) (text)
+#endif
+
   namespace detail
   {
     template <typename Out>
@@ -463,26 +473,26 @@ namespace hanpace
     {
       if (pass.has(Step::VOLTAGE) && pass.threePhase)
       {
-        obj["voltageL2"] = pass.voltage[2] / 10.0;
-        obj["currentL2"] = pass.voltage[3] / 10.0;
-        obj["voltageL3"] = pass.voltage[4] / 10.0;
-        obj["currentL3"] = pass.voltage[5] / 10.0;
-        obj["currentTotal"] = pass.voltage[6] / 10.0;
+        obj[HAN_KEY("voltageL2")] = pass.voltage[2] / 10.0;
+        obj[HAN_KEY("currentL2")] = pass.voltage[3] / 10.0;
+        obj[HAN_KEY("voltageL3")] = pass.voltage[4] / 10.0;
+        obj[HAN_KEY("currentL3")] = pass.voltage[5] / 10.0;
+        obj[HAN_KEY("currentTotal")] = pass.voltage[6] / 10.0;
       }
       if (pass.has(Step::PHASE_POWER))
       {
-        obj["powerL1"] = hanlink::u32(pass.phasePower[0], pass.phasePower[1]);
-        obj["exportL1"] = hanlink::u32(pass.phasePower[2], pass.phasePower[3]);
-        obj["powerL2"] = hanlink::u32(pass.phasePower[4], pass.phasePower[5]);
-        obj["exportL2"] = hanlink::u32(pass.phasePower[6], pass.phasePower[7]);
-        obj["powerL3"] = hanlink::u32(pass.phasePower[8], pass.phasePower[9]);
-        obj["exportL3"] = hanlink::u32(pass.phasePower[10], pass.phasePower[11]);
+        obj[HAN_KEY("powerL1")] = hanlink::u32(pass.phasePower[0], pass.phasePower[1]);
+        obj[HAN_KEY("exportL1")] = hanlink::u32(pass.phasePower[2], pass.phasePower[3]);
+        obj[HAN_KEY("powerL2")] = hanlink::u32(pass.phasePower[4], pass.phasePower[5]);
+        obj[HAN_KEY("exportL2")] = hanlink::u32(pass.phasePower[6], pass.phasePower[7]);
+        obj[HAN_KEY("powerL3")] = hanlink::u32(pass.phasePower[8], pass.phasePower[9]);
+        obj[HAN_KEY("exportL3")] = hanlink::u32(pass.phasePower[10], pass.phasePower[11]);
       }
       if (pass.has(Step::PHASE_FACTOR))
       {
-        obj["powerFactorL1"] = pass.phaseFactor[0] / 1000.0;
-        obj["powerFactorL2"] = pass.phaseFactor[1] / 1000.0;
-        obj["powerFactorL3"] = pass.phaseFactor[2] / 1000.0;
+        obj[HAN_KEY("powerFactorL1")] = pass.phaseFactor[0] / 1000.0;
+        obj[HAN_KEY("powerFactorL2")] = pass.phaseFactor[1] / 1000.0;
+        obj[HAN_KEY("powerFactorL3")] = pass.phaseFactor[2] / 1000.0;
       }
     }
   } // namespace detail

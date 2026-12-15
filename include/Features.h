@@ -121,6 +121,14 @@
 
 #endif // FEATURES_EXPLICIT
 
+// One HAN reading for every image that carries the reader: the line (8N1 or 8N2)
+// and the meter type (single or three-phase) come from the meter's own answers,
+// and a three-phase meter reports each phase. Nothing to set per env (Bruno, 15
+// Dec 2026: the reading must be the same in all of them).
+#if defined(WITH_HAN) && !defined(HAN_METER_AUTODETECT)
+#define HAN_METER_AUTODETECT
+#endif
+
 // A first-boot template needs the module it sets up.
 #if defined(HAN_MODE) && !defined(WITH_HAN)
 #error "HAN_MODE needs the HAN reader (WITH_HAN)"
