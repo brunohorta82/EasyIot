@@ -15,7 +15,8 @@ from typing import Callable, Iterable
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / "tools"
-GENERATED_HEADERS = ("IndexHtml.h", "IndexJs.h", "StylesMinCss.h", "PinsJs.h", "WizardJs.h")
+GENERATED_HEADERS = ("IndexHtml.h", "IndexJs.h", "StylesMinCss.h", "PinsJs.h", "WizardJs.h",
+                     "FlavorBaseJs.h", "FlavorLedJs.h", "FlavorHeatJs.h", "FlavorIrrigationJs.h", "FlavorDeyeJs.h")
 DEBUG_BUILD_SET = ("ESP8266_DEBUG", "ESP8266-HAN_DEBUG", "ESP32_DEBUG")
 RELEASE_BUILD_SET = ("ESP8266_RELEASE", "ESP8266-HAN_RELEASE", "ESP32_RELEASE")
 TEXT_SUFFIXES = {

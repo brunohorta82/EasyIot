@@ -340,8 +340,6 @@ class KeptScheduleWiring(unittest.TestCase):
         self.assertGreater(limit, irrigation.index("#endif"))
         self.assertIn("irrigation.openZoneLimit()", _read("src", "Actuatores.cpp"))
 
-    @unittest.skip("HANDOFF 5b: o ecrã deste sabor volta no PR dos sabores do painel v2")
-
     def test_the_panel_shows_the_kept_programs_read_only(self) -> None:
         panel = panel_js()
         tab = panel[panel.index("function renderIrrigationTab()"):]
@@ -358,7 +356,8 @@ class KeptScheduleWiring(unittest.TestCase):
         programs = programs[:programs.index("const list = irrigation.programs || [];\n  $(")
                             if "const list = irrigation.programs || [];\n  $(" in programs else len(programs)]
         self.assertIn("Não disponível nesta versão do firmware", programs)
-        html = _read("webpanel", "index.html")
+        # v2 builds the Rega screen in its flavor file, not in index.html.
+        html = _read("webpanel", "index.html") + panel
         self.assertIn('id="irr-prog-btns"', html)
         self.assertIn('id="irr-programs-note"', html)
 

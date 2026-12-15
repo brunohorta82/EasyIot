@@ -39,7 +39,8 @@ class StaticCacheTests(unittest.TestCase):
     def test_headers_carry_the_tag_of_their_bytes(self) -> None:
         conv = _converter()
         for header, name in (("IndexHtml.h", "index_html"), ("IndexJs.h", "index_js"), ("StylesMinCss.h", "styles_min_css"),
-                             ("PinsJs.h", "pins_js"), ("WizardJs.h", "wizard_js")):
+                             ("PinsJs.h", "pins_js"), ("WizardJs.h", "wizard_js"),
+                             ("FlavorBaseJs.h", "flavor_base_js"), ("FlavorLedJs.h", "flavor_led_js"), ("FlavorHeatJs.h", "flavor_heat_js"), ("FlavorIrrigationJs.h", "flavor_irrigation_js"), ("FlavorDeyeJs.h", "flavor_deye_js")):
             text = (ROOT / "include" / header).read_text(encoding="utf-8")
             body = text.split("PROGMEM = {", 1)[1].split("};", 1)[0]
             data = bytes(int(b, 16) for b in re.findall(r"0x([0-9a-f]{2})", body))

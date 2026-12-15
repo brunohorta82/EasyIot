@@ -2278,8 +2278,6 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         self.assertIn('btn.dataset.mode = "install";', check)
         self.assertIn('$("fw").classList.add("hot");', check)
 
-    @unittest.skip("HANDOFF 5b: o ecrã deste sabor volta no PR dos sabores do painel v2")
-
     def test_irrigation_action_routes_match_between_firmware_and_panel(self) -> None:
         for route in ("/irrigation-run", "/irrigation-stop"):
             self.assertIn(f'"{route}"', self.server)
@@ -2411,8 +2409,6 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         # The programs are the buttons, so a schedule change has to republish them.
         self.assertIn("createHaIrrigation();", self.server)
 
-    @unittest.skip("HANDOFF 5b: o ecrã deste sabor volta no PR dos sabores do painel v2")
-
     def test_zone_dial_says_what_pressing_it_does(self) -> None:
         # The glyph is the action, not the state: a watering zone shows stop.
         self.assertIn('(on ? ICONS.stop : ICONS.play)', self.panel)
@@ -2451,8 +2447,6 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         limit = block_after(self.irrigation, r"uint8_t Irrigation::openZoneLimit\(\) const")
         self.assertIn("return 1;", limit)
         self.assertIn("kMaxConcurrentZones", limit)
-
-    @unittest.skip("HANDOFF 5b: o ecrã deste sabor volta no PR dos sabores do painel v2")
 
     def test_panel_reads_every_open_zone_and_survives_older_firmware(self) -> None:
         # running.zones is the new shape; running.zone/secondsLeft stay for a panel

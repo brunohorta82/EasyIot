@@ -144,8 +144,6 @@ class Sp803eContracts(unittest.TestCase):
         self.assertIn('root["ledSetupDone"] = setupDone;', cpp.split("void ledStripConfigJson", 1)[1].split("\n}\n", 1)[0])
         self.assertIn('root["setupDone"] = setupDone;', cpp.split("void ledStripStateJson", 1)[1])
 
-    @unittest.skip("HANDOFF 5b: o ecrã deste sabor volta no PR dos sabores do painel v2")
-
     def test_panel_wizard_contracts(self) -> None:
         js = panel_js()
         load = js.split("async function load()", 1)[1].split("\n}\n", 1)[0]
@@ -164,8 +162,6 @@ class Sp803eContracts(unittest.TestCase):
         self.assertIn("t.v === 11", offered)
         self.assertIn("config.ledStripPin != null", offered)
         self.assertIn('{ v: 11, n: "Fita LED" }', js)
-
-    @unittest.skip("HANDOFF 5b: o ecrã deste sabor volta no PR dos sabores do painel v2")
 
     def test_panel_wizard_command_on_node(self) -> None:
         # Both buttons send setupDone; "save" also sends the four answers.
