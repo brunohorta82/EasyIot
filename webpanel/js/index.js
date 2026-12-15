@@ -148,6 +148,40 @@ function hasModule(m) {
   return !mods || mods.indexOf(m) >= 0;
 }
 
+/* The drivers this firmware can create: the image's modules (/config "modules")
+   and the hardware it reports (LED strip, boiler, Deye). Shared by the
+   «Adicionar função» assistant and by whoever decides to show its button. */
+function offeredDrivers() {
+  // The strip is offered only by firmwares that carry it; the ESP8266 has no memory for it.
+  return DRIVERS.filter((g) => (config.ledSupport === true || !g.items.some((d) => d.v === 200)) && (config.boilerSupport === true || !g.items.some((d) => d.v === 201)))
+    // The inverter reader is ESP32-only: an ESP8266 reports no deyeSupport.
+    .map((g) => ({ g: g.g, items: g.items.filter((d) => (d.v !== DEYE_DRIVER || config.deyeSupport === true) &&
+      // The Bluetooth reader only where the firmware carries the Bluetooth stack.
+      (d.v !== DEYE_BLE_DRIVER || config.deyeBleSupport === true) &&
+      // Only the modules this image carries (the HAN image has none to add).
+      hasModule(d.m)) }))
+    .filter((g) => g.items.length > 0);
+}
+
+/* A build with a fixed purpose: no driver left to offer (the HAN reader). */
+const fixedBuild = () => typeof config !== "undefined" && !!config && offeredDrivers().length === 0;
+
+/* Why «Adicionar função» cannot lead anywhere, or "" when it can: an image
+   with a fixed purpose (the HAN reader carries no module to add), or every
+   GPIO already taken while each driver left needs one. */
+function addBlock() {
+  if (typeof config === "undefined" || !config) return "";
+  const items = offeredDrivers().reduce((all, g) => all.concat(g.items), []);
+  if (fixedBuild()) return "Este equipamento tem uma função fixa: não há outras para adicionar.";
+  if (items.every((d) => d.pins > 0)) {
+    const used = {};
+    (config.features || []).forEach((f) => (f.inputs || []).concat(f.outputs || []).forEach((g) => { if (g != null) used[g] = 1; }));
+    const pins = (config.usablePins || []).concat(config.inputOnlyPins || []);
+    if (pins.length && pins.every((g) => used[g])) return "Não há pinos livres para novas funções.";
+  }
+  return "";
+}
+
 /* ---------------- helpers ---------------- */
 function toast(msg, kind) {
   const t = $("toast");
@@ -387,6 +421,18 @@ const TOTALS_FIELDS = [
   { k: "production", n: "produção solar", u: " kWh", d: 1 },
 ];
 
+/* The HAN meter counts in watt-hours, so its energy reads to the third decimal.
+   Thousands are grouped with a narrow no-break space: 15 709.093 stays one word. */
+const HAN_TOTALS = [
+  { k: "powerImport", n: "importada", u: " kWh", d: 3 },
+  { k: "powerExport", n: "exportada", u: " kWh", d: 3 },
+];
+
+function grp(n, d) {
+  const p = Number(n).toFixed(d).split(".");
+  return p[0].replace(/\B(?=(\d{3})+(?!\d))/g, "\u202f") + (p[1] ? "." + p[1] : "");
+}
+
 /* Inverter-only readings; the shared ones (voltage, frequency) come from ADVANCED_FIELDS. */
 const BATTERY_FIELDS = [
   { k: "batteryVoltage", n: "tensão da bateria", u: " V", d: 2 },
@@ -417,6 +463,12 @@ function fieldRows(o, fields) {
   return fields.filter((x) => o[x.k] != null).map((x) =>
     '<div class="kv"><span>' + x.n + "</span><b>" +
     Number(o[x.k]).toFixed(x.d) + x.u + "</b></div>").join("");
+}
+
+/* Same rows as fieldRows, thousands grouped. */
+function enRows(o, fields) {
+  return fields.filter((x) => o[x.k] != null).map((x) =>
+    '<div class="kv"><span>' + x.n + "</span><b>" + grp(o[x.k], x.d) + x.u + "</b></div>").join("");
 }
 
 /* A hybrid inverter answers four questions at once: what the house uses, what
@@ -473,32 +525,46 @@ function energyCard(f) {
   // Headline: drawn, health, returned. The live value the SSE handler tracks is
   // whichever direction is active.
   const head = '<div class="metrics">' +
-    metric(Math.round(imp), "W", "importado", imp > 0 ? "hot" : "") +
+    metric(grp(imp, 0), "W", "importado", imp > 0 ? "hot" : "") +
     '<div class="metric health">' +
       '<b class="' + (bad ? "red" : "grn") + '">' + (bad ? "!" : "OK") + "</b>" +
       '<span>' + esc(bad || "medidor") + "</span></div>" +
-    metric(Math.round(exp), "W", "exportado", exporting ? "grn" : "") +
-    "</div>";
+    metric(grp(exp, 0), "W", "exportado", exporting ? "grn" : "") +
+    "</div>" +
+    // Which way the energy flows, as a pill: green when it goes back to the grid,
+    // amber while the house draws from it.
+    '<div class="en-flow"><span class="chip ' + (exporting ? "ok" : imp > 0 ? "warn" : "") + '"><i class="dot"></i>' +
+      (exporting ? "a exportar para a rede" : imp > 0 ? "a consumir da rede" : "sem trânsito") + "</span></div>";
 
+  // The contracted power beside what each period has used. A meter has one
+  // contracted power in practice (the three registers hold the same value), so
+  // then it is said once; only when the periods really differ does it get a
+  // column of its own.
+  const limits = [1, 2, 3].map((t) => o["demandControlT" + t])
+    .filter((v) => v != null && isFinite(Number(v)) && Number(v) > 0).map((v) => Number(v).toFixed(2));
+  const sameLimit = limits.length > 0 && limits.every((v) => v === limits[0]);
+  const perPeriod = limits.length > 0 && !sameLimit;
   const periods = TARIFF_PERIODS.filter((p) => o[p.k] != null);
-  // Contracted power beside the real reading, as the meter's own panel shows it:
-  // the pair only means something read together.
-  const contracted = o.demandControlT1 != null || o.demandControlT2 != null || o.demandControlT3 != null;
-  const periodBlock = periods.length
-    ? '<div class="sub">Contrato e leituras</div>' +
-      '<div class="period head"><i></i><span></span>' +
-      (contracted ? "<em>contratado</em>" : "") + "<b>consumo real</b></div>" +
-      periods.map((p) => {
-        const limit = o["demandControlT" + p.t];
-        return '<div class="period' + (o.tarif === p.t ? " now" : "") + '">' +
-          '<i></i><span>' + p.n + "</span>" +
-          (contracted ? "<em>" + (limit != null ? Number(limit).toFixed(1) + " kVA" : "—") + "</em>" : "") +
-          '<b>' + Number(o[p.k]).toFixed(3) + "<small> kWh</small></b></div>";
-      }).join("")
+  const periodBlock = periods.length || limits.length
+    ? '<div class="en-sec"><div class="sub">Contrato e leituras</div>' +
+      (sameLimit ? '<div class="kv"><span>potência contratada</span><b>' + Number(limits[0]).toFixed(1) + " kVA</b></div>" : "") +
+      (periods.length
+        ? '<div class="en-per' + (perPeriod ? " lim" : "") + '">' +
+          (perPeriod ? '<div class="en-p head"><i></i><span>período</span><em>contratado</em><b>consumo</b></div>' : "") +
+          periods.map((p) => {
+            const limit = o["demandControlT" + p.t];
+            return '<div class="en-p' + (o.tarif === p.t ? " now" : "") + '"><i></i><span>' + p.n + "</span>" +
+              (perPeriod ? "<em>" + (limit != null && Number(limit) > 0 ? Number(limit).toFixed(1) + " kVA" : "—") + "</em>" : "") +
+              "<b>" + grp(o[p.k], 3) + "<small> kWh</small></b></div>";
+          }).join("") + "</div>"
+        : "") + "</div>"
     : "";
 
-  const totals = fieldRows(o, TOTALS_FIELDS);
-  const advanced = fieldRows(o, ADVANCED_FIELDS);
+  const totals = HAN_TOTALS.filter((x) => o[x.k] != null).map((x) =>
+    '<div class="en-stat"><span>' + x.n + "</span><b>" + grp(o[x.k], x.d) + "<small>" + x.u + "</small></b></div>").join("");
+  // The headline already says how many watts; the rest of the instantaneous
+  // readings are rows.
+  const advanced = enRows(o, ADVANCED_FIELDS.filter((x) => x.k !== "power"));
   const phases = phaseRows(o);
 
   return '<div class="card energy"><h4>' + esc(f.name) +
@@ -507,16 +573,13 @@ function energyCard(f) {
     // Kept for the live handler, which addresses the card by this id.
     '<span class="hide" id="sv-' + esc(f.id) + '"></span>' +
     head +
-    '<div class="note" style="margin:0 0 10px">' +
-      (exporting ? "a exportar para a rede" : imp > 0 ? "a consumir da rede" : "sem trânsito") +
-    "</div>" +
     periodBlock +
-    (totals ? '<div class="sub">Acumulado</div>' + totals : "") +
-    (advanced ? '<div class="sub">Instantâneo</div>' + advanced : "") +
-    (phases ? '<div class="sub">Por fase</div>' + phases : "") +
-    (o.dateTime ? '<div class="note">leitura de ' + esc(o.dateTime) + "</div>" : "") +
+    (totals ? '<div class="en-sec"><div class="sub">Acumulado</div><div class="en-stats">' + totals + "</div></div>" : "") +
+    (advanced ? '<div class="en-sec"><div class="sub">Instantâneo</div>' + advanced + "</div>" : "") +
+    (phases ? '<div class="en-sec"><div class="sub">Por fase</div>' + phases + "</div>" : "") +
+    (o.dateTime ? '<div class="en-foot">leitura de ' + esc(o.dateTime) + "</div>" : "") +
     (f.driver === "PZEM_004T_V03"
-      ? '<div class="btns" style="margin-top:10px">' +
+      ? '<div class="btns" style="margin-top:12px">' +
         '<button class="btn" data-reset="' + esc(f.id) + '">Repor energia</button></div>'
       : "") +
     "</div>";
@@ -1486,6 +1549,10 @@ function renderOverview() {
   const sens = feats.filter((f) => !isActuator(f));
   $("n-act").textContent = acts.length;
   $("tiles-act").removeAttribute("aria-busy");
+  // A fixed-purpose build (the HAN reader) has no accessories and cannot add any:
+  // no empty section, no button to a form that leads nowhere.
+  const fixed = !acts.length && !!addBlock();
+  $("h-act").hidden = fixed; $("tiles-act").hidden = fixed;
   $("tiles-act").innerHTML = acts.length ? acts.map((f) => isCover(f) ? coverTile(f) : isGate(f) ? gateTile(f) : toggleTile(f)).join("") :
     '<div class="empty" style="grid-column:1/-1">Sem acessórios configurados. <a class="btn s keep" href="#/funcoes">Adicionar função</a></div>';
   $("n-sen").textContent = sens.length;
@@ -1534,7 +1601,9 @@ function renderFeatures() {
   const feats = config.features || [];
   const unsupported = config.unsupportedFeatures || [];
   const nA = feats.filter(isActuator).length, nS = feats.length - nA;
-  $("feat-count").textContent = feats.length + (feats.length === 1 ? " função." : " funções.");
+  const noAdd = addBlock();
+  $("feat-count").textContent = feats.length + (feats.length === 1 ? " função." : " funções.") + (noAdd ? " " + noAdd : "");
+  document.querySelector('[data-act="add"]').hidden = !!noAdd;
   $("chips").innerHTML = [["all", "Todas", feats.length + unsupported.length], ["a", "Atuadores", nA], ["s", "Sensores", nS]]
     .map((c) => '<button type="button" aria-pressed="' + (featFilter === c[0]) + '" data-flt="' + c[0] + '">' + c[1] + " " + c[2] + "</button>").join("");
   const rows = feats.map((f, i) => {
@@ -1554,7 +1623,7 @@ function renderFeatures() {
     esc(f.name || f.id || "") + "</b><span>" + esc(unsupportedDriverLabel(f)) + " · Não disponível nesta versão do firmware.</span></span></button>" +
     '<div class="bd" style="display:block"><button class="btn d s keep" type="button" data-del="' + esc(f.id) + '">Remover função</button></div></div>').join("");
   $("fl").innerHTML = (rows + unsup) || '<div class="empty">' + (feats.length ? "Nenhuma função neste filtro." :
-    "Ainda não há funções configuradas. Toca em «Adicionar» para criar a primeira.") + "</div>";
+    (noAdd ? "Ainda não há funções configuradas." : "Ainda não há funções configuradas. Toca em «Adicionar» para criar a primeira.")) + "</div>";
 }
 /* The editor (pins, input mode, KNX, radar, Deye…) lives in wizard.js and is
    fetched the first time a row opens. */

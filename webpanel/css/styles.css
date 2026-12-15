@@ -302,3 +302,37 @@ body[data-screen=dashboard] #s-dashboard,body[data-screen=features] #s-features,
 .feature-state.on { color: var(--lime); font-weight: 800; }
 .feature-state.off { color: var(--dim); }
 .feature-card.unsupported { opacity: .6; }
+
+/* ===== cartão de energia (contador HAN, PZEM, Deye) ===== */
+.tile.energy{gap:0;min-height:0}
+.tile.energy>h4{margin:0 0 10px}
+.tile.energy .metrics{padding:2px 0 0}
+.tile.energy .en-flow{display:flex;justify-content:center;margin:12px 0 0}
+.tile.energy .en-flow .chip{font-size:13px;min-height:28px;padding:3px 13px}
+.tile.energy .en-sec{margin-top:18px}
+.tile.energy .sub{margin:18px 0 6px;font-size:10.5px}
+.tile.energy .en-sec>.sub{margin-top:0}
+.tile.energy .kv{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:0;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+.tile.energy .kv:last-child{border-bottom:0;padding-bottom:0}
+.tile.energy .kv span{color:var(--dim)}
+.tile.energy .kv b{font-weight:800;font-variant-numeric:tabular-nums}
+.tile.energy .en-per{margin-top:4px}
+.tile.energy .en-p{display:grid;grid-template-columns:10px minmax(0,1fr) auto;align-items:center;column-gap:10px;padding:9px 10px;margin:0 -10px;border-radius:12px;font-size:14px}
+.tile.energy .en-per.lim .en-p{grid-template-columns:10px minmax(0,1fr) minmax(64px,auto) minmax(96px,auto)}
+.tile.energy .en-p i{width:9px;height:9px;border-radius:50%;background:var(--s2);border:1px solid var(--ln)}
+.tile.energy .en-p span{color:var(--dim);font-weight:600}
+.tile.energy .en-p em{font-style:normal;color:var(--dim);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tile.energy .en-p b{font-weight:800;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tile.energy .en-p b small{font-weight:600;color:var(--dim)}
+.tile.energy .en-p.now{background:var(--act)}
+.tile.energy .en-p.now i{background:var(--lime);border-color:var(--lime);box-shadow:0 0 8px var(--glow)}
+.tile.energy .en-p.now span{color:var(--tx);font-weight:800}
+.tile.energy .en-p.head{padding-top:0;padding-bottom:4px;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.tile.energy .en-p.head i{visibility:hidden}
+.tile.energy .en-p.head span,.tile.energy .en-p.head em,.tile.energy .en-p.head b{font-size:10.5px;font-weight:700;color:var(--dim)}
+.tile.energy .en-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tile.energy .en-stat{display:flex;flex-direction:column;gap:3px;padding:12px 14px;border-radius:16px;background:var(--s2);border:1px solid var(--ln);min-width:0}
+.tile.energy .en-stat span{font-size:12px;color:var(--dim);font-weight:700}
+.tile.energy .en-stat b{font-size:17px;font-weight:800;letter-spacing:-.02em;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tile.energy .en-stat b small{font-size:12px;font-weight:600;color:var(--dim);margin-left:2px;letter-spacing:0}
+.tile.energy .en-foot{margin-top:16px;font-size:12px;color:var(--dim);text-align:center}
