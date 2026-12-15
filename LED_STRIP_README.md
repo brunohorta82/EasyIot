@@ -167,6 +167,23 @@ Relâmpago a intensidade é a frequência dos clarões). O Fogo, a Polícia e o 
 Para acrescentar mais, edita `include/LedEffects.h` (o motor, que se testa no PC com `tools/test_led_effects.cpp`) e a
 lista `LED_EFFECTS` em `webpanel/js/index.js`.
 
+## Efeitos sonoros (só no SP803E)
+O `ESP32_SP803E_RELEASE` tem mais cinco efeitos, no fim da lista (ids 31 a 35), que reagem ao microfone da placa:
+**VU Bar** (barra de volume com marcador de pico), **Beat Pulse** (a fita pisca a cada batida e a cor avança na
+palete), **Spectrum** (graves, médios e agudos em três barras), **Sound Sparkle** (faíscas que aumentam com o som) e
+**Sound Wave** (onda que anda e brilha com o volume). Usam a palete, a cor 2 (fundo) e a cor 3 (realce) como os outros;
+sem som (ou sem microfone) ficam todos numa respiração suave. Nas outras placas estes efeitos não existem.
+- O microfone é analógico, no **GPIO36** (ADC1, constante `SP803E_MIC_PIN` em `include/AudioInput.h`), lido pelo
+  I2S em modo ADC com DMA: não gasta tempo de CPU nem usa o ADC2 (do Wi-Fi). Só está a amostrar enquanto a fita
+  está ligada e algum segmento usa um efeito sonoro; 10 s depois de deixar de ser preciso, pára.
+- **Sensibilidade** (0 a 255, 128 = neutra) e **interruptor do microfone**, no painel (roda dentada da fita), gravados
+  com a fita (`mg` e `mi` em `/led.json`; ficheiros antigos carregam ligado e neutro). Por MQTT/nuvem: `"mic": true|false`
+  e `"micGain": 0..255` no comando e no estado; no Home Assistant aparece o slider **sensibilidade do microfone**.
+- Para confirmar o microfone: o painel mostra, com um efeito sonoro ativo, a taxa de amostragem, a base (DC, perto de
+  1400 a 2000), o ruído e o sinal em contagens do ADC. Sala calada: sinal baixo e estável; uma palma: sobe várias vezes.
+- A matemática (volume com ganho automático, ruído de fundo, graves/médios/agudos por Goertzel, batidas) está em
+  `include/AudioReactive.h` e testa-se no PC: `python3 tools/test_audio_reactive.py`.
+
 ## Página web
 Abre `http://<nome>.local/led` (mesmo utilizador e palavra-passe do painel). Tem ligar/desligar, cor, brilho,
 efeito, velocidade, intensidade e número de LEDs, e funciona bem no telemóvel.
