@@ -138,8 +138,6 @@ class LedTypesWiringTest(unittest.TestCase):
         self.assertIn("-D LED_STRIP_PWM_PINS=25,26,27", parser["env:ESP32_SP803E_RELEASE"]["build_flags"])
         self.assertIn('JsonArray pd = root["pwmPins"]', self.cpp)
 
-    @unittest.skip("HANDOFF 5b: o ecrã deste sabor volta no PR dos sabores do painel v2")
-
     def test_panel_type_selector(self) -> None:
         fn = self.js[self.js.index("function ledHwPins(s, ty)"):]
         fn = fn[:fn.index("\n}\n")]
@@ -159,8 +157,6 @@ class LedTypesWiringTest(unittest.TestCase):
         self.assertNotIn('"#ff0000 0%, #ffff00 16%', self.js)
         self.assertIn('"/ledstate" + (LED_PALETTE_GRADIENTS.length ? "" : "?pal=1")', self.js)
         self.assertIn('request->hasParam("pal")', _read("src", "WebServer.cpp"))
-
-    @unittest.skip("HANDOFF 5b: o ecrã deste sabor volta no PR dos sabores do painel v2")
 
     def test_panel_lists_come_from_the_firmware(self) -> None:
         # The labels live in the strip's /ledstate, not in the panel's script, which every

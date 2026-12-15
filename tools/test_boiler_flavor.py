@@ -1,0 +1,80 @@
+"""The boiler's own image (ESP32_BOILER_RELEASE) and the 4 MB image without the heat screens."""
+
+from __future__ import annotations
+
+import configparser
+import unittest
+from pathlib import Path
+
+import firmware_source
+from panel_sources import panel_js
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def env_body(name: str) -> str:
+    ini = (ROOT / "platformio.ini").read_text(encoding="utf-8")
+    return ini.split("[env:" + name + "]", 1)[1].split("\n[", 1)[0]
+
+
+class BoilerFlavor(unittest.TestCase):
+    def test_env_variant_and_layout(self) -> None:
+        body = env_body("ESP32_BOILER_RELEASE")
+        self.assertIn("extends = ESP32_4M", body)
+        self.assertIn("""-D ONOFRE_OTA_VARIANT='"ESP32-BOILER"'""", body)
+        self.assertIn("${ESP32_8M.build_flags}", body)  # BOILER_SUPPORT comes from here
+        self.assertNotIn("ESP32_4M.build_flags", body)  # no second variant name
+        unflags = body.split("build_unflags", 1)[1].split("build_flags =", 1)[0]
+        self.assertIn("-D LED_STRIP", unflags)
+        self.assertNotIn("BOILER_SUPPORT", unflags)
+        self.assertNotIn("NO_PANEL_HEAT", body)
+        self.assertIn("-D NO_DEYE_SOLARMAN", body)
+        ini = configparser.ConfigParser(interpolation=None, strict=False)
+        ini.read(ROOT / "platformio.ini")
+        self.assertEqual(ini["ESP32_4M"]["board_build.partitions"], "partitions_custom_4m.csv")
+
+    def test_release_matrix_builds_it(self) -> None:
+        wf = (ROOT / ".github/workflows/firmware-ota.yml").read_text(encoding="utf-8")
+        self.assertRegex(wf, r"env: ESP32_BOILER_RELEASE,\s+mcu: ESP32-BOILER,\s+chip: esp32,\s+flash_size: 4MB")
+
+    def test_4m_keeps_the_logic_but_not_the_screens(self) -> None:
+        body = env_body("ESP32_4M_RELEASE")
+        self.assertIn("-D NO_PANEL_HEAT", body)
+        self.assertNotIn("-D BOILER_SUPPORT", body)  # not unflagged: the logic stays
+        self.assertIn("-D NO_PANEL_HEAT", env_body("ESP32_4M_DEBUG"))
+        self.assertNotIn("NO_PANEL_HEAT", env_body("ESP32_RELEASE"))
+
+    def test_heat_routes_follow_with_panel_heat(self) -> None:
+        features = firmware_source.read(ROOT / "include/Features.h")
+        self.assertIn("#if defined(ESP32) && defined(BOILER_SUPPORT) && !defined(NO_PANEL_HEAT)\n#define WITH_PANEL_HEAT",
+                      features)
+        server = (ROOT / "src/WebServer.cpp").read_text(encoding="utf-8")
+        self.assertIn('#ifdef WITH_PANEL_HEAT\n#include "FlavorHeatJs.h"\n#endif', server)
+        route = server.index('ROUTE("/js/flavor-heat.js")')
+        self.assertGreater(server.rfind("#ifdef WITH_PANEL_HEAT", 0, route), server.rfind("#endif", 0, route))
+
+    def test_flavor_ui_names_the_heat_screens_only_where_carried(self) -> None:
+        config = firmware_source.read(ROOT / "src/ConfigOnofre.cpp")
+        mask = config[config.index("uint8_t flavorUiMask()"):]
+        mask = mask[:mask.index("\n}\n")]
+        block = mask[mask.index("#ifdef WITH_PANEL_HEAT"):]
+        block = block[:block.index("#endif")]
+        self.assertIn("kFlavorUiBoiler", block)
+        self.assertIn("kFlavorUiThermostat", block)
+
+    def test_symbol_check_knows_the_image(self) -> None:
+        text = (ROOT / "tools/check_flavor_symbols.py").read_text(encoding="utf-8")
+        entry = text[text.index('FLAVORS["ESP32_BOILER_RELEASE"]'):]
+        entry = entry[:entry.index("}\n")]
+        for module in ("deye_solarman", "irrigation", "pzem"):
+            self.assertIn('"' + module + '"', entry)
+        self.assertNotIn('"boiler"', entry)
+        self.assertIn("boilerOnEspNowPacket", entry)
+
+    def test_panel_degrades_without_a_flavor_ui_entry(self) -> None:
+        # A boiler without its screen is not named in flavorUi: the panel shows the generic Início.
+        self.assertIn("if (Array.isArray(config.flavorUi)) return config.flavorUi.filter((f) => FLAVORS[f]);", panel_js())
+
+
+if __name__ == "__main__":
+    unittest.main()

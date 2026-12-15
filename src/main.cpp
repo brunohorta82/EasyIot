@@ -22,6 +22,9 @@
 #include "RoomThermostat.h"
 #include "EspNowBoilerLink.h"
 #endif
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+#include "OnofreMotor.h"
+#endif
 #ifdef ESP32
 #include "OtaWatchdog.h"
 #ifdef WITH_DEYE_SOLARMAN
@@ -498,6 +501,9 @@ void setup()
   boilerSetup();
   thermostatSetup();
 #endif
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+  onofreMotorSetup();
+#endif
 #ifdef ESP32
 // Priority 100 is above configMAX_PRIORITIES, so FreeRTOS clamped it to the top of
 // the range — putting sensor polling above the WiFi and TCP/IP tasks, which then
@@ -552,6 +558,9 @@ void loop()
 #if defined(ESP32) && defined(BOILER_SUPPORT)
     boilerLoop();
     thermostatLoop();
+#endif
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+    onofreMotorLoop();
 #endif
 #ifdef ESP8266
     restartreport::enterPhase(restartreport::PHASE_SENSORS);

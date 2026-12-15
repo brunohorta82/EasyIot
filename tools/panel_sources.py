@@ -12,7 +12,8 @@ from __future__ import annotations
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PANEL_JS = ("index.js", "wizard.js", "pins.js")
+PANEL_JS = ("index.js", "wizard.js", "pins.js", "flavor-base.js", "flavor-led.js", "flavor-heat.js",
+            "flavor-irrigation.js", "flavor-deye.js")
 
 
 def panel_js() -> str:
