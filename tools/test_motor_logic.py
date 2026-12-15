@@ -120,6 +120,20 @@ class MotorBuildContractTest(unittest.TestCase):
         self.assertRegex(available, re.escape(GUARD) + r"\s*\n\s*case Template::MOTOR:\s*\n\s*return true;")
 
 
+    def test_release_matrix_publishes_the_motor_variant(self) -> None:
+        wf = (ROOT / ".github/workflows/firmware-ota.yml").read_text(encoding="utf-8")
+        self.assertRegex(
+            wf,
+            r"env: ESP32_MOTOR_RELEASE,\s+mcu: ESP32-MOTOR,\s+chip: esp32,\s+flash_size: 4MB",
+        )
+        ini = (ROOT / "platformio.ini").read_text(encoding="utf-8")
+        body = ini.split("[env:ESP32_MOTOR_RELEASE]", 1)[1].split("\n[", 1)[0]
+        # The matrix mcu is the folder the release uploads to and must match the
+        # variant the firmware asks the cloud for.
+        self.assertIn("""-D ONOFRE_OTA_VARIANT='"ESP32-MOTOR"'""", body)
+        self.assertIn("extends = ESP32_4M", body)
+
+
 class MotorSafetyContractTest(unittest.TestCase):
     def setUp(self) -> None:
         self.cpp = _read("src", "OnofreMotor.cpp")

@@ -6,7 +6,7 @@ Parte do controlador «Portão DC (BTS7960)» que o **Nuno Barradas** escreveu s
 - Env: `ESP32_MOTOR_RELEASE` (ESP32 clássico, 4 MB, partições do ESP32_4M, variante OTA `ESP32-MOTOR`).
 - Flag: `ONOFRE_MOTOR`. Nenhum outro env a define; o ESP8266 e os outros ESP32 não levam código do motor
   (`tools/check_flavor_symbols.py`, `tools/test_motor_logic.py`).
-- Fora da matriz de release (`firmware-ota.yml`): só por USB até se decidir publicar.
+- Na matriz de release (`firmware-ota.yml`): cada tag `v*` publica `ONOFRE_ESP32-MOTOR_RELEASE_<versão>.bin` em `FIRMWARE/ESP32-MOTOR/` (e o WEBFLASH). O equipamento pede `https://cloudio.bhonofre.pt/firmware/update/latest?variant=ESP32-MOTOR`; o CloudIO tem de conhecer a variante `ESP32-MOTOR`.
 
 ## Código
 
