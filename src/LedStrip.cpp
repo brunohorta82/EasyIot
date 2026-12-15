@@ -2066,6 +2066,11 @@ static bool stripPinAllowed(int pin)
 #endif
 }
 
+bool ledStripCreated()
+{
+    return created;
+}
+
 int ledStripBoardPin()
 {
 #ifdef LED_STRIP_PIN_FROM_BUILD

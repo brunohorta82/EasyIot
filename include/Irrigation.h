@@ -31,6 +31,8 @@
  */
 
 constexpr uint8_t kMaxConcurrentZones{5};
+/** Longest single-zone run started by hand ("Regar agora" with a duration). */
+constexpr uint16_t kMaxZoneRunMinutes{240};
 
 struct IrrigationZone
 {
@@ -109,10 +111,21 @@ public:
       zone to water. */
   bool runProgram(uint8_t programId);
 
+  /** Waters one zone now for the given minutes (1..kMaxZoneRunMinutes), as a
+      one-zone cycle of its own: it replaces whatever cycle was running, ignores
+      the days, the rain sensor and the clock like runProgram, closes the valve
+      when the time is up, and is cancelled the same way (Stop, or closing the
+      valve by hand). False when the zone is not a garden valve or the minutes
+      are out of range. */
+  bool runZone(const char *uniqueId, uint16_t minutes);
+
+  /** True while the cycle running is a single zone started with runZone. */
+  bool isManualRun() const { return runningProgram == kManualRun; }
+
   /** Closes every open zone and forgets the cycle. */
   void stop();
 
-  bool isRunning() const { return runningProgram >= 0; }
+  bool isRunning() const { return runningProgram != -1; }
 
   /** True while a scheduled cycle is the reason this valve is open. */
   bool isRunningZone(const char *uniqueId) const;
@@ -137,7 +150,11 @@ private:
     unsigned long totalSeconds;  // what it was given, for a progress reading
   };
 
-  int runningProgram{-1};       // index into programs, not the id
+  static constexpr int kManualRun{-2};
+  int runningProgram{-1};       // index into programs, not the id; kManualRun = manualRun
+#ifdef WITH_IRRIGATION
+  IrrigationProgram manualRun;  // the one-zone cycle runZone builds (id 0)
+#endif
   std::vector<ActiveZone> active;
   size_t nextZone{0};           // next zone of the cycle waiting for a free slot
   int lastStartedMinute{-1};    // guards against starting twice in the same minute
