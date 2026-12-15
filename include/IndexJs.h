@@ -4077,4 +4077,4 @@ const uint8_t index_js[] PROGMEM = {
   0xc7, 0x69, 0x02, 0x00
 };
 unsigned int index_js_len = 48892;
-const char index_js_etag[] = "\"12e9567f11ea\"";
+const char index_js_etag[] PROGMEM = "\"12e9567f11ea\"";

@@ -149,7 +149,7 @@ def _to_header_bytes(name: str, data: bytes) -> str:
     lines.append("};")
     lines.append(f"unsigned int {name}_len = {len(data)};")
     etag = asset_etag(data).replace('"', '\\"')
-    lines.append(f'const char {name}_etag[] = "{etag}";')
+    lines.append(f'const char {name}_etag[] PROGMEM = "{etag}";')
     lines.append("")
     return "\n".join(lines)
 

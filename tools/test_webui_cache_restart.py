@@ -42,7 +42,7 @@ class StaticCacheTests(unittest.TestCase):
             body = text.split("PROGMEM = {", 1)[1].split("};", 1)[0]
             data = bytes(int(b, 16) for b in re.findall(r"0x([0-9a-f]{2})", body))
             gzip.decompress(data)
-            match = re.search(name + r'_etag\[\] = "\\"([0-9a-f]{12})\\"";', text)
+            match = re.search(name + r'_etag\[\] PROGMEM = "\\"([0-9a-f]{12})\\"";', text)
             self.assertIsNotNone(match, header)
             self.assertEqual('"' + match.group(1) + '"', conv.asset_etag(data))
 

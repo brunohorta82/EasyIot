@@ -510,4 +510,4 @@ const uint8_t styles_min_css[] PROGMEM = {
   0xd2, 0x65, 0x00, 0x00
 };
 unsigned int styles_min_css_len = 6088;
-const char styles_min_css_etag[] = "\"f6f76c9f0639\"";
+const char styles_min_css_etag[] PROGMEM = "\"f6f76c9f0639\"";

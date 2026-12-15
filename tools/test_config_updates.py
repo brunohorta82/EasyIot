@@ -2070,7 +2070,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         self.assertNotIn("max-age", panel_route)
         static_asset = block_after(self.server, r"static\s+void\s+sendStaticAsset\s*\(")
         self.assertIn('addHeader("Cache-Control", "no-cache")', static_asset)
-        self.assertIn('addHeader("ETag", etag)', static_asset)
+        self.assertIn('addHeader("ETag", tag.c_str())', static_asset)
         self.assertIn("beginResponse(304)", static_asset)
         self.assertNotIn("max-age", static_asset)
         config_json = block_after(

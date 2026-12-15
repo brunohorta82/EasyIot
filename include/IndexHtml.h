@@ -481,4 +481,4 @@ const uint8_t index_html[] PROGMEM = {
   0x49, 0x00, 0x00
 };
 unsigned int index_html_len = 5739;
-const char index_html_etag[] = "\"c083f72d4d87\"";
+const char index_html_etag[] PROGMEM = "\"c083f72d4d87\"";
