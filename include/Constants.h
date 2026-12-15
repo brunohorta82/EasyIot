@@ -128,8 +128,20 @@ namespace DefaultPins
     constexpr int HAN_RX{21u};
     constexpr unsigned int OUTPUT_VALVE_THREE{noGPIO};
     constexpr unsigned int OUTPUT_VALVE_FOUR{noGPIO};
+#if defined(CONFIG_IDF_TARGET_ESP32C3)
+    // ESP32C3_HAN (a C3 without the ESP32C3 flag, see above) keeps the table
+    // it always had: its meter pair 21/7 must stay valid.
     constexpr unsigned int outputInputPins[] = {4,5,7, 8, 12, 13, 14, 19, 20, 21, 22, 25, 26, 27};
     constexpr unsigned int intputOnlyPins[] = {34, 35, 36, 37, 38};
+#else
+    // Classic ESP32. GPIO20 exists only on the ESP32-PICO-V3 and GPIO37/38
+    // are not brought out on the ESP32-WROOM-32/WROVER modules these boards
+    // use, so offering them let a feature be saved on a pin with nothing
+    // behind it. Features already stored on them keep loading (pins are only
+    // validated when a save changes them).
+    constexpr unsigned int outputInputPins[] = {4, 5, 7, 8, 12, 13, 14, 19, 21, 22, 25, 26, 27};
+    constexpr unsigned int intputOnlyPins[] = {34, 35, 36};
+#endif
 }
 #endif
 #ifdef ESP32C3

@@ -32,6 +32,7 @@
 #include "IndexHtml.h"
 #include "StylesMinCss.h"
 #include "IndexJs.h"
+#include "PinsApi.h"
 
 #ifdef ESP32
 #include <WiFi.h>
@@ -1571,6 +1572,23 @@ void loadAPI()
   /* Plain text, not JSON: this exists to be selected, copied and pasted into a
      message by whoever is holding the device. Wrapping it in JSON would make the
      one thing it is for harder. */
+  // The panel's «Pinos» board: offered pins, what each can do, who uses it.
+  server.on(ROUTE("/api/pins"), HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    if (!config.waitBeginFeatureAccess("pins", kRequestLeaseWaitMs))
+    {
+      sendFeatureBusy(request);
+      return;
+    }
+    AsyncJsonResponse *response = new AsyncJsonResponse();
+    JsonVariant &root = response->getRoot();
+    pinsJson(root);
+    config.endFeatureAccess();
+    response->setLength();
+    response->addHeader("Cache-Control", "no-store");
+    request->send(response); });
   server.on(ROUTE("/logs"), HTTP_GET, [](AsyncWebServerRequest *request)
             {
     // authorizeRequest(), not request->authenticate() with config.*: credentials
