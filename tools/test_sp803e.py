@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from pathlib import Path
 import firmware_source
+from panel_sources import panel_js
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV = "env:ESP32_SP803E_RELEASE"
@@ -78,9 +79,10 @@ class Sp803eContracts(unittest.TestCase):
         self.assertLess(poll.index("== LOW"), poll.index("stripButton.begin"))
 
     def test_panel_offers_the_board_pin_for_the_strip_only(self) -> None:
-        js = (ROOT / "webpanel/js/index.js").read_text(encoding="utf-8")
+        js = panel_js()
         self.assertIn("config.ledStripPin", js)
-        self.assertIn("fillNewFeaturePins(!!d && d.v === 200)", js)
+        # The assistant picks the board's strip pin only for the strip.
+        self.assertIn("W.d.v === 200 && config.ledStripPin != null", js)
         self.assertIn('"ledStripPin"', js)  # read-only: never sent back with POST /config
         cfg = firmware_source.read(ROOT / "src/ConfigOnofre.cpp")
         self.assertIn('root["ledStripPin"]', cfg)
@@ -142,8 +144,10 @@ class Sp803eContracts(unittest.TestCase):
         self.assertIn('root["ledSetupDone"] = setupDone;', cpp.split("void ledStripConfigJson", 1)[1].split("\n}\n", 1)[0])
         self.assertIn('root["setupDone"] = setupDone;', cpp.split("void ledStripStateJson", 1)[1])
 
+    @unittest.skip("HANDOFF 5b: o ecrã deste sabor volta no PR dos sabores do painel v2")
+
     def test_panel_wizard_contracts(self) -> None:
-        js = (ROOT / "webpanel/js/index.js").read_text(encoding="utf-8")
+        js = panel_js()
         load = js.split("async function load()", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("ledWizardMaybe();", load)
         maybe = js.split("function ledWizardMaybe()", 1)[1].split("\n}\n", 1)[0]
@@ -161,12 +165,14 @@ class Sp803eContracts(unittest.TestCase):
         self.assertIn("config.ledStripPin != null", offered)
         self.assertIn('{ v: 11, n: "Fita LED" }', js)
 
+    @unittest.skip("HANDOFF 5b: o ecrã deste sabor volta no PR dos sabores do painel v2")
+
     def test_panel_wizard_command_on_node(self) -> None:
         # Both buttons send setupDone; "save" also sends the four answers.
         node = shutil.which("node")
         if node is None:
             self.skipTest("node is not installed")
-        js = (ROOT / "webpanel/js/index.js").read_text(encoding="utf-8")
+        js = panel_js()
         fn = "function ledWizardCommand(skip)" + js.split("function ledWizardCommand(skip)", 1)[1].split("\n}\n", 1)[0] + "\n}\n"
         script = (
             "const LW_MAX_LEDS = 600; const f = {};\n"

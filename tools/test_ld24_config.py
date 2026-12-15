@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from panel_sources import panel_js
 
 ROOT = Path(__file__).resolve().parent.parent
 TEST_SOURCE = ROOT / "tools" / "test_ld24_config.cpp"
@@ -139,7 +140,7 @@ class Ld24WiringTest(unittest.TestCase):
                                "every radar call sits inside #ifdef ESP32")
 
     def test_panel(self) -> None:
-        panel = _read("webpanel", "js", "index.js")
+        panel = panel_js()
         self.assertIn('const RADAR_DRIVERS = ["LD2410", "LD2412"];', panel)
         editor = _block(panel, "function radarEditor(f, i) {")
         for label in ("ALCANCE MÁXIMO", "TEMPO SEM PRESENÇA", "SENSIBILIDADE", "Avançado"):

@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import unittest
 import firmware_source
+from panel_sources import panel_js
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,7 +33,7 @@ class RuntimePersistenceContracts(unittest.TestCase):
         cls.mqtt = source("src/Mqtt.cpp")
         cls.cloud = source("src/CloudIO.cpp")
         cls.actuators = source("src/Actuatores.cpp")
-        cls.webui = source("webpanel/js/index.js")
+        cls.webui = panel_js()
 
     def test_control_api_returns_stable_results_and_legacy_wrapper_is_gone(self) -> None:
         self.assertNotRegex(self.header, r"ConfigOnofre\s*&\s*save\s*\(")

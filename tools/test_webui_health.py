@@ -4,6 +4,7 @@
 from pathlib import Path
 import re
 import unittest
+from panel_sources import panel_js
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,7 +15,7 @@ class WebUiHealthContracts(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.html = (ROOT / "webpanel/index.html").read_text(encoding="utf-8")
         cls.css = (ROOT / "webpanel/css/styles.css").read_text(encoding="utf-8")
-        cls.js = (ROOT / "webpanel/js/index.js").read_text(encoding="utf-8")
+        cls.js = panel_js()
 
     def test_health_badges_keep_text_and_have_dedicated_indicator_class(self) -> None:
         self.assertIn('<div class="card status-card" id="d-links-card">', self.html)
@@ -29,17 +30,13 @@ class WebUiHealthContracts(unittest.TestCase):
         )
 
     def test_informational_cards_share_structure_without_claiming_health(self) -> None:
-        self.assertRegex(
-            self.html,
-            r'<div class="card status-card off">\s*<h4>MEMÓRIA LIVRE</h4>',
-        )
-        self.assertRegex(
-            self.html,
-            r'<div class="card status-card off">\s*<h4>SISTEMA</h4>',
-        )
+        # Painel v2: memory and system readings are plain values in Diagnóstico,
+        # never a health badge.
+        for element_id in ("d-heap", "d-reset", "d-frag", "d-block"):
+            self.assertIn(f'id="{element_id}"', self.html)
+            self.assertNotRegex(self.html, rf'class="[^"]*health-badge[^"]*" id="{element_id}"')
 
     def test_health_edges_cover_all_four_meanings(self) -> None:
-        self.assertIn(".pill.off { border-left: 3px solid var(--dim); }", self.css)
         self.assertIn(".status-card.off { border-left-color: var(--dim); }", self.css)
         expected = {
             "ok": "var(--status-ok)",
@@ -82,7 +79,7 @@ class WebUiHealthContracts(unittest.TestCase):
         self.assertIn('config.clockSynced ? "ok" : "warn"', self.js)
 
     def test_connections_card_uses_worst_active_state(self) -> None:
-        self.assertIn('const linkStates = [clockState, cloudState];', self.js)
+        self.assertIn('const linkStates = [clockState, cloudState, netState];', self.js)
         self.assertIn(
             'if ((config.mqttIpDns || "").trim()) linkStates.push(config.mqttConnected ? "ok" : "bad");',
             self.js,

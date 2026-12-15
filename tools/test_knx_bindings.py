@@ -23,6 +23,7 @@ import tempfile
 import unittest
 from pathlib import Path
 import firmware_source
+from panel_sources import panel_js
 
 ROOT = Path(__file__).resolve().parent.parent
 KNX_PIN = re.compile(r"ESP KNX IP Library=(https://github\.com/brunohorta82/esp-knx-ip\.git)#([0-9a-f]{40})")
@@ -158,11 +159,11 @@ class KnxBindingContracts(unittest.TestCase):
         strip = _read("src", "LedStrip.cpp")
         self.assertEqual(strip.count('"knxFull"'), 1)
         self.assertIn('if (knxUnbound)\n        o["knxFull"] = true;', strip)
-        panel = _read("webpanel", "js", "index.js")
+        panel = panel_js()
         self.assertIn("f.knxFull ? KNX_FULL_NOTE", panel)
-        self.assertIn("led.knxFull ? KNX_FULL_NOTE", panel)
-        # The constant is declared before the function that uses it runs.
-        self.assertLess(panel.index("const KNX_FULL_NOTE"), panel.index("function renderFeatures()"))
+        # The strip's card (led.knxFull) comes back with the flavor screens (HANDOFF 5b).
+        # The constant is declared before the editor that uses it.
+        self.assertLess(panel.index("const KNX_FULL_NOTE"), panel.index("EIOT.editor = function"))
 
 
 if __name__ == "__main__":

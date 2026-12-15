@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import unittest
 import firmware_source
+from panel_sources import panel_js
 
 ROOT = Path(__file__).resolve().parent.parent
 TEST_SOURCE = ROOT / "tools" / "test_motion_outputs.cpp"
@@ -105,7 +106,7 @@ class MotionOutputsWiringTest(unittest.TestCase):
         self.assertIn("ids.add(static_cast<const char *>(id));", config)
 
     def test_the_panel_offers_only_lights_and_switches(self) -> None:
-        panel = _read("webpanel", "js", "index.js")
+        panel = panel_js()
         targets = _block(panel, "function motionTargets() {", "\n}\n")
         self.assertIn("/^(LIGHT|SWITCH)_/", targets)
         self.assertIn('const PRESENCE_DRIVERS = ["PIR", "LD2410", "LD2420", "LD2412"];', panel)

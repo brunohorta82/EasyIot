@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from panel_sources import panel_js
 
 ROOT = Path(__file__).resolve().parent.parent
 TEST_SOURCE = ROOT / "tools" / "test_deye_ble.cpp"
@@ -71,7 +72,7 @@ class DeyeBleDriverContracts(unittest.TestCase):
         cls.sensor_header = _read("include", "Sensors.h")
         cls.worker = _read("src", "DeyeBle.cpp")
         cls.protocol = _read("src", "DeyeBleProtocol.cpp")
-        cls.panel = _read("webpanel", "js", "index.js")
+        cls.panel = panel_js()
         cls.ini = _read("platformio.ini")
 
     def test_code_exists_only_where_the_stack_is_built(self) -> None:

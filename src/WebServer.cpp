@@ -32,6 +32,8 @@
 #include "IndexHtml.h"
 #include "StylesMinCss.h"
 #include "IndexJs.h"
+#include "PinsJs.h"
+#include "WizardJs.h"
 #include "PinsApi.h"
 
 #ifdef ESP32
@@ -1050,6 +1052,20 @@ void loadWebPanel()
     if (!authorizeRequest(request))
       return;
     sendStaticAsset(request, "application/javascript", index_js, sizeof(index_js), index_js_etag); });
+
+  // Screens the panel loads only when opened (Pinos; the function editor and
+  // the «Adicionar função» assistant). Same literal type as above, so the
+  // ESP8266 keeps one copy of it in RAM.
+  server.on(ROUTE("/js/pins.js"), HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    sendStaticAsset(request, "application/javascript", pins_js, sizeof(pins_js), pins_js_etag); });
+  server.on(ROUTE("/js/wizard.js"), HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    sendStaticAsset(request, "application/javascript", wizard_js, sizeof(wizard_js), wizard_js_etag); });
 
   // CSS
   server.on(ROUTE("/css/styles.css"), HTTP_GET, [](AsyncWebServerRequest *request)

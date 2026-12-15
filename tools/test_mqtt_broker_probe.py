@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from panel_sources import panel_js
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -84,13 +85,13 @@ class MqttBrokerSearchContracts(unittest.TestCase):
 
     def test_panel_has_the_button(self) -> None:
         html = _read("webpanel", "index.html")
-        js = _read("webpanel", "js", "index.js")
+        js = panel_js()
         self.assertIn('id="s-mqttFind"', html)
         self.assertIn('id="s-mqttFound"', html)
         self.assertIn('"/mqtt/discover"', js)
         # Picking a broker only fills the form; the user saves.
         pick = js.split('closest("[data-mqtt-pick]")', 1)[1].split("\n});", 1)[0]
-        self.assertIn("markDirty();", pick)
+        self.assertIn("markDirty(", pick)
         self.assertNotIn('api("/config"', pick)
 
 

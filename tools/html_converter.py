@@ -43,6 +43,13 @@ HTML_GZ = WEB / "index.min.html.gz"
 JS_GZ = WEB / "js" / "index.min.js.gz"
 CSS_GZ = WEB / "css" / "styles.min.css.gz"
 
+# Screens the panel loads on demand (index.js loadScript()): served from their
+# own routes so the first paint only carries the core. (source, symbol, header)
+LAZY_JS = (
+    (WEB / "js" / "pins.js", "pins_js", "PinsJs.h"),
+    (WEB / "js" / "wizard.js", "wizard_js", "WizardJs.h"),
+)
+
 
 def _strip_inline_comment(line: str) -> str:
     for mark in (";", "#"):
@@ -205,6 +212,21 @@ def main() -> int:
     (INC / "IndexHtml.h").write_text(_to_header_bytes("index_html", HTML_GZ.read_bytes()), encoding="utf-8")
     (INC / "IndexJs.h").write_text(_to_header_bytes("index_js", JS_GZ.read_bytes()), encoding="utf-8")
     (INC / "StylesMinCss.h").write_text(_to_header_bytes("styles_min_css", CSS_GZ.read_bytes()), encoding="utf-8")
+    sizes = [("index.html", HTML_GZ.stat().st_size), ("js/index.js", JS_GZ.stat().st_size), ("css/styles.css", CSS_GZ.stat().st_size)]
+
+    # 4a) The lazy screens: minified and gzipped the same way, one header each.
+    for src, symbol, header in LAZY_JS:
+        minified = src.with_suffix(".min.js")
+        packed = src.with_suffix(".min.js.gz")
+        _run(["uglifyjs", "--compress", "--mangle", "-o", str(minified), str(src)])
+        _gzip_deterministic(minified, packed)
+        (INC / header).write_text(_to_header_bytes(symbol, packed.read_bytes()), encoding="utf-8")
+        sizes.append(("js/" + src.name, packed.stat().st_size))
+        minified.unlink()
+        packed.unlink()
+    for name, size in sizes:
+        print(f"{name}: {size} B gzip")
+    print(f"first load (html + core js + css): {sum(s for n, s in sizes[:3])} B gzip")
 
     # 4b) Captive portal v2: minified, embedded raw (CaptiveTemplate.h streams
     #     it and fills the {XX} tokens).
@@ -224,7 +246,7 @@ def main() -> int:
         if f.exists():
             f.unlink()
 
-    print("== Done. Generated: include/IndexHtml.h include/IndexJs.h include/StylesMinCss.h ==")
+    print("== Done. Generated: include/IndexHtml.h include/IndexJs.h include/StylesMinCss.h include/PinsJs.h include/WizardJs.h ==")
     print("")
     return 0
 
