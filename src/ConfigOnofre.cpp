@@ -3605,3 +3605,26 @@ void ConfigOnofre::applyAntenna() const
   digitalWrite(XiaoC6Antenna::ANTENNA_SELECT, wifiAntenna == 2 ? HIGH : LOW);
 #endif
 }
+
+// Which pins this build offers, for GET /api/pins. Lives here, beside the one
+// copy of the DefaultPins tables this file already has: reading the tables from
+// PinsApi.cpp would put a second copy in the ESP8266's static RAM.
+extern ConfigOnofre config;
+bool offeredPin(unsigned gpio, bool *inputOnly)
+{
+  for (auto p : DefaultPins::outputInputPins)
+    if (p == gpio)
+    {
+      *inputOnly = false;
+      return !config.antennaReservesPin(p); // same filter as outInPins in /config
+    }
+#if defined(ESP32) && !defined(ESP32C6) && !defined(ESP32C3)
+  for (auto p : DefaultPins::intputOnlyPins)
+    if (p == gpio)
+    {
+      *inputOnly = true;
+      return true;
+    }
+#endif
+  return false;
+}

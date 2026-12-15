@@ -417,3 +417,5 @@ private:
 const char *firmwareFlavor();
 const char *firmwareFlavorLabel();
 const char *chipFamilyName();
+/** True when this build offers the GPIO; inputOnly tells an input-only pin. */
+bool offeredPin(unsigned gpio, bool *inputOnly);
