@@ -307,7 +307,11 @@ ConfigOnofre &ConfigOnofre::init()
   templateSelect(Template::DUAL_LIGHT);
 #endif
 #ifdef HAN_MODE
-  templateSelect(Template::HAN_MODULE);
+  // loadTemplate(), not templateSelect(): the latter builds the meter feature but
+  // leaves templateId at NO_TEMPLATE, and the HAN portal form has no template
+  // field to answer the "first setup needs a template" check with. Every save from
+  // that form came back 400 with an empty page (since 9.234).
+  loadTemplate(Template::HAN_MODULE);
 #endif
 #ifdef TOFSENSE_MODE
   // A bench board for bringing the rangefinder up: it comes back configured
@@ -977,6 +981,27 @@ ConfigOnofre &ConfigOnofre::load()
       prepareTofSense();
       persist();
       deviceLog("tofsense: funcao criada pelo firmware (bancada)");
+    }
+  }
+#endif
+#ifdef HAN_MODE
+  // A configuration stored by an image that never recorded the template (every
+  // HAN image before this one, or the generic ESP8266) still reads NO_TEMPLATE.
+  // The HAN form has no template field, so setup would refuse every save. This
+  // image has one template and no choice: a board with nothing configured gets
+  // the meter, any other keeps exactly the features it has and only gets the id.
+  if (templateId == Template::NO_TEMPLATE)
+  {
+    if (actuatores.empty() && sensors.empty() && !keptFeatures)
+    {
+      if (loadTemplate(Template::HAN_MODULE) && !persist())
+        deviceLogP(PSTR("HAN: funcao criada mas nao guardada"));
+    }
+    else
+    {
+      templateId = Template::HAN_MODULE;
+      if (!persist())
+        deviceLogP(PSTR("HAN: modelo nao guardado"));
     }
   }
 #endif

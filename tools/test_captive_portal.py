@@ -12,6 +12,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 CAPTIVE_HEADER = ROOT / "include" / "CaptivePortal.h"
 WEB_SERVER = ROOT / "src" / "WebServer.cpp"
+CONFIG = ROOT / "src" / "ConfigOnofre.cpp"
 
 
 class CaptivePortalTests(unittest.TestCase):
@@ -36,6 +37,27 @@ class CaptivePortalTests(unittest.TestCase):
         compact_brand = "".join(ast.literal_eval(fragment) for fragment in fragments)
         self.assertLess(len(compact_brand), 1024)
         self.assertIn("ONOFRE", compact_brand)
+
+    def test_han_image_records_its_only_template(self) -> None:
+        """The HAN form has no template field, so setup must never ask for one.
+
+        templateSelect() builds the meter but leaves templateId at NO_TEMPLATE;
+        with that, every save from the HAN form was refused (400, empty page).
+        """
+        form = CAPTIVE_HEADER.read_text(encoding="utf-8")
+        han_form = form.split("#ifdef HAN_MODE", 1)[1].split("#else", 1)[0]
+        self.assertNotIn("name='t'", han_form)
+
+        config = CONFIG.read_text(encoding="utf-8")
+        blocks = [
+            part.split("#endif", 1)[0]
+            for part in config.split("#ifdef HAN_MODE")[1:]
+        ]
+        default_block = next(b for b in blocks if "HAN_MODULE" in b and "loadTemplate" in b and "Default" not in b and "templateId == " not in b)
+        self.assertNotIn("templateSelect(Template::HAN_MODULE)", default_block)
+        stored_block = next(b for b in blocks if "templateId == Template::NO_TEMPLATE" in b)
+        self.assertIn("templateId = Template::HAN_MODULE", stored_block)
+        self.assertIn("loadTemplate(Template::HAN_MODULE)", stored_block)
 
     def test_all_captive_forms_submit_credentials_with_post(self) -> None:
         source = CAPTIVE_HEADER.read_text(encoding="utf-8")
