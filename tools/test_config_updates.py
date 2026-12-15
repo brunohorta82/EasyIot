@@ -2069,8 +2069,10 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         self.assertIn('sendStaticAsset(request, "text/html", index_html, sizeof(index_html), index_html_etag)', panel_route)
         self.assertNotIn("max-age", panel_route)
         static_asset = block_after(self.server, r"static\s+void\s+sendStaticAsset\s*\(")
-        self.assertIn('addHeader("Cache-Control", "no-cache")', static_asset)
-        self.assertIn('addHeader("ETag", tag.c_str())', static_asset)
+        self.assertIn('const String cacheControl("Cache-Control");', static_asset)
+        self.assertIn('const String noCache("no-cache");', static_asset)
+        self.assertIn("addHeader(cacheControl, noCache)", static_asset)
+        self.assertIn("addHeader(etagHeader, tag)", static_asset)
         self.assertIn("beginResponse(304)", static_asset)
         self.assertNotIn("max-age", static_asset)
         config_json = block_after(

@@ -109,19 +109,22 @@ static void sendStaticAsset(AsyncWebServerRequest *request, const char *contentT
   // The tag stays in flash (the ESP8266's static RAM must not grow); a copy
   // lives only for this request.
   const String tag(FPSTR(etag));
-  const AsyncWebHeader *ifNoneMatch = request->getHeader("If-None-Match");
+  const String cacheControl(F("Cache-Control"));
+  const String noCache(F("no-cache"));
+  const String etagHeader(F("ETag"));
+  const AsyncWebHeader *ifNoneMatch = request->getHeader(String(F("If-None-Match")));
   if (ifNoneMatch != nullptr && ifNoneMatch->value().indexOf(tag) >= 0)
   {
     AsyncWebServerResponse *notModified = request->beginResponse(304);
-    notModified->addHeader("ETag", tag.c_str());
-    notModified->addHeader("Cache-Control", "no-cache");
+    notModified->addHeader(etagHeader, tag);
+    notModified->addHeader(cacheControl, noCache);
     request->send(notModified);
     return;
   }
   AsyncWebServerResponse *response = beginProgmemResponse(request, 200, contentType, content, len);
-  response->addHeader("Content-Encoding", "gzip");
-  response->addHeader("ETag", tag.c_str());
-  response->addHeader("Cache-Control", "no-cache");
+  response->addHeader(String(F("Content-Encoding")), String(F("gzip")));
+  response->addHeader(etagHeader, tag);
+  response->addHeader(cacheControl, noCache);
   request->send(response);
 }
 
