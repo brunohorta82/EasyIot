@@ -5,6 +5,7 @@
 #include "DeviceClock.h"
 #include "DeviceLog.h"
 #include "EspNowBoilerLink.h"
+#include "HeatingScheduleJson.h"
 #include "LittleFS.h"
 #include "Mqtt.h"
 #include <WiFi.h>
@@ -120,7 +121,7 @@ namespace
     int lcdActiveScl = -1;
     char lcdPrev[4][21];
 
-    char pendingBuf[512];
+    char pendingBuf[1024]; // room for a full weekly schedule (7 x 6 changes)
     volatile bool pendingFlag = false;
 
     // ESP-NOW telemetry staging from room SHT4x sensor
@@ -137,7 +138,14 @@ namespace
     uint8_t lastEspNowSenderMac[6] = {0};
     float lastEspNowRoomHum = NAN;
 
-    char tSet[64], tNumSet[64], tResetSet[64], tState[64];
+    heating::Target targetInfo();
+    float lcdTarget()
+    {
+        const heating::Target t = targetInfo();
+        return t.heat ? t.tenths / 10.0f : 0.0f;
+    }
+
+    char tSet[64], tNumSet[64], tResetSet[64], tState[64], tModeSet[64];
 
     void initTopics()
     {
@@ -145,6 +153,7 @@ namespace
         snprintf(tNumSet, sizeof(tNumSet), "onofre/%s/boiler/num/+/set", config.chipId);
         snprintf(tResetSet, sizeof(tResetSet), "onofre/%s/boiler/reset/set", config.chipId);
         snprintf(tState, sizeof(tState), "onofre/%s/boiler/state", config.chipId);
+        snprintf(tModeSet, sizeof(tModeSet), "onofre/%s/boiler/mode/set", config.chipId);
     }
 
     bool romIsEmpty(const uint8_t *rom)
@@ -344,7 +353,7 @@ namespace
             formatTemp5(cfg.roomTemp, ts, sizeof(ts));
             snprintf(raw[0], sizeof(raw[0]), "   MENU PRINCIPAL");
             snprintf(raw[1], sizeof(raw[1]), "Agua:%s Ret:%s", tw, tr);
-            snprintf(raw[2], sizeof(raw[2]), "Sala:%s Set:%.1fC", ts, cfg.spRoom);
+            snprintf(raw[2], sizeof(raw[2]), "Sala:%s Set:%.1fC", ts, lcdTarget());
             if (cfg.masterOn)
                 snprintf(raw[3], sizeof(raw[3]), "Bomba:%-3s Resist:%-3s", pumpOn ? "ON" : "OFF", heaterOn ? "ON" : "OFF");
             else
@@ -365,8 +374,8 @@ namespace
             }
             else if (menuIndex == 3)
             {
-                snprintf(raw[1], sizeof(raw[1]), "Setpoint Sala");
-                snprintf(raw[2], sizeof(raw[2]), "Valor: %.1f C", cfg.spRoom);
+                snprintf(raw[1], sizeof(raw[1]), "Objetivo agora");
+                snprintf(raw[2], sizeof(raw[2]), "Valor: %.1f C", lcdTarget());
             }
             else if (menuIndex == 4)
             {
@@ -419,15 +428,140 @@ namespace
         }
     }
 
+    // ---------------- Mode and schedule (HeatingScheduleJson.h) ----------------
+    // With a paired thermostat the room target comes from the mode: by default the
+    // thermostat owns mode and schedule and sends the target in force (telemetry
+    // flags 0x03, 0x04 = off) plus a read-only copy (HEAT_SYNC); "owner":"boiler"
+    // moves them here. Without a thermostat there is no schedule: manual and away
+    // are water temperatures on the boiler's own probe (decided 2026-12-15).
+    heating::Link hl;
+    float remoteTarget = NAN;
+    bool remoteOff = false;
+    unsigned long remoteTargetMs = 0;
+    int16_t lastEffKey = -32768;
+    unsigned long lastTargetCheckMs = 0;
+    // Water targets of a boiler without a thermostat (tenths, whole °C): manual is
+    // the existing spHeater, away and frost are their own (HeatingScheduleJson.h).
+    int16_t waterAway = heating::kWaterAwayDefault;
+    int16_t waterFrost = heating::kWaterFrostDefault;
+    // Pump in water mode (no room reading to answer): on above, off below. The
+    // Designer's proposal, not yet confirmed by Bruno: change them here.
+    constexpr float kWaterPumpOnC = 30.0f;
+    constexpr float kWaterPumpOffC = 27.0f;
+    // LCD + / - while the thermostat owns the schedule: a temporary target until
+    // the thermostat's target changes (its next period).
+    bool lcdOv = false;
+    int16_t lcdOvTenths = 0;
+    float lcdOvBase = NAN;
+    volatile bool heatOwnerLocal = true;
+    volatile bool heatScheduleAvail = false;
+    volatile bool heatSyncRxPending = false;
+    EspNowHeatSync heatSyncRx;
+    uint8_t heatSyncMac[6] = {0};
+    volatile bool heatAckRxPending = false;
+    volatile uint16_t heatAckRxSeq = 0;
+    constexpr unsigned long kTargetCheckMs = 5000;
+    constexpr unsigned long kRemoteTargetStaleMs = 10UL * 60UL * 1000UL;
+    constexpr unsigned long kHeatSyncRetryMs = 10000;
+
+    bool hasThermostat() { return cfg.espNowPaired; }
+    bool waterControl() { return !hasThermostat(); }
+    bool followsThermostat() { return hasThermostat() && hl.owner == kHeatOwnerThermostat; }
+    int16_t roomManTenths() { return (int16_t)lroundf(cfg.spRoom * 10.0f); }
+    int16_t waterManTenths() { return (int16_t)(lroundf(cfg.spHeater) * 10); }
+    int16_t spAwayTenths() { return waterControl() ? waterAway : hl.s.spAway; }
+    int16_t spFrostTenths() { return waterControl() ? waterFrost : hl.s.spFrost; }
+
+    bool remoteFresh()
+    {
+        return remoteTargetMs != 0 && (remoteOff || !isnan(remoteTarget)) &&
+               (millis() - remoteTargetMs) < kRemoteTargetStaleMs;
+    }
+
+    heating::Target targetInfo()
+    {
+        heating::Target t;
+        if (followsThermostat())
+        {
+            t.src = heating::Source::Remote;
+            if (remoteFresh())
+            {
+                t.heat = !remoteOff;
+                t.tenths = remoteOff ? 0 : (int16_t)lroundf(remoteTarget * 10.0f);
+            }
+            else if (hl.remoteSp == -1)
+                t.heat = false;
+            else
+                t.tenths = hl.remoteSp >= 0 ? hl.remoteSp : (int16_t)lroundf(cfg.spRoom * 10.0f);
+            if (lcdOv && t.heat)
+            {
+                t.tenths = lcdOvTenths;
+                t.src = heating::Source::Override;
+            }
+            return t;
+        }
+        if (waterControl())
+        {
+            // No schedule without a thermostat; the targets are water temperatures.
+            switch (hl.s.mode)
+            {
+            case heating::Mode::Off:
+                t.heat = false;
+                t.src = heating::Source::Off;
+                break;
+            case heating::Mode::Away:
+                t.tenths = waterAway;
+                t.src = heating::Source::Away;
+                break;
+            case heating::Mode::Frost:
+                t.tenths = waterFrost;
+                t.src = heating::Source::Frost;
+                break;
+            default:
+                t.tenths = waterManTenths();
+                t.src = heating::Source::Manual;
+            }
+            return t;
+        }
+        const heating::Clock c = heating::nowClock();
+        return hl.s.target(roomManTenths(), c.ok, c.day, c.minute);
+    }
+
+    int16_t effKey(const heating::Target &t) { return t.heat ? t.tenths : -1; }
+
+    // A local change of mode, targets, owner or schedule: send it to the peer.
+    void heatChanged()
+    {
+        hl.changed(millis());
+        needsPublish = true;
+    }
+
     void evaluateBoiler()
     {
         const bool prevPump = pumpOn;
         const bool prevHeater = heaterOn;
 
-        if (!cfg.masterOn || isnan(tempWater))
+        const heating::Target eff = targetInfo();
+        lastEffKey = effKey(eff);
+        if (!cfg.masterOn || isnan(tempWater) || !eff.heat)
         {
+            // Off: nothing heats, no frost protection (decided).
             pumpOn = false;
             heaterOn = false;
+        }
+        else if (waterControl())
+        {
+            // No thermostat: the mode's target is the water temperature on the
+            // boiler's own probe; the pump circulates while the water is warm.
+            const float w = eff.tenths / 10.0f;
+            if (tempWater < (w - cfg.diffHeater))
+                heaterOn = true;
+            else if (tempWater >= w)
+                heaterOn = false;
+            if (tempWater < kWaterPumpOffC)
+                pumpOn = false;
+            else if (tempWater > kWaterPumpOnC)
+                pumpOn = true;
         }
         else
         {
@@ -440,15 +574,16 @@ namespace
             // Pump control (strict Rule 1 OFF / Rule 2 ON from ESPHome YAML)
             // Without a room reading there is no demand to answer: the pump stops rather
             // than keep acting on the last temperature it was told.
+            const float target = eff.tenths / 10.0f;
             const bool pumpShouldOff =
                 (tempWater < (cfg.spPump - cfg.diffPump)) ||
-                isnan(cfg.roomTemp) || cfg.roomTemp >= cfg.spRoom;
+                isnan(cfg.roomTemp) || cfg.roomTemp >= target;
             if (pumpShouldOff)
             {
                 pumpOn = false;
             }
             else if (tempWater > cfg.spPump && !isnan(cfg.roomTemp) &&
-                     cfg.roomTemp < (cfg.spRoom - cfg.diffRoom))
+                     cfg.roomTemp < (target - cfg.diffRoom))
             {
                 pumpOn = true;
             }
@@ -494,6 +629,64 @@ namespace
         lcdForceRedraw = true;
     }
 
+    // LCD + / - on the room target (decided 2026-12-15): a temporary change that
+    // lasts until the next period. Following the thermostat: until its target
+    // changes. Own schedule (auto): the override. Other modes have no periods, so
+    // the buttons move that mode's target; off ignores them.
+    void lcdAdjustTarget(bool plus)
+    {
+        const int16_t step = plus ? heating::kStepTenths : -heating::kStepTenths;
+        const heating::Target cur = targetInfo();
+        if (followsThermostat())
+        {
+            if (!cur.heat)
+                return;
+            lcdOv = true;
+            lcdOvTenths = constrain((int)(cur.tenths + step), (int)heating::kSchedMin, (int)heating::kSchedMax);
+            lcdOvBase = remoteTarget;
+            evaluateBoiler();
+            needsPublish = true;
+            lcdForceRedraw = true;
+            return;
+        }
+        const heating::Ranges &rg = waterControl() ? heating::kWaterRanges : heating::kRoomRanges;
+        bool changed = true;
+        switch (hl.s.mode)
+        {
+        case heating::Mode::Auto:
+        {
+            const heating::Clock c = heating::nowClock();
+            changed = !waterControl() && hl.s.setOverride(cur.tenths + step, c.ok, c.day, c.minute, heating::OvSrc::Lcd);
+            break;
+        }
+        case heating::Mode::Away:
+            if (waterControl())
+                waterAway = constrain((int)(waterAway + (plus ? 10 : -10)), (int)rg.awayLo, (int)rg.awayHi);
+            else
+                hl.s.spAway = constrain((int)(hl.s.spAway + step), (int)rg.awayLo, (int)rg.awayHi);
+            break;
+        case heating::Mode::Frost:
+            if (waterControl())
+                waterFrost = constrain((int)(waterFrost + (plus ? 10 : -10)), (int)rg.frostLo, (int)rg.frostHi);
+            else
+                hl.s.spFrost = constrain((int)(hl.s.spFrost + step), (int)rg.frostLo, (int)rg.frostHi);
+            break;
+        case heating::Mode::Manual:
+            if (waterControl())
+                cfg.spHeater = constrain(cfg.spHeater + (plus ? 1.0f : -1.0f), 40.0f, 60.0f);
+            else
+                cfg.spRoom = constrain(roundf((cfg.spRoom + (plus ? 0.5f : -0.5f)) * 10.0f) / 10.0f, 16.0f, 30.0f);
+            break;
+        default:
+            changed = false;
+        }
+        if (!changed)
+            return;
+        heatChanged();
+        evaluateBoiler();
+        touchConfig();
+    }
+
     void handleButtonPress(int idx, unsigned long now)
     {
         menuActivityMs = now;
@@ -525,7 +718,10 @@ namespace
         else if (menuIndex == 2)
             cfg.spPump = constrain(cfg.spPump + (plus ? 1.0f : -1.0f), 20.0f, 60.0f);
         else if (menuIndex == 3)
-            cfg.spRoom = constrain(roundf((cfg.spRoom + (plus ? 0.5f : -0.5f)) * 10.0f) / 10.0f, 16.0f, 30.0f);
+        {
+            lcdAdjustTarget(plus);
+            return;
+        }
         else if (menuIndex == 4)
             cfg.diffHeater = constrain(cfg.diffHeater + (plus ? 1.0f : -1.0f), 1.0f, 10.0f);
         else if (menuIndex == 5)
@@ -710,6 +906,9 @@ namespace
         }
         doc["secH"] = cfg.secHeaterToday;
         doc["secP"] = cfg.secPumpToday;
+        heating::saveTo(hl, doc);
+        doc["wA"] = waterAway;
+        doc["wF"] = waterFrost;
 
         File f = LittleFS.open(kBoilerTmp, "w");
         if (!f)
@@ -771,6 +970,10 @@ namespace
         cfg.espNowPaired = doc["pm"].is<const char *>() && espNowParseMac(doc["pm"].as<const char *>(), cfg.espNowPairedMac);
         cfg.secHeaterToday = doc["secH"] | 0u;
         cfg.secPumpToday = doc["secP"] | 0u;
+        heating::loadFrom(doc.as<JsonVariantConst>(), hl);
+        hl.self = kHeatOwnerBoiler;
+        waterAway = constrain((int)(doc["wA"] | (int)heating::kWaterAwayDefault), (int)heating::kWaterRanges.awayLo, (int)heating::kWaterRanges.awayHi);
+        waterFrost = constrain((int)(doc["wF"] | (int)heating::kWaterFrostDefault), (int)heating::kWaterRanges.frostLo, (int)heating::kWaterRanges.frostHi);
 
         created = true;
     }
@@ -846,7 +1049,19 @@ namespace
         doc["dr"] = roundf(cfg.diffHeater);
         doc["db"] = roundf(cfg.diffPump);
         doc["ds"] = roundf(cfg.diffRoom * 10.0f) / 10.0f;
-
+        // Mode: "mode" (off/manual/auto/away/frost), "sa"/"sf" the away and frost
+        // targets, "st" the target in force (null in off), "src" why, "own" who
+        // manages mode and schedule.
+        const heating::Target eff = targetInfo();
+        doc["mode"] = heating::modeName(hl.s.mode);
+        doc["sa"] = heating::toC(spAwayTenths());
+        doc["sf"] = heating::toC(spFrostTenths());
+        if (eff.heat)
+            doc["st"] = heating::toC(eff.tenths);
+        else
+            doc["st"] = nullptr;
+        doc["src"] = heating::sourceName(eff.src);
+        doc["own"] = followsThermostat() ? "thermostat" : "boiler";
         String out;
         serializeJson(doc, out);
         publishOnMqtt(tState, out.c_str(), true);
@@ -944,13 +1159,15 @@ namespace
         const char *doms[] = {
             "switch", "binary_sensor", "binary_sensor",
             "sensor", "sensor", "sensor", "sensor", "sensor", "sensor", "sensor", "sensor", "sensor",
-            "number", "number", "number", "number", "number", "number", "number", "button"};
+            "number", "number", "number", "number", "number", "number", "number", "button",
+            "select", "number", "sensor"};
         const char *ids[] = {
             "_boiler_master", "_boiler_pump", "_boiler_heater",
             "_boiler_tw", "_boiler_tr", "_boiler_ts", "_boiler_ph", "_boiler_pp", "_boiler_pwr",
             "_boiler_er", "_boiler_eb", "_boiler_et",
             "_boiler_sr", "_boiler_sb", "_boiler_ss", "_boiler_dr", "_boiler_db", "_boiler_ds",
-            "_boiler_room_in", "_boiler_reset"};
+            "_boiler_room_in", "_boiler_reset",
+            "_boiler_mode", "_boiler_sa", "_boiler_sf", "_boiler_st"};
         for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); i++)
         {
             publishOnMqtt((String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/" + doms[i] + "/" + chip + ids[i] + "/config").c_str(), "", true);
@@ -963,6 +1180,76 @@ namespace
     void applyJsonCommand(JsonVariantConst doc)
     {
         bool changed = false;
+        // Mode and targets (HeatingScheduleJson.h). The HTTP routes already answered
+        // 400/403/422; MQTT has nobody to tell, so what does not apply is skipped.
+        {
+            const heating::Clock c = heating::nowClock();
+            const bool water = waterControl();
+            bool ovRefused = false;
+            if (followsThermostat())
+            {
+                // Read-only copy: taking the ownership over and "Voltar ao horário"
+                // (clearing an LCD change) are what applies here.
+                if (lcdOv)
+                    for (JsonPairConst kv : doc.as<JsonObjectConst>())
+                        if (strcmp(kv.key().c_str(), "ov") == 0 && kv.value().isNull())
+                        {
+                            lcdOv = false;
+                            needsPublish = true;
+                            evaluateBoiler();
+                        }
+                if (doc["owner"].is<const char *>() &&
+                    (strcmp(doc["owner"], "boiler") == 0 || strcmp(doc["owner"], "cald") == 0))
+                {
+                    hl.owner = kHeatOwnerBoiler;
+                    lcdOv = false;
+                    heatChanged();
+                    changed = true;
+                }
+            }
+            else
+            {
+                int16_t man = roomManTenths();
+                bool any = heating::applyCommand(doc, hl, man, !water, c, ovRefused);
+                cfg.spRoom = man / 10.0f;
+                int16_t wm = waterManTenths();
+                const heating::Ranges &wr = heating::kWaterRanges;
+                if (heating::waterKey(doc, "spManW", wr.manLo, wr.manHi, wm))
+                {
+                    cfg.spHeater = wm / 10.0f;
+                    any = true;
+                }
+                any |= heating::waterKey(doc, "spAwayW", wr.awayLo, wr.awayHi, waterAway);
+                any |= heating::waterKey(doc, "spFrostW", wr.frostLo, wr.frostHi, waterFrost);
+                if (any)
+                {
+                    heatChanged();
+                    changed = true;
+                }
+                if (ovRefused)
+                    deviceLog("caldeira: alteracao temporaria so em Horario com relogio");
+                // POST /schedule (queued with the rev it was based on).
+                if (!doc["days"].isNull())
+                {
+                    heating::Day days[7];
+                    char err[64];
+                    if (water)
+                        deviceLog("caldeira: sem termostato nao ha horario");
+                    else if (!heating::parseDays(doc["days"], days, err, sizeof(err)))
+                        deviceLog("caldeira: horario recusado: %s", err);
+                    else if ((doc["baseRev"] | -1L) != (long)hl.s.rev)
+                        deviceLog("caldeira: horario recusado: versao mudou");
+                    else
+                    {
+                        memcpy(hl.s.days, days, sizeof(days));
+                        hl.s.rev++;
+                        hl.s.clearOverride();
+                        heatChanged();
+                        changed = true;
+                    }
+                }
+            }
+        }
         if (doc["state"].is<const char *>())
         {
             const char *s = doc["state"];
@@ -988,6 +1275,8 @@ namespace
         {
             cfg.spRoom = constrain(roundf(doc["spRoom"].as<float>() * 10.0f) / 10.0f, 16.0f, 30.0f);
             changed = true;
+            if (!followsThermostat())
+                heatChanged();
         }
         if (doc["diffHeater"].is<float>() || doc["diffHeater"].is<int>())
         {
@@ -1046,8 +1335,33 @@ void boilerOnEspNowPacket(const uint8_t *mac, const EspNowRoomPacket &pkt)
     espNowRxPending = true;
 }
 
+void boilerOnHeatSync(const uint8_t *mac, const EspNowHeatSync &pkt)
+{
+    if (!created || !mac || heatSyncRxPending)
+        return;
+    memcpy(heatSyncMac, mac, 6);
+    heatSyncRx = pkt;
+    __sync_synchronize();
+    heatSyncRxPending = true;
+}
+
+void boilerOnHeatAck(const uint8_t *mac, uint16_t seq)
+{
+    if (!created || !mac || !cfg.espNowPaired || memcmp(mac, cfg.espNowPairedMac, 6) != 0)
+        return;
+    heatAckRxSeq = seq;
+    __sync_synchronize();
+    heatAckRxPending = true;
+}
+
+bool boilerHeatOwner() { return heatOwnerLocal; }
+bool boilerScheduleAvailable() { return heatScheduleAvail; }
+uint16_t boilerScheduleRev() { return hl.s.rev; }
+void boilerScheduleJson(JsonVariant root) { heating::scheduleJson(hl.s, root); }
+
 void boilerSetup()
 {
+    hl.self = kHeatOwnerBoiler;
     initTopics();
     loadBoiler();
     if (created)
@@ -1132,8 +1446,30 @@ void boilerLoop()
             const float newRoom = roundf(pkt.roomTemp * 10.0f) / 10.0f;
             const bool roomChanged = isnan(cfg.roomTemp) || fabsf(newRoom - cfg.roomTemp) >= 0.1f;
             cfg.roomTemp = newRoom;
-            if ((pkt.flags & 0x01) != 0 && !isnan(pkt.spRoom) && pkt.spRoom >= 16.0f && pkt.spRoom <= 30.0f)
+            if ((pkt.flags & 0x03) == 0x03 && (pkt.flags & 0x04) != 0)
             {
+                // The thermostat owns mode and schedule and is off: no room demand.
+                remoteOff = true;
+                remoteTarget = NAN;
+                remoteTargetMs = now;
+            }
+            else if ((pkt.flags & 0x03) == 0x03 && !isnan(pkt.spRoom) && pkt.spRoom >= heating::kFrostMin / 10.0f && pkt.spRoom <= heating::kSchedMax / 10.0f)
+            {
+                // The thermostat owns mode and schedule and says which target is in
+                // force now: follow it without storing it as this boiler's manual target.
+                const float t = roundf(pkt.spRoom * 10.0f) / 10.0f;
+                if (lcdOv && (remoteOff || isnan(lcdOvBase) || fabsf(t - lcdOvBase) >= 0.05f))
+                    lcdOv = false; // the thermostat moved on: its next period ends the LCD change
+                remoteOff = false;
+                remoteTarget = t;
+                remoteTargetMs = now;
+            }
+            else if ((pkt.flags & 0x01) != 0 && !isnan(pkt.spRoom) && pkt.spRoom >= 16.0f && pkt.spRoom <= 30.0f)
+            {
+                // Older thermostat firmware: it sets the manual target.
+                remoteOff = false;
+                remoteTarget = NAN;
+                remoteTargetMs = 0;
                 const float newSp = constrain(roundf(pkt.spRoom * 10.0f) / 10.0f, 16.0f, 30.0f);
                 if (fabsf(newSp - cfg.spRoom) >= 0.05f)
                 {
@@ -1165,10 +1501,87 @@ void boilerLoop()
             ack.msgType = kEspNowMsgBoilerAck;
             ack.roomTemp = tempWater;
             ack.humidity = lastEspNowRoomHum;
-            ack.spRoom = cfg.spRoom;
+            const heating::Target eff = targetInfo();
+            ack.spRoom = eff.heat ? eff.tenths / 10.0f : NAN;
             ack.flags = (cfg.masterOn ? 0x04 : 0) | (pumpOn ? 0x08 : 0) | (heaterOn ? 0x10 : 0);
             ack.seq = pkt.seq;
             espNowSendPacket(srcMac, 0, ack);
+        }
+    }
+
+    // HEAT_SYNC from the thermostat (its copy, or ownership handed over).
+    if (heatSyncRxPending)
+    {
+        EspNowHeatSync pkt = heatSyncRx;
+        uint8_t srcMac[6];
+        memcpy(srcMac, heatSyncMac, 6);
+        __sync_synchronize();
+        heatSyncRxPending = false;
+        if (cfg.espNowPaired && memcmp(cfg.espNowPairedMac, srcMac, 6) == 0)
+        {
+            int16_t man = (int16_t)lroundf(cfg.spRoom * 10.0f);
+            if (heating::acceptSync(hl, pkt, man, now))
+            {
+                cfg.spRoom = constrain(man / 10.0f, 16.0f, 30.0f);
+                EspNowHeatAck ack{kEspNowPacketMagic, kEspNowPacketVersion, kEspNowMsgHeatAck, pkt.seq};
+                espNowSendBytes(srcMac, 0, reinterpret_cast<const uint8_t *>(&ack), sizeof(ack));
+                needsSave = true;
+                lastChangeMs = now;
+                needsPublish = true;
+                evaluateBoiler();
+            }
+        }
+    }
+    if (heatAckRxPending)
+    {
+        const uint16_t seq = heatAckRxSeq;
+        heatAckRxPending = false;
+        hl.peerSeq = seq;
+        hl.peerAckMs = now;
+        if (seq == hl.seq)
+        {
+            hl.peerRev = hl.sentRev;
+            hl.pendingSinceMs = 0;
+        }
+    }
+    // Send local changes (as owner, or handing the ownership back) until acknowledged.
+    if (hasThermostat() && hl.peerSeq != hl.seq && (hl.lastTxMs == 0 || (now - hl.lastTxMs) >= kHeatSyncRetryMs))
+    {
+        EspNowHeatSync pkt;
+        heating::packSync(hl, (int16_t)lroundf(cfg.spRoom * 10.0f), targetInfo(), pkt);
+        espNowSendBytes(cfg.espNowPairedMac, 0, reinterpret_cast<const uint8_t *>(&pkt), sizeof(pkt));
+        hl.lastTxMs = now ? now : 1;
+        hl.sentRev = hl.s.rev;
+    }
+    heatOwnerLocal = !followsThermostat();
+    heatScheduleAvail = hasThermostat();
+    if (waterControl() && hl.s.mode == heating::Mode::Auto)
+    {
+        // Unpaired with the schedule on: no schedule without a thermostat.
+        hl.s.setMode(heating::Mode::Manual);
+        heatChanged();
+        needsSave = true;
+        lastChangeMs = now;
+        evaluateBoiler();
+    }
+
+    // A period boundary, a clock that just synced or a thermostat target that went
+    // stale changes the target with nobody sending anything: look every few seconds.
+    if ((now - lastTargetCheckMs) >= kTargetCheckMs)
+    {
+        lastTargetCheckMs = now;
+        const heating::Clock c = heating::nowClock();
+        if (!followsThermostat() && hl.s.tick(c.ok, c.day, c.minute, c.now))
+        {
+            heatChanged(); // away ended: back to the schedule
+            needsSave = true;
+            lastChangeMs = now;
+        }
+        if (effKey(targetInfo()) != lastEffKey)
+        {
+            evaluateBoiler();
+            lcdForceRedraw = true;
+            needsPublish = true;
         }
     }
 
@@ -1266,6 +1679,25 @@ bool boilerHandleMqtt(const char *topic, const char *payload)
         return true;
     }
 
+    if (strcmp(topic, tModeSet) == 0)
+    {
+        heating::Mode m;
+        if (!heating::parseMode(payload, m))
+            return false;
+        // Read-only while the thermostat owns it; no schedule without one.
+        if (followsThermostat() || (m == heating::Mode::Auto && waterControl()))
+        {
+            publishBoilerState();
+            return true;
+        }
+        hl.s.setMode(m);
+        heatChanged();
+        evaluateBoiler();
+        touchConfig();
+        publishBoilerState();
+        return true;
+    }
+
     if (strcmp(topic, tResetSet) == 0)
     {
         cfg.secHeaterToday = 0;
@@ -1294,6 +1726,21 @@ bool boilerHandleMqtt(const char *topic, const char *payload)
             cfg.diffPump = constrain(roundf(v), 1.0f, 10.0f);
         else if (strncmp(key, "dif_sala/", 9) == 0)
             cfg.diffRoom = constrain(roundf(v * 10.0f) / 10.0f, 0.2f, 3.0f);
+        else if (strncmp(key, "sp_away/", 8) == 0 || strncmp(key, "sp_frost/", 9) == 0)
+        {
+            if (!followsThermostat())
+            {
+                if (key[3] == 'f' && waterControl())
+                    waterFrost = heating::toTenths(v, heating::kWaterRanges.frostLo, heating::kWaterRanges.frostHi, waterFrost);
+                else if (key[3] == 'f')
+                    hl.s.spFrost = heating::toTenths(v, heating::kFrostMin, heating::kFrostMax, hl.s.spFrost);
+                else if (waterControl())
+                    waterAway = heating::toTenths(v, heating::kWaterRanges.awayLo, heating::kWaterRanges.awayHi, waterAway);
+                else
+                    hl.s.spAway = heating::toTenths(v, heating::kAwayMin, heating::kAwayMax, hl.s.spAway);
+                heatChanged();
+            }
+        }
         else if (strncmp(key, "temp_sala/", 10) == 0)
         {
             // A reading, not a setting: act on it and publish, but leave the flash alone.
@@ -1321,6 +1768,7 @@ void boilerSubscribe()
     subscribeOnMqtt(tSet);
     subscribeOnMqtt(tNumSet);
     subscribeOnMqtt(tResetSet);
+    subscribeOnMqtt(tModeSet);
 }
 
 void boilerDiscovery()
@@ -1367,6 +1815,28 @@ void boilerDiscovery()
     publishHaNumber(base, chip, "_boiler_db", "Diferencial Bomba", "dif_bomba", "db", 1, 10, 1, "mdi:plus-minus");
     publishHaNumber(base, chip, "_boiler_ds", "Diferencial Sala", "dif_sala", "ds", 0.2f, 3.0f, 0.1f, "mdi:plus-minus");
     publishHaNumber(base, chip, "_boiler_room_in", "Temperatura Interior Sala", "temp_sala", "ts", 0, 50, 0.1f, "mdi:home-thermometer");
+    publishHaNumber(base, chip, "_boiler_sa", "Setpoint Sala Ausente", "sp_away", "sa", heating::kAwayMin / 10.0f, heating::kWaterRanges.awayHi / 10.0f, 0.5f, "mdi:home-export-outline");
+    publishHaNumber(base, chip, "_boiler_sf", "Setpoint Anti-gelo", "sp_frost", "sf", heating::kFrostMin / 10.0f, heating::kWaterRanges.frostHi / 10.0f, 0.5f, "mdi:snowflake-thermometer");
+    publishHaSensor(base, chip, "_boiler_st", "Objetivo Sala Atual", "{{ value_json.st | default('unavailable') }}", "°C", "temperature", "measurement", "mdi:thermostat-auto");
+    {
+        // off / manual (Setpoint Sala) / auto (the weekly schedule) / away / frost.
+        JsonDocument doc;
+        JsonObject o = doc.to<JsonObject>();
+        o["~"] = base;
+        o["name"] = "Modo";
+        o["uniq_id"] = chip + "_boiler_mode";
+        o["has_entity_name"] = true;
+        o["cmd_t"] = "~/mode/set";
+        o["stat_t"] = "~/state";
+        o["avty_t"] = config.healthTopic;
+        o["val_tpl"] = "{{ value_json.mode }}";
+        JsonArray ops = o["ops"].to<JsonArray>();
+        for (const char *m : {"off", "manual", "auto", "away", "frost"})
+            ops.add(m);
+        o["ic"] = "mdi:calendar-clock";
+        haDevice(o);
+        publishCfg("select", chip + "_boiler_mode", doc);
+    }
 
     {
         JsonDocument doc;
@@ -1542,6 +2012,14 @@ void boilerRemove()
     created = false;
     pendingFlag = false;
     needsSave = false;
+    hl = heating::Link();
+    hl.self = kHeatOwnerBoiler;
+    waterAway = heating::kWaterAwayDefault;
+    waterFrost = heating::kWaterFrostDefault;
+    lcdOv = false;
+    remoteTarget = NAN;
+    remoteOff = false;
+    remoteTargetMs = 0;
     LittleFS.remove(kBoilerFile);
 }
 
@@ -1632,6 +2110,22 @@ void boilerStateJson(JsonVariant &root)
     root["diffHeater"] = cfg.diffHeater;
     root["diffPump"] = cfg.diffPump;
     root["diffRoom"] = cfg.diffRoom;
+    {
+        const bool water = waterControl();
+        heating::stateJson(root, hl, targetInfo(), roomManTenths(), water, hasThermostat(), heating::nowClock(), millis());
+        root["spManW"] = lroundf(cfg.spHeater);
+        root["spAwayW"] = waterAway / 10;
+        root["spFrostW"] = waterFrost / 10;
+        if (lcdOv && followsThermostat())
+        {
+            // An LCD change while following the thermostat: until its next period,
+            // which only the thermostat knows.
+            JsonObject ov = root["ov"].to<JsonObject>();
+            ov["sp"] = heating::toC(lcdOvTenths);
+            ov["until"] = nullptr;
+            ov["src"] = "lcd";
+        }
+    }
     root["heaterWatts"] = heaterOn ? cfg.heaterWatts : 0;
     root["pumpWatts"] = pumpOn ? cfg.pumpWatts : 0;
     root["totalKw"] = roundf((totalWattsNow() / 1000.0f) * 100.0f) / 100.0f;

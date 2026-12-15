@@ -60,6 +60,8 @@ void ledStripRemove();
 /** The strip pin the build names with -D LED_STRIP_PIN (SP803E: GPIO16), or -1.
  *  Accepted for the strip only; the panel offers it only for the strip. */
 int ledStripBoardPin();
+/** True once a strip exists (created in the panel or by LED_STRIP_MODE). */
+bool ledStripCreated();
 /** Is this pin the strip's? Keeps any other feature from claiming it. */
 bool ledStripUsesPin(unsigned int pin);
 #ifdef WITH_KNX
@@ -84,6 +86,7 @@ inline void ledStripConfigJson(JsonVariant) {}
 inline void ledStripCloudTopics(const char *, const char *) {}
 inline const char *ledStripCloudWriteTopic() { return ""; }
 inline void ledStripFeatureJson(JsonArray) {}
+inline bool ledStripCreated() { return false; }
 inline void ledStripSetup() {}
 inline void ledStripLoop() {}
 inline bool ledStripHandleMqtt(const char *, const char *) { return false; }

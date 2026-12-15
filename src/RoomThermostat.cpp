@@ -4,6 +4,8 @@
 #include "Constants.h"
 #include "DeviceLog.h"
 #include "EspNowBoilerLink.h"
+#include "DeviceClock.h"
+#include "HeatingScheduleJson.h"
 #include "LittleFS.h"
 #include <math.h>
 #include <stdio.h>
@@ -32,7 +34,30 @@ void onEspNowDispatchRecv(const esp_now_recv_info_t *info, const uint8_t *data, 
 void onEspNowDispatchRecv(const uint8_t *mac, const uint8_t *data, int len)
 {
 #endif
-    if (mac == nullptr || data == nullptr || len != (int)sizeof(EspNowRoomPacket))
+    if (mac == nullptr || data == nullptr || len < 6)
+        return;
+    uint32_t magic;
+    memcpy(&magic, data, 4);
+    if (magic != kEspNowPacketMagic || data[4] != kEspNowPacketVersion)
+        return;
+    if (data[5] == kEspNowMsgHeatSync && len == (int)sizeof(EspNowHeatSync))
+    {
+        EspNowHeatSync sync;
+        memcpy(&sync, data, sizeof(sync));
+        // A board can be both (rare): each side ignores what is not for it.
+        boilerOnHeatSync(mac, sync);
+        thermostatOnHeatSync(mac, sync);
+        return;
+    }
+    if (data[5] == kEspNowMsgHeatAck && len == (int)sizeof(EspNowHeatAck))
+    {
+        EspNowHeatAck ack;
+        memcpy(&ack, data, sizeof(ack));
+        boilerOnHeatAck(mac, ack.seq);
+        thermostatOnHeatAck(mac, ack.seq);
+        return;
+    }
+    if (len != (int)sizeof(EspNowRoomPacket))
         return;
     EspNowRoomPacket pkt;
     memcpy(&pkt, data, sizeof(pkt));
@@ -129,6 +154,11 @@ void espNowShutdownForUpdate()
 
 bool espNowSendPacket(const uint8_t *destMac, uint8_t channel, const EspNowRoomPacket &pkt)
 {
+    return espNowSendBytes(destMac, channel, reinterpret_cast<const uint8_t *>(&pkt), sizeof(pkt));
+}
+
+bool espNowSendBytes(const uint8_t *destMac, uint8_t channel, const uint8_t *data, size_t len)
+{
 #ifdef ESP32
     if (!destMac || !espNowEnsureInit(channel))
         return false;
@@ -154,11 +184,12 @@ bool espNowSendPacket(const uint8_t *destMac, uint8_t channel, const EspNowRoomP
         esp_now_mod_peer(&peer);
     }
 
-    return esp_now_send(destMac, reinterpret_cast<const uint8_t *>(&pkt), sizeof(pkt)) == ESP_OK;
+    return esp_now_send(destMac, data, len) == ESP_OK;
 #else
     (void)destMac;
     (void)channel;
-    (void)pkt;
+    (void)data;
+    (void)len;
     return false;
 #endif
 }
@@ -179,9 +210,47 @@ struct ThermostatLinkConfig
     uint8_t channel = 0;
     uint16_t sendIntervalSec = 10;
     float tempOffset = 0.0f;
-    bool syncSetpoint = false;
+    bool syncSetpoint = true; // owner == thermostat (kept for older apps)
     float spRoom = 21.0f;
 } tcfg;
+
+// Mode and weekly schedule (HeatingScheduleJson.h). By default (decided) the
+// thermostat owns them: it runs the schedule and sends the target in force to the
+// boiler (telemetry flags 0x01|0x02, plus 0x04 when off: an older boiler takes
+// it as its setpoint, as before) and a read-only copy (HEAT_SYNC). With
+// "owner":"boiler" only the temperature goes and the copy comes from the boiler.
+// syncSetpoint is the same switch under its old name.
+heating::Link hl;
+int16_t lastSentKey = -32768;
+bool lastSentKnown = false;
+unsigned long lastTargetCheckMs = 0;
+constexpr unsigned long kTargetCheckMs = 5000;
+constexpr unsigned long kHeatSyncRetryMs = 10000;
+volatile bool heatOwnerLocal = true;
+volatile bool heatSyncRxPending = false;
+EspNowHeatSync heatSyncRx;
+volatile bool heatAckRxPending = false;
+volatile uint16_t heatAckRxSeq = 0;
+
+bool ownsHeat() { return hl.owner == kHeatOwnerThermostat; }
+int16_t spManTenths() { return (int16_t)lroundf(tcfg.spRoom * 10.0f); }
+
+heating::Target thermostatTargetInfo()
+{
+    if (!ownsHeat())
+    {
+        // Following the boiler: its target in force (from the copy).
+        heating::Target t;
+        t.src = heating::Source::Remote;
+        t.heat = hl.remoteSp != -1;
+        t.tenths = hl.remoteSp >= 0 ? hl.remoteSp : spManTenths();
+        return t;
+    }
+    const heating::Clock c = heating::nowClock();
+    return hl.s.target(spManTenths(), c.ok, c.day, c.minute);
+}
+
+int16_t targetKey(const heating::Target &t) { return t.heat ? t.tenths : -1; }
 
 bool hasSht4xSensor = false;
 char shtSensorName[32] = "Termostato ambiente";
@@ -213,10 +282,11 @@ bool boilerPump = false;
 bool boilerHeater = false;
 float boilerWaterTemp = NAN;
 float boilerSpRoom = NAN;
+
 unsigned long lastAckMs = 0;
 uint8_t lastBoilerMac[6] = {0};
 
-char thPendingBuf[256];
+char thPendingBuf[1024]; // room for a full weekly schedule (7 x 6 changes)
 volatile bool thPendingFlag = false;
 
 void saveThermostat()
@@ -230,6 +300,7 @@ void saveThermostat()
     doc["off"] = tcfg.tempOffset;
     doc["syncSp"] = tcfg.syncSetpoint;
     doc["spR"] = tcfg.spRoom;
+    heating::saveTo(hl, doc);
 
     File f = LittleFS.open(kThermostatTmp, "w");
     if (!f)
@@ -265,6 +336,9 @@ void loadThermostat()
     tcfg.tempOffset = constrain((float)(doc["off"] | 0.0f), -5.0f, 5.0f);
     tcfg.syncSetpoint = doc["syncSp"] | false;
     tcfg.spRoom = constrain((float)(doc["spR"] | 21.0f), 16.0f, 30.0f);
+    heating::loadFrom(doc.as<JsonVariantConst>(), hl);
+    hl.self = kHeatOwnerThermostat;
+    tcfg.syncSetpoint = ownsHeat();
 }
 
 void refreshAutoDetectedSht4x()
@@ -334,8 +408,13 @@ void sendTelemetryPacket(unsigned long now)
     pkt.msgType = kEspNowMsgRoomTelemetry;
     pkt.roomTemp = shtTemp;
     pkt.humidity = isnan(shtHum) ? 0.0f : shtHum;
-    pkt.spRoom = tcfg.spRoom;
-    pkt.flags = tcfg.syncSetpoint ? 0x01 : 0x00;
+    const heating::Target target = thermostatTargetInfo();
+    // Off: no target; spRoom keeps the manual one for an older boiler, which reads
+    // flag 0x01 only. Following the boiler: the temperature only.
+    pkt.spRoom = target.heat ? target.tenths / 10.0f : tcfg.spRoom;
+    pkt.flags = ownsHeat() ? (uint8_t)(0x03 | (target.heat ? 0x00 : 0x04)) : 0x00;
+    lastSentKey = targetKey(target);
+    lastSentKnown = true;
 #ifdef ESP32
     pkt.rssiHint = (WiFi.status() == WL_CONNECTED) ? (int8_t)constrain((int)WiFi.RSSI(), -127, 0) : 0;
 #else
@@ -356,6 +435,52 @@ void applyJsonCommand(JsonVariantConst doc)
 {
     bool changed = false;
     bool txNow = false;
+    // Mode, targets and owner (HeatingScheduleJson.h); the HTTP route already
+    // answered 400/403 for what does not apply.
+    {
+        const heating::Clock c = heating::nowClock();
+        bool ovRefused = false;
+        if (!ownsHeat())
+        {
+            if (doc["owner"].is<const char *>() &&
+                (strcmp(doc["owner"], "thermostat") == 0 || strcmp(doc["owner"], "term") == 0))
+            {
+                hl.owner = kHeatOwnerThermostat;
+                hl.changed(millis());
+                changed = txNow = true;
+            }
+        }
+        else
+        {
+            int16_t man = spManTenths();
+            if (heating::applyCommand(doc, hl, man, true, c, ovRefused))
+            {
+                tcfg.spRoom = man / 10.0f;
+                hl.changed(millis());
+                changed = txNow = true;
+            }
+            if (ovRefused)
+                deviceLog("termostato: alteracao temporaria so em Horario com relogio");
+            if (!doc["days"].isNull())
+            {
+                heating::Day days[7];
+                char err[64];
+                if (!heating::parseDays(doc["days"], days, err, sizeof(err)))
+                    deviceLog("termostato: horario recusado: %s", err);
+                else if ((doc["baseRev"] | -1L) != (long)hl.s.rev)
+                    deviceLog("termostato: horario recusado: versao mudou");
+                else
+                {
+                    memcpy(hl.s.days, days, sizeof(days));
+                    hl.s.rev++;
+                    hl.s.clearOverride();
+                    hl.changed(millis());
+                    changed = txNow = true;
+                }
+            }
+        }
+        tcfg.syncSetpoint = ownsHeat();
+    }
 
     if (doc["targetMac"].is<const char *>())
     {
@@ -388,16 +513,23 @@ void applyJsonCommand(JsonVariantConst doc)
     }
     if (doc["syncSetpoint"].is<bool>())
     {
-        tcfg.syncSetpoint = doc["syncSetpoint"].as<bool>();
+        // Older apps: the same switch as "owner".
+        const uint8_t o = doc["syncSetpoint"].as<bool>() ? kHeatOwnerThermostat : kHeatOwnerBoiler;
+        if (o != hl.owner)
+        {
+            hl.owner = o;
+            hl.changed(millis());
+        }
+        tcfg.syncSetpoint = ownsHeat();
         changed = true;
         txNow = true;
     }
-    if (doc["spRoom"].is<float>() || doc["spRoom"].is<int>())
+    if ((doc["spRoom"].is<float>() || doc["spRoom"].is<int>()) && ownsHeat())
     {
         tcfg.spRoom = constrain(roundf(doc["spRoom"].as<float>() * 10.0f) / 10.0f, 16.0f, 30.0f);
+        hl.changed(millis());
         changed = true;
-        if (tcfg.syncSetpoint)
-            txNow = true;
+        txNow = true;
     }
     if (doc["sendNow"] | false)
         txNow = true;
@@ -427,8 +559,32 @@ void thermostatOnEspNowAck(const uint8_t *mac, const EspNowRoomPacket &pkt)
     ackPending = true;
 }
 
+void thermostatOnHeatSync(const uint8_t *mac, const EspNowHeatSync &pkt)
+{
+    // Only from the boiler this thermostat talks to (or any, while it broadcasts).
+    if (!mac || heatSyncRxPending || (!espNowIsBroadcast(tcfg.targetMac) && memcmp(mac, tcfg.targetMac, 6) != 0))
+        return;
+    heatSyncRx = pkt;
+    __sync_synchronize();
+    heatSyncRxPending = true;
+}
+
+void thermostatOnHeatAck(const uint8_t *mac, uint16_t seq)
+{
+    if (!mac || (!espNowIsBroadcast(tcfg.targetMac) && memcmp(mac, tcfg.targetMac, 6) != 0))
+        return;
+    heatAckRxSeq = seq;
+    __sync_synchronize();
+    heatAckRxPending = true;
+}
+
+bool thermostatHeatOwner() { return heatOwnerLocal; }
+uint16_t thermostatScheduleRev() { return hl.s.rev; }
+void thermostatScheduleJson(JsonVariant root) { heating::scheduleJson(hl.s, root); }
+
 void thermostatSetup()
 {
+    hl.self = kHeatOwnerThermostat;
     loadThermostat();
     refreshAutoDetectedSht4x();
 #ifdef ESP32
@@ -473,6 +629,8 @@ void thermostatLoop()
             boilerHeater = (ack.flags & 0x10) != 0;
             boilerWaterTemp = ack.roomTemp;
             boilerSpRoom = ack.spRoom;
+            if (!ownsHeat())
+                hl.remoteSp = isnan(ack.spRoom) ? -1 : (int16_t)lroundf(ack.spRoom * 10.0f);
             lastAckMs = now;
             ackCount++;
         }
@@ -504,6 +662,62 @@ void thermostatLoop()
     }
 #endif
 
+    // HEAT_SYNC from the boiler (its copy, or ownership handed over).
+    if (heatSyncRxPending)
+    {
+        EspNowHeatSync pkt = heatSyncRx;
+        __sync_synchronize();
+        heatSyncRxPending = false;
+        int16_t man = spManTenths();
+        if (isThermostatTemplateActive() && heating::acceptSync(hl, pkt, man, now))
+        {
+            tcfg.spRoom = constrain(man / 10.0f, 16.0f, 30.0f);
+            tcfg.syncSetpoint = ownsHeat();
+            EspNowHeatAck ack{kEspNowPacketMagic, kEspNowPacketVersion, kEspNowMsgHeatAck, pkt.seq};
+            espNowSendBytes(tcfg.targetMac, tcfg.channel, reinterpret_cast<const uint8_t *>(&ack), sizeof(ack));
+            needsSave = true;
+            lastChangeMs = now;
+            sendRequested = true;
+        }
+    }
+    if (heatAckRxPending)
+    {
+        const uint16_t seq = heatAckRxSeq;
+        heatAckRxPending = false;
+        hl.peerSeq = seq;
+        hl.peerAckMs = now;
+        if (seq == hl.seq)
+        {
+            hl.peerRev = hl.sentRev;
+            hl.pendingSinceMs = 0;
+        }
+    }
+    // Send local changes (as owner, or handing the ownership over) until acknowledged.
+    if (hl.peerSeq != hl.seq && (hl.lastTxMs == 0 || (now - hl.lastTxMs) >= kHeatSyncRetryMs))
+    {
+        EspNowHeatSync pkt;
+        heating::packSync(hl, spManTenths(), thermostatTargetInfo(), pkt);
+        espNowSendBytes(tcfg.targetMac, tcfg.channel, reinterpret_cast<const uint8_t *>(&pkt), sizeof(pkt));
+        hl.lastTxMs = now ? now : 1;
+        hl.sentRev = hl.s.rev;
+    }
+    heatOwnerLocal = ownsHeat();
+
+    // A period boundary (or a clock that just synced) changes the target: tell
+    // the boiler at once instead of at the next interval.
+    if ((now - lastTargetCheckMs) >= kTargetCheckMs)
+    {
+        lastTargetCheckMs = now;
+        const heating::Clock c = heating::nowClock();
+        if (ownsHeat() && hl.s.tick(c.ok, c.day, c.minute, c.now))
+        {
+            hl.changed(now); // away ended: back to the schedule
+            needsSave = true;
+            lastChangeMs = now;
+        }
+        if (ownsHeat() && lastSentKnown && targetKey(thermostatTargetInfo()) != lastSentKey)
+            sendRequested = true;
+    }
     const unsigned long intervalMs = (unsigned long)tcfg.sendIntervalSec * 1000UL;
     const bool tempChanged =
         shtOk && !isnan(shtTemp) &&
@@ -541,6 +755,11 @@ void thermostatStateJson(JsonVariant &root)
     else
         root["humidity"] = nullptr;
     root["spRoom"] = tcfg.spRoom;
+    {
+        const bool peer = !espNowIsBroadcast(tcfg.targetMac) || lastAckMs != 0;
+        heating::stateJson(root, hl, thermostatTargetInfo(), spManTenths(), false, peer || !ownsHeat(),
+                           heating::nowClock(), millis());
+    }
     root["syncSetpoint"] = tcfg.syncSetpoint;
     root["tempOffset"] = tcfg.tempOffset;
     root["sendIntervalSec"] = tcfg.sendIntervalSec;
