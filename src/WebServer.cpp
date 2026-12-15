@@ -23,6 +23,9 @@
 #include "Boiler.h"
 #include "RoomThermostat.h"
 #endif
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+#include "OnofreMotor.h"
+#endif
 #include <LittleFS.h>
 // STATIC WEBPANEL
 #include "CaptivePortal.h"
@@ -34,6 +37,9 @@
 #include "IndexJs.h"
 #include "PinsJs.h"
 #include "WizardJs.h"
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+#include "FlavorMotorJs.h"
+#endif
 #include "PinsApi.h"
 
 #ifdef ESP32
@@ -280,6 +286,10 @@ bool isCaptiveTemplateAllowed(int templateId)
   case Template::WATER_METER:
   case Template::TOF_DISTANCE:
     return true;
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+  case Template::MOTOR:
+    return true;
+#endif
   default:
     return false;
   }
@@ -1066,6 +1076,14 @@ void loadWebPanel()
     if (!authorizeRequest(request))
       return;
     sendStaticAsset(request, "application/javascript", wizard_js, sizeof(wizard_js), wizard_js_etag); });
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+  // The Motor flavor screen: only the motor build carries it.
+  server.on(ROUTE("/js/flavor-motor.js"), HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    sendStaticAsset(request, "application/javascript", flavor_motor_js, sizeof(flavor_motor_js), flavor_motor_js_etag); });
+#endif
 
   // CSS
   server.on(ROUTE("/css/styles.css"), HTTP_GET, [](AsyncWebServerRequest *request)
@@ -1799,6 +1817,94 @@ void loadAPI()
     thermostatStateJson(root);
     response->setLength();
     request->send(response); }));
+#endif
+
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+  // Onofre Motor (OnofreMotor.cpp). Commands and settings are queued for the
+  // loop; the answer is the state as it was, the change arrives by SSE "motor".
+  server.on(ROUTE("/motor/state"), HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    AsyncJsonResponse *response = new AsyncJsonResponse();
+    onofreMotorStateJson(response->getRoot());
+    response->setLength();
+    request->send(response); });
+
+  server.addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/motor/set"), [](AsyncWebServerRequest *request, JsonVariant json)
+                                                    {
+    if (!authorizeRequest(request))
+      return;
+    const int err = onofreMotorQueue(json);
+    AsyncJsonResponse *response = new AsyncJsonResponse();
+    JsonVariant &root = response->getRoot();
+    if (err != 0)
+    {
+      response->setCode(err == 1 ? 409 : 400);
+      root["result"] = err;
+    }
+    else
+      onofreMotorStateJson(root);
+    response->setLength();
+    request->send(response); }));
+
+  server.addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/motor/pins"), [](AsyncWebServerRequest *request, JsonVariant json)
+                                                    {
+    if (!authorizeRequest(request))
+      return;
+    if (!config.waitBeginFeatureAccess("web", kRequestLeaseWaitMs))
+    {
+      sendFeatureBusy(request);
+      return;
+    }
+    const int err = onofreMotorQueueHardware(json);
+    config.endFeatureAccess();
+    AsyncJsonResponse *response = new AsyncJsonResponse();
+    JsonVariant &root = response->getRoot();
+    root["result"] = err;
+    if (err != 0)
+      response->setCode(400);
+    response->setLength();
+    request->send(response); }));
+
+  server.addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/motor/create"), [](AsyncWebServerRequest *request, JsonVariant json)
+                                                    {
+    if (!authorizeRequest(request))
+      return;
+    if (!config.waitBeginFeatureAccess("web", kRequestLeaseWaitMs))
+    {
+      sendFeatureBusy(request);
+      return;
+    }
+    const int err = onofreMotorCreate(json);
+    AsyncJsonResponse *response = new AsyncJsonResponse();
+    JsonVariant &root = response->getRoot();
+    if (err == 0)
+      config.json(root, true);
+    else
+    {
+      response->setCode(400);
+      root["result"] = err;
+    }
+    config.endFeatureAccess();
+    response->setLength();
+    request->send(response); }));
+
+  server.on(ROUTE("/motor/remove"), HTTP_POST, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    if (!config.waitBeginFeatureAccess("web", kRequestLeaseWaitMs))
+    {
+      sendFeatureBusy(request);
+      return;
+    }
+    onofreMotorRemove();
+    config.endFeatureAccess();
+    AsyncJsonResponse *response = new AsyncJsonResponse();
+    response->getRoot()["removed"] = true;
+    response->setLength();
+    request->send(response); });
 #endif
 
   server.on(ROUTE("/reboot"), HTTP_POST, rebootHandler);

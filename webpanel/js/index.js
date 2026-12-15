@@ -1209,18 +1209,21 @@ const NAV = [["dashboard", "Início", "i-home"], ["features", "Funções", "i-gr
   ["wifi", "Wi-Fi", "i-wifi"], ["mqtt", "MQTT", "i-link"], ["sistema", "Sistema", "i-cpu"]];
 const FLAVORS = {
   led: ["Fita LED", "i-strip"], boiler: ["Caldeira", "i-flame"], thermostat: ["Clima", "i-temp"],
-  irrigation: ["Rega", "i-drop"], deye: ["Inversor", "i-sun"],
+  irrigation: ["Rega", "i-drop"], deye: ["Inversor", "i-sun"], motor: ["Motor", "i-gate"],
 };
 /* Flavor screens this build of the panel carries as /js/flavor-<name>.js. The
    flavors PR fills this in (and adds the routes); until then a flavor device
    shows the generic Início under the flavor's name. */
-const FLAVOR_FILES = [];
+const FLAVOR_FILES = ["motor"];
 const EIOT = window.EIOT = window.EIOT || { flavors: {} };
 
 /* Which flavor screens this device shows: "flavorUi" from /config (firmware
    9.272+). An older firmware does not say, and gets the generic Início. */
 function deviceFlavors() {
-  const list = Array.isArray(config.flavorUi) ? config.flavorUi : [];
+  let list = Array.isArray(config.flavorUi) ? config.flavorUi : [];
+  // The Onofre Motor build (ONOFRE_MOTOR) says "motorSupport": its screen shows
+  // even before the motor is set up, so the empty state offers the first step.
+  if (config.motorSupport === true && list.indexOf("motor") < 0) list = list.concat("motor");
   return list.filter((f) => FLAVORS[f]);
 }
 function navItems() {
@@ -1843,6 +1846,12 @@ function connectEvents() {
   });
   // Every feature publishes its state under its own id.
   source.onmessage = () => {};
+  // A flavor with live state of its own (the motor) sends it as an event named
+  // after the flavor; the mounted flavor screen gets it through event(name, data).
+  Object.keys(FLAVORS).forEach((f) => source.addEventListener(f, (e) => {
+    const mod = screen === "flavor" && activeFlavor === f && EIOT.flavors[f];
+    if (mod && mod.event) mod.event(f, e.data);
+  }));
   source.addEventListener("error", () => {
     addLog("i", "[aviso] ligação de eventos interrompida");
     // The browser retries by itself; only a connection that stays down is

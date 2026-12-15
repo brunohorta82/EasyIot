@@ -48,6 +48,8 @@ CSS_GZ = WEB / "css" / "styles.min.css.gz"
 LAZY_JS = (
     (WEB / "js" / "pins.js", "pins_js", "PinsJs.h"),
     (WEB / "js" / "wizard.js", "wizard_js", "WizardJs.h"),
+    # Flavor screens: served only by the builds that carry the flavor.
+    (WEB / "js" / "flavor-motor.js", "flavor_motor_js", "FlavorMotorJs.h"),
 )
 
 
@@ -246,7 +248,7 @@ def main() -> int:
         if f.exists():
             f.unlink()
 
-    print("== Done. Generated: include/IndexHtml.h include/IndexJs.h include/StylesMinCss.h include/PinsJs.h include/WizardJs.h ==")
+    print("== Done. Generated: include/IndexHtml.h include/IndexJs.h include/StylesMinCss.h include/PinsJs.h include/WizardJs.h include/FlavorMotorJs.h ==")
     print("")
     return 0
 

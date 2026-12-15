@@ -10,6 +10,9 @@
 #if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "Boiler.h"
 #endif
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+#include "OnofreMotor.h"
+#endif
 #ifdef WITH_DEYE_SOLARMAN
 #include "DeyeSolarman.h"
 #endif
@@ -58,6 +61,10 @@ void clearLiveFeatureGraphSafely()
 #if defined(ESP32) && defined(BOILER_SUPPORT)
     if (boilerIsCreated())
         boilerRemove();
+#endif
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+    if (onofreMotorIsCreated())
+        onofreMotorRemove();
 #endif
     // init() selects its first template with an empty graph. Do not touch GPIOs
     // in that path; teardown is only for replacing already-live features.
@@ -651,6 +658,10 @@ bool templateAvailable(int templateId)
     case Template::LED_STRIP_BOARD:
         return true;
 #endif
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+    case Template::MOTOR:
+        return true;
+#endif
     default:
         return false;
     }
@@ -754,6 +765,14 @@ bool templateSelect(enum Template _template)
         // GRB) the panel then offers to adjust. A strip that already exists is kept
         // exactly as it is: the strip lives in /led.json, apart from the features.
         if (ledStripCreateDefault() != 0)
+            return false;
+        break;
+#endif
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+    case Template::MOTOR:
+        // The board's own wiring (OnofreMotor.cpp kDefaultPins); the panel's
+        // Motor screen changes it.
+        if (onofreMotorCreateDefault() != 0)
             return false;
         break;
 #endif

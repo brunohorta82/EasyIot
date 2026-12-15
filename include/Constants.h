@@ -3,6 +3,8 @@
 // Stored ids: a new template goes at the end, never between two others.
 // LED_STRIP_BOARD is the board's own strip (SP803E); only builds whose strip pin is
 // fixed by the build offer it (templateAvailable()).
+// MOTOR is the Onofre Motor (DC gate on a BTS7960); only the ONOFRE_MOTOR build
+// offers it.
 enum Template
 {
     NO_TEMPLATE,
@@ -17,6 +19,7 @@ enum Template
     BOILER,
     THERMOSTAT,
     LED_STRIP_BOARD,
+    MOTOR,
 };
 namespace constantsMqtt
 {

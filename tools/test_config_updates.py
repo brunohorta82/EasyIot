@@ -1080,7 +1080,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             if m.strip()
         ]
         last = members[-1]
-        self.assertEqual(members[members.index("BOILER"):], ["BOILER", "THERMOSTAT", "LED_STRIP_BOARD"],
+        self.assertEqual(members[members.index("BOILER"):], ["BOILER", "THERMOSTAT", "LED_STRIP_BOARD", "MOTOR"],
                          "a template was added at the end; decide which builds offer it "
                          "in templateAvailable() and update this test")
 
@@ -1093,6 +1093,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             r"#if defined\(ESP32\) && defined\(BOILER_SUPPORT\)\s*\n\s*case Template::BOILER:\s*\n\s*case Template::THERMOSTAT:",
         )
         self.assertRegex(available, r"#ifdef LED_STRIP_TEMPLATE\s*\n\s*case Template::LED_STRIP_BOARD:")
+        self.assertRegex(available, r"#if defined\(ESP32\) && defined\(ONOFRE_MOTOR\)\s*\n\s*case Template::MOTOR:")
 
         bound = re.compile(
             r">\s*(?:static_cast\s*<\s*unsigned int\s*>\s*\(\s*)?Template::(\w+)"

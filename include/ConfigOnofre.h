@@ -4,6 +4,9 @@
 #if defined(ESP32) && defined(BOILER_SUPPORT)
 #include "Boiler.h"
 #endif
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+#include "OnofreMotor.h"
+#endif
 #include "Constants.h"
 #include "Utils.hpp"
 #include <ArduinoJson.h>
@@ -330,6 +333,10 @@ public:
       return true;
 #if defined(ESP32) && defined(BOILER_SUPPORT)
     if (boilerUsesPin(pin))
+      return true;
+#endif
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+    if (onofreMotorUsesPin(pin))
       return true;
 #endif
     return false;

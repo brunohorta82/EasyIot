@@ -178,6 +178,7 @@ const char kTemplateTofDistance[] PROGMEM = "Distância laser";
 const char kTemplateBoiler[] PROGMEM = "Aquecimento Central";
 const char kTemplateThermostat[] PROGMEM = "Termostato";
 const char kTemplateLedStrip[] PROGMEM = "Fita LED";
+const char kTemplateMotor[] PROGMEM = "Onofre Motor";
 const char *const kTemplateNames[] PROGMEM = {
     kTemplateNone,       // NO_TEMPLATE
     kTemplateDualLight,  // DUAL_LIGHT
@@ -191,14 +192,15 @@ const char *const kTemplateNames[] PROGMEM = {
     kTemplateBoiler,     // BOILER
     kTemplateThermostat, // THERMOSTAT
     kTemplateLedStrip,   // LED_STRIP_BOARD
+    kTemplateMotor,      // MOTOR
 };
-static_assert(sizeof(kTemplateNames) / sizeof(kTemplateNames[0]) == Template::LED_STRIP_BOARD + 1,
+static_assert(sizeof(kTemplateNames) / sizeof(kTemplateNames[0]) == Template::MOTOR + 1,
               "one display name per Template value");
 
 // A flash pointer on the ESP8266: wrap it in JSON_PGM().
 const char *templateName(int templateId)
 {
-  if (templateId < 0 || templateId > Template::LED_STRIP_BOARD)
+  if (templateId < 0 || templateId > Template::MOTOR)
     return kTemplateNone;
   return static_cast<const char *>(pgm_read_ptr(&kTemplateNames[templateId]));
 }
@@ -263,7 +265,7 @@ void handleInfo(AsyncWebServerRequest *request)
   JsonArray templates = doc[JSON_KEY("templates")].to<JsonArray>();
   // Exactly the ids the HTML portal accepts on first setup, so the app can
   // never offer one that POST /api/wifi would then refuse.
-  for (int id = Template::NO_TEMPLATE + 1; id <= Template::LED_STRIP_BOARD; id++)
+  for (int id = Template::NO_TEMPLATE + 1; id <= Template::MOTOR; id++)
   {
     if (!isCaptiveTemplateAllowed(id))
       continue;

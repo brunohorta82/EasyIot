@@ -429,6 +429,11 @@ void ConfigOnofre::pzemDiscovery()
 #endif
 void ConfigOnofre::i2cDiscovery()
 {
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+  // The motor took the I2C pins for its driver: no bus to scan.
+  if (onofreMotorUsesPin(DefaultPins::SDA) || onofreMotorUsesPin(DefaultPins::SCL))
+    return;
+#endif
 #ifdef DEBUG_ONOFRE
   Log.notice("%s Smart Bus Started." CR, tags::config);
 #endif
@@ -2128,7 +2133,7 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
   JsonVariantConst featuresValue = submitted[F("features")];
   if (!templateValue.is<unsigned int>() ||
       (templateValue.as<unsigned int>() != static_cast<unsigned int>(Template::NO_TEMPLATE) &&
-       (templateValue.as<unsigned int>() > static_cast<unsigned int>(Template::LED_STRIP_BOARD) ||
+       (templateValue.as<unsigned int>() > static_cast<unsigned int>(Template::MOTOR) ||
         !templateAvailable(templateValue.as<int>()))) ||
       !mqttPortValue.is<unsigned int>() || mqttPortValue.as<unsigned int>() == 0 ||
       mqttPortValue.as<unsigned int>() > 65535u || !dhcpValue.is<bool>() ||
@@ -3113,6 +3118,9 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
     root["boilerSupport"] = true;
 #else
     root[F("boilerSupport")] = false;
+#endif
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+    onofreMotorConfigJson(root);
 #endif
 #ifdef WITH_DEYE_SOLARMAN
     // The panel offers the Deye inverter only where the driver can run; the
