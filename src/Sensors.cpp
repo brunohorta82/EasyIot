@@ -277,6 +277,23 @@ namespace
 } // namespace
 #endif
 
+#if defined(ESP8266) && defined(WITH_HAN) && defined(HAN_METER_AUTODETECT)
+// What the meter has said about its line and its type; same meaning as on the
+// ESP32 below. The ESP8266 reads through SoftwareSerial, so reopening it for the
+// other stop bits is done where that port lives (Sensor::loop, case HAN).
+namespace
+{
+  // Zero until the reader starts, which sets the stop bits to ONE: a value other
+  // than zero here would put the pair in .data, 4 bytes of static RAM.
+  hanlink::StopBits hanStopBits;
+  hanlink::Phases hanPhases;
+} // namespace
+uint8_t hanMeterPhases()
+{
+  return static_cast<uint8_t>(hanPhases);
+}
+#endif
+
 #if defined(ESP32) && defined(WITH_HAN)
 namespace
 {
@@ -1442,6 +1459,9 @@ void Sensor::loop()
       sensor.softReset();
       softwareSerial.begin(9600, SWSERIAL_8N1);
       modbus->begin(1, softwareSerial);
+#ifdef HAN_METER_AUTODETECT
+      hanStopBits = hanlink::StopBits::ONE;
+#endif
     }
 #endif
 
@@ -1475,8 +1495,13 @@ void Sensor::loop()
       // the next request asks with them.
       if (han.reopenSerial)
       {
+#ifdef ESP32
         Serial1.end();
         hanBeginSerial();
+#else
+        softwareSerial.end();
+        softwareSerial.begin(9600, hanStopBits == hanlink::StopBits::TWO ? SWSERIAL_8N2 : SWSERIAL_8N1);
+#endif
       }
       // Home Assistant is told about the per-phase entities as soon as the
       // meter has said it is three-phase (EB3).
@@ -1521,9 +1546,16 @@ void Sensor::loop()
       }
       obj["signal"] = WiFi.RSSI();
 #ifdef HAN_METER_AUTODETECT
+#ifdef ESP8266
+      // From flash, like the fixed value below.
+      obj["comm"] = hanStopBits == hanlink::StopBits::TWO ? F("SWSERIAL_8N2") : F("SWSERIAL_8N1");
+      if (hanPhases != hanlink::Phases::UNKNOWN)
+        obj[F("phases")] = static_cast<uint8_t>(hanPhases);
+#else
       obj["comm"] = hanStopBits == hanlink::StopBits::TWO ? "SERIAL_8N2" : "SERIAL_8N1";
       if (hanPhases != hanlink::Phases::UNKNOWN)
         obj["phases"] = static_cast<uint8_t>(hanPhases);
+#endif
 #else
       // From flash: on the ESP8266 that pays for the meter's identity above.
       obj["comm"] = F("SWSERIAL_8N1");

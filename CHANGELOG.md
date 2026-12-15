@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- HAN meter: one reading in every image that carries the reader. The line (8N1 or 8N2) and the meter type (single or three-phase) are worked out from the meter's own answers, as only the EasyHAN C6 did, and a three-phase meter reports each phase: voltage, current, import and export power and power factor of L2 and L3, the sum of the currents, and the fourteen per-phase entities in Home Assistant. The ESP8266-HAN image read every meter as single-phase and left the other two phases out. The ESP8266 keeps the new keys and entity names in flash: its static RAM does not grow.
+
 ### Fixed
 - ESP8266-HAN and ESP32-C3-HAN: the setup page refused every save («Preenche o nome e a rede Wi-Fi…») and showed no form. Since 9.234 setup asks a board with no template for one, but the HAN form has no template field, and the HAN image never recorded its own. It now records `HAN_MODULE` by default, on a new board and on a stored configuration that still reads «no template» (it keeps the features it has). Nothing is asked.
 

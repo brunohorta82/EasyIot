@@ -78,7 +78,7 @@ static_assert(static_cast<unsigned int>(DefaultPins::HAN_TX) == SensorRuntimePin
               "HAN_TX must be the UART pin Sensor::loop opens");
 #endif
 
-#if defined(ESP32) && defined(HAN_METER_AUTODETECT)
+#if defined(HAN_METER_AUTODETECT)
 /** 3 once the meter answered as a three-phase (EB3) one, 1 for single-phase,
  *  0 until it has said. Home Assistant discovery reads it to publish the
  *  per-phase entities only for a meter that has them. */
