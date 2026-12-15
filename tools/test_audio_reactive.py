@@ -122,8 +122,6 @@ class AudioReactiveContractsTest(unittest.TestCase):
         self.assertIn('doc["mi"] = st.micOn;', cpp)
         self.assertIn('doc["mg"] = st.micGain;', cpp)
 
-    @unittest.skip("HANDOFF 5b: o ecrã deste sabor volta no PR dos sabores do painel v2")
-
     def test_panel_shows_the_microphone_block_only_with_audio_state(self) -> None:
         js = panel_js()
         self.assertIn('$("led-audio-box").classList.toggle("hide", !s.audio);', js)

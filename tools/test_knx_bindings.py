@@ -161,7 +161,7 @@ class KnxBindingContracts(unittest.TestCase):
         self.assertIn('if (knxUnbound)\n        o["knxFull"] = true;', strip)
         panel = panel_js()
         self.assertIn("f.knxFull ? KNX_FULL_NOTE", panel)
-        # The strip's card (led.knxFull) comes back with the flavor screens (HANDOFF 5b).
+        self.assertIn("led.knxFull ? KNX_FULL_NOTE", panel)
         # The constant is declared before the editor that uses it.
         self.assertLess(panel.index("const KNX_FULL_NOTE"), panel.index("EIOT.editor = function"))
 

@@ -35,6 +35,25 @@
 #include "IndexJs.h"
 #include "PinsJs.h"
 #include "WizardJs.h"
+// Flavor screens: only those this build can show (see the routes below).
+#if defined(LED_STRIP) || defined(WITH_PANEL_HEAT) || defined(WITH_IRRIGATION) || defined(WITH_DEYE_SOLARMAN)
+#define EIOT_FLAVOR_SCREENS
+#endif
+#ifdef EIOT_FLAVOR_SCREENS
+#include "FlavorBaseJs.h"
+#endif
+#ifdef LED_STRIP
+#include "FlavorLedJs.h"
+#endif
+#ifdef WITH_PANEL_HEAT
+#include "FlavorHeatJs.h"
+#endif
+#ifdef WITH_IRRIGATION
+#include "FlavorIrrigationJs.h"
+#endif
+#ifdef WITH_DEYE_SOLARMAN
+#include "FlavorDeyeJs.h"
+#endif
 #include "PinsApi.h"
 
 #ifdef ESP32
@@ -1067,6 +1086,44 @@ void loadWebPanel()
     if (!authorizeRequest(request))
       return;
     sendStaticAsset(request, "application/javascript", wizard_js, sizeof(wizard_js), wizard_js_etag); });
+  // The device's own screens (Fita LED, Caldeira, Clima, Rega, Inversor), loaded
+  // when one is opened, after flavor-base.js (their shared helpers and styles).
+  // Only the ones this build can show are carried; the ESP8266 carries none.
+#ifdef EIOT_FLAVOR_SCREENS
+  server.on(ROUTE("/js/flavor-base.js"), HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    sendStaticAsset(request, "application/javascript", flavor_base_js, sizeof(flavor_base_js), flavor_base_js_etag); });
+#endif
+#ifdef LED_STRIP
+  server.on(ROUTE("/js/flavor-led.js"), HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    sendStaticAsset(request, "application/javascript", flavor_led_js, sizeof(flavor_led_js), flavor_led_js_etag); });
+#endif
+#ifdef WITH_PANEL_HEAT
+  server.on(ROUTE("/js/flavor-heat.js"), HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    sendStaticAsset(request, "application/javascript", flavor_heat_js, sizeof(flavor_heat_js), flavor_heat_js_etag); });
+#endif
+#ifdef WITH_IRRIGATION
+  server.on(ROUTE("/js/flavor-irrigation.js"), HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    sendStaticAsset(request, "application/javascript", flavor_irrigation_js, sizeof(flavor_irrigation_js), flavor_irrigation_js_etag); });
+#endif
+#ifdef WITH_DEYE_SOLARMAN
+  server.on(ROUTE("/js/flavor-deye.js"), HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    sendStaticAsset(request, "application/javascript", flavor_deye_js, sizeof(flavor_deye_js), flavor_deye_js_etag); });
+#endif
 
   // CSS
   server.on(ROUTE("/css/styles.css"), HTTP_GET, [](AsyncWebServerRequest *request)
