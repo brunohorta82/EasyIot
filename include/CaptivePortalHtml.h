@@ -1817,3 +1817,4 @@ const uint8_t captive_portal_html[] PROGMEM = {
   0x74, 0x6d, 0x6c, 0x3e
 };
 unsigned int captive_portal_html_len = 21772;
+const char captive_portal_html_etag[] PROGMEM = "\"26359998a29e\"";
