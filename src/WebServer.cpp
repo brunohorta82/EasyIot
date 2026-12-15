@@ -26,6 +26,7 @@
 #include <LittleFS.h>
 // STATIC WEBPANEL
 #include "CaptivePortal.h"
+#include "HtmlEscape.h"
 #include "IndexHtml.h"
 #include "StylesMinCss.h"
 #include "IndexJs.h"
@@ -615,7 +616,6 @@ public:
           String item = FPSTR(HTTP_ITEM);
           String rssiQ;
           rssiQ += rssiToWiFiQuality(WiFi.RSSI(indices[i]));
-          item.replace("{v}", WiFi.SSID(indices[i]));
           item.replace("{r}", rssiQ);
 
 #ifdef ESP32
@@ -632,6 +632,11 @@ public:
           {
             item.replace("{i}", "");
           }
+          // The SSID is chosen by whoever runs the network: escape it, and
+          // substitute it last so a name like "{r}" stays literal text.
+          String ssidHtml;
+          htmlEscapeAppend(ssidHtml, WiFi.SSID(indices[i]).c_str());
+          item.replace("{v}", ssidHtml);
           scan += item;
         }
         WiFi.scanDelete();
@@ -651,7 +656,9 @@ public:
         response->print(FPSTR(HTTP_CAPTIVE_INVALID));
       }
       String form = FPSTR(HTTP_FORM_START);
-      form.replace("{n}", config.nodeId);
+      String nameHtml;
+      htmlEscapeAppend(nameHtml, config.nodeId);
+      form.replace("{n}", nameHtml);
       if (config.templateId == 0)
       {
         form.replace("class='hide'", "");
@@ -664,7 +671,12 @@ public:
       if (config.persist())
       {
         String storedR = FPSTR(HTTP_SAVED);
-        storedR.replace("{o}", String("http://" + String(config.nodeId) + ".local").c_str());
+        String nameHtml;
+        htmlEscapeAppend(nameHtml, config.nodeId);
+        String address(F("http://"));
+        address += nameHtml;
+        address += F(".local");
+        storedR.replace("{o}", address);
         response->print(storedR.c_str());
       }
       else
