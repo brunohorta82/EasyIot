@@ -11,19 +11,19 @@ namespace pincaps
 {
 enum Flag : uint8_t
 {
-  STRAP = 1,
-  FLASH = 2,
-  UART = 4,
-  USB = 8,
-  JTAG = 16,
+  kFlagStrap = 1,
+  kFlagFlash = 2,
+  kFlagUart = 4,
+  kFlagUsb = 8,
+  kFlagJtag = 16,
 };
 
 enum class Target : uint8_t
 {
-  ESP32,
-  ESP32C3,
-  ESP32C6,
-  ESP8266,
+  Classic, // names avoid the ESP32/ESP8266 build macros
+  C3,
+  C6,
+  Esp8266,
 };
 
 struct Caps
@@ -50,7 +50,7 @@ inline Caps describe(Target target, unsigned gpio, bool xiaoC3Pads = false)
   Caps c;
   switch (target)
   {
-  case Target::ESP32:
+  case Target::Classic:
   {
     static const uint8_t adc1[] = {36, 37, 38, 39, 32, 33, 34, 35};
     static const uint8_t adc2[] = {4, 0, 2, 15, 13, 12, 14, 27, 25, 26};
@@ -62,31 +62,31 @@ inline Caps describe(Target target, unsigned gpio, bool xiaoC3Pads = false)
       c.dac = static_cast<int8_t>(gpio - 24);
     c.pwm = gpio < 34;
     if (gpio == 0 || gpio == 2 || gpio == 5 || gpio == 12 || gpio == 15)
-      c.flags |= STRAP;
+      c.flags |= kFlagStrap;
     if (gpio >= 6 && gpio <= 11)
-      c.flags |= FLASH;
+      c.flags |= kFlagFlash;
     if (gpio == 1 || gpio == 3)
-      c.flags |= UART;
+      c.flags |= kFlagUart;
     if (gpio >= 12 && gpio <= 15)
-      c.flags |= JTAG;
+      c.flags |= kFlagJtag;
     break;
   }
-  case Target::ESP32C3:
+  case Target::C3:
   {
     if (gpio <= 4)
       c.adc1 = static_cast<int8_t>(gpio);
     if (gpio == 5)
       c.adc2 = 0;
     if (gpio == 2 || gpio == 8 || gpio == 9)
-      c.flags |= STRAP;
+      c.flags |= kFlagStrap;
     if (gpio >= 12 && gpio <= 17)
-      c.flags |= FLASH;
+      c.flags |= kFlagFlash;
     if (gpio == 18 || gpio == 19)
-      c.flags |= USB;
+      c.flags |= kFlagUsb;
     if (gpio == 20 || gpio == 21)
-      c.flags |= UART;
+      c.flags |= kFlagUart;
     if (gpio >= 4 && gpio <= 7)
-      c.flags |= JTAG;
+      c.flags |= kFlagJtag;
     if (xiaoC3Pads)
     {
       static const uint8_t pads[] = {2, 3, 4, 5, 6, 7, 21, 20, 8, 9, 10};
@@ -97,31 +97,31 @@ inline Caps describe(Target target, unsigned gpio, bool xiaoC3Pads = false)
     }
     break;
   }
-  case Target::ESP32C6:
+  case Target::C6:
   {
     if (gpio <= 6)
       c.adc1 = static_cast<int8_t>(gpio);
     if (gpio == 4 || gpio == 5 || gpio == 8 || gpio == 9 || gpio == 15)
-      c.flags |= STRAP;
+      c.flags |= kFlagStrap;
     if (gpio >= 24 && gpio <= 30)
-      c.flags |= FLASH;
+      c.flags |= kFlagFlash;
     if (gpio == 12 || gpio == 13)
-      c.flags |= USB;
+      c.flags |= kFlagUsb;
     if (gpio == 16 || gpio == 17)
-      c.flags |= UART;
+      c.flags |= kFlagUart;
     if (gpio >= 4 && gpio <= 7)
-      c.flags |= JTAG;
+      c.flags |= kFlagJtag;
     break;
   }
-  case Target::ESP8266:
+  case Target::Esp8266:
   {
     c.pwm = gpio != 16;
     if (gpio == 0 || gpio == 2 || gpio == 15)
-      c.flags |= STRAP;
+      c.flags |= kFlagStrap;
     if (gpio >= 6 && gpio <= 11)
-      c.flags |= FLASH;
+      c.flags |= kFlagFlash;
     if (gpio == 1 || gpio == 3)
-      c.flags |= UART;
+      c.flags |= kFlagUart;
     // NodeMCU / Wemos D1 mini silkscreen.
     static const uint8_t pads[] = {16, 5, 4, 0, 2, 14, 12, 13, 15, 3, 1};
     static const char *const names[] = {"D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8", "RX", "TX"};

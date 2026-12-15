@@ -24,13 +24,13 @@ extern ConfigOnofre config;
 namespace
 {
 #if defined(ESP8266)
-constexpr pincaps::Target kTarget = pincaps::Target::ESP8266;
+constexpr pincaps::Target kTarget = pincaps::Target::Esp8266;
 #elif defined(ESP32C6)
-constexpr pincaps::Target kTarget = pincaps::Target::ESP32C6;
+constexpr pincaps::Target kTarget = pincaps::Target::C6;
 #elif defined(CONFIG_IDF_TARGET_ESP32C3)
-constexpr pincaps::Target kTarget = pincaps::Target::ESP32C3;
+constexpr pincaps::Target kTarget = pincaps::Target::C3;
 #else
-constexpr pincaps::Target kTarget = pincaps::Target::ESP32;
+constexpr pincaps::Target kTarget = pincaps::Target::Classic;
 #endif
 #if defined(ESP32C3)
 constexpr bool kXiaoPads = true; // the ESP32C3 builds target the XIAO ESP32-C3
@@ -71,15 +71,15 @@ void addPin(JsonArray pins, JsonObject pad, unsigned gpio, bool inputOnly)
   if (c.flags != 0)
   {
     JsonArray flags = pin[PIN_KEY("flags")].to<JsonArray>();
-    if (c.flags & pincaps::STRAP)
+    if (c.flags & pincaps::kFlagStrap)
       flags.add(PIN_KEY("strap"));
-    if (c.flags & pincaps::FLASH)
+    if (c.flags & pincaps::kFlagFlash)
       flags.add(PIN_KEY("flash"));
-    if (c.flags & pincaps::UART)
+    if (c.flags & pincaps::kFlagUart)
       flags.add(PIN_KEY("uart"));
-    if (c.flags & pincaps::USB)
+    if (c.flags & pincaps::kFlagUsb)
       flags.add(PIN_KEY("usb"));
-    if (c.flags & pincaps::JTAG)
+    if (c.flags & pincaps::kFlagJtag)
       flags.add(PIN_KEY("jtag"));
   }
   if (c.pad != nullptr)
