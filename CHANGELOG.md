@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.269] - 2026-12-15
+
 ### Added
 
 - SP803E (`ESP32_SP803E_RELEASE` only): music-reactive LED effects from the board's analog microphone, behind a new `-D AUDIO_REACTIVE` flag that no other env sets (their effect list, image and behaviour are unchanged). Five effects are appended to the list as ids 31 to 35 (no existing id moves, v9 configs load as before): `VU Bar`, `Beat Pulse`, `Spectrum`, `Sound Sparkle` and `Sound Wave`. They use the palette, colour 2 (background) and colour 3 (highlight) like the others, and fall back to a calm breathing wash when the microphone reads silence or is absent.
