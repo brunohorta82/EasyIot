@@ -1273,10 +1273,20 @@ namespace
         }
         if (doc["spRoom"].is<float>() || doc["spRoom"].is<int>())
         {
-            cfg.spRoom = constrain(roundf(doc["spRoom"].as<float>() * 10.0f) / 10.0f, 16.0f, 30.0f);
-            changed = true;
-            if (!followsThermostat())
+            if (heating::acceptsRoomSetpoint(followsThermostat()))
+            {
+                cfg.spRoom = constrain(roundf(doc["spRoom"].as<float>() * 10.0f) / 10.0f, 16.0f, 30.0f);
+                changed = true;
                 heatChanged();
+            }
+            else
+            {
+                // A read-only copy of the thermostat's manual target: keeping the
+                // write would only show it until the next HEAT_SYNC. Publish the
+                // real value so the panel and Home Assistant go back to it.
+                deviceLog("caldeira: setpoint da sala so no termostato (ele manda)");
+                needsPublish = true;
+            }
         }
         if (doc["diffHeater"].is<float>() || doc["diffHeater"].is<int>())
         {
@@ -1719,7 +1729,17 @@ bool boilerHandleMqtt(const char *topic, const char *payload)
         else if (strncmp(key, "sp_bomba/", 9) == 0)
             cfg.spPump = constrain(roundf(v), 20.0f, 60.0f);
         else if (strncmp(key, "sp_sala/", 8) == 0)
+        {
+            if (!heating::acceptsRoomSetpoint(followsThermostat()))
+            {
+                // Read-only copy (see applyJsonCommand): answer with the real value.
+                deviceLog("caldeira: setpoint da sala so no termostato (ele manda)");
+                publishBoilerState();
+                return true;
+            }
             cfg.spRoom = constrain(roundf(v * 10.0f) / 10.0f, 16.0f, 30.0f);
+            heatChanged();
+        }
         else if (strncmp(key, "dif_res/", 8) == 0)
             cfg.diffHeater = constrain(roundf(v), 1.0f, 10.0f);
         else if (strncmp(key, "dif_bomba/", 10) == 0)

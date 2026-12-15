@@ -319,4 +319,10 @@ struct Schedule
   }
 };
 
+// The room setpoint of the boiler (spRoom, Home Assistant "Setpoint Sala") is the
+// manual target of whoever owns mode and schedule. The follower only holds a
+// read-only copy that the owner's next HEAT_SYNC overwrites, so a write to it is
+// refused instead of being saved and shown until then.
+inline bool acceptsRoomSetpoint(bool followsPeer) { return !followsPeer; }
+
 } // namespace heating
