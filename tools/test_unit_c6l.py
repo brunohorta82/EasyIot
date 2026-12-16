@@ -82,7 +82,7 @@ class UnitC6LBuildContracts(unittest.TestCase):
         self.assertIn("${flavor_unitc6l_water.build_flags}", flags)
         flavor = [line.strip() for line in _ini()["flavor_unitc6l_water"]["build_flags"].splitlines()
                   if line.strip()]
-        self.assertEqual(flavor, ["-D FEATURES_EXPLICIT", "-D WITH_WATER_METER"])
+        self.assertEqual(flavor, ["-D FEATURES_EXPLICIT", "-D WITH_WATER_METER", "-D NO_DEYE_SOLARMAN"])
         self.assertNotIn("NO_", flags)
         self.assertNotIn("LED_STRIP", flags)
         self.assertNotIn("deye_ble", flags)
@@ -101,8 +101,11 @@ class UnitC6LBuildContracts(unittest.TestCase):
             if name in (ENV, ENV + "_DEBUG", "flavor_unitc6l_water"):
                 continue
             flags = ini[name].get("build_flags", "")
-            for flag in ("UNIT_C6L", "WATER_METER_MODE", VARIANT):
+            for flag in ("UNIT_C6L", VARIANT):
                 self.assertNotIn(flag, flags, name)
+            # OnOfre Mini Water is a water meter too; it does not take this board's pins.
+            if name != "env:ESP32C6_NANO_WATER":
+                self.assertNotIn("WATER_METER_MODE", flags, name)
 
     def test_partition_table_fits_16_mb_without_overlap(self) -> None:
         rows = _partitions()

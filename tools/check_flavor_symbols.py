@@ -60,6 +60,9 @@ EXTRA_SYMBOLS: dict[str, str] = {
     # The addressable strip, and the SHT4x the HAN boards no longer carry.
     "led": r"\bledStrip[A-Za-z]|NeoPixelBus",
     "sht4x": r"SensirionI2cSht4x",
+    # Unit C6L display and parked LoRa radio. The NanoC6 water image must not
+    # carry them.
+    "unit_c6l": r"unitc6l::",
 }
 
 # What each flavor env carries. The base (Wi-Fi, MQTT, cloud, panel, OTA, ...)
@@ -98,12 +101,23 @@ FLAVORS: dict[str, dict[str, object]] = {
         "required": [IRRIGATION_SCHEDULER, r"\bActuator::", r"ESPKNXIP::"],
     },
 }
-# M5Stack Unit C6L: base + water meter (Bruno, 11 Dec 2026).
+# Water images read the meter only (Bruno, 16 Dec 2026). The Deye Wi-Fi poller
+# is otherwise on for every ESP32, FEATURES_EXPLICIT included.
+_WATER_ONLY = {"deye_solarman", "deye_ble", "boiler", "led", "motor", "sht4x"}
+# M5Stack Unit C6L: base + water meter, plus the board's own display.
 FLAVORS["ESP32C6_UNITC6L_WATER"] = {
     "modules": {"water_meter"},
+    "without": set(_WATER_ONLY),
     "required": [r"Sensor::ldcWater", r"unitc6l::displayLoop"],
 }
 FLAVORS["ESP32C6_UNITC6L_WATER_DEBUG"] = FLAVORS["ESP32C6_UNITC6L_WATER"]
+# M5Stack NanoC6: the same water-meter flavor, without the Unit C6L display
+# and LoRa radio.
+FLAVORS["ESP32C6_NANO_WATER"] = {
+    "modules": {"water_meter"},
+    "without": set(_WATER_ONLY) | {"unit_c6l"},
+    "required": [r"Sensor::ldcWater"],
+}
 FLAVORS["ESP8266-HAN_DEBUG"] = FLAVORS["ESP8266-HAN_RELEASE"]
 FLAVORS["ESP8266_TEST"] = FLAVORS["ESP8266_RELEASE"]
 FLAVORS["ESP8266_DEBUG"] = FLAVORS["ESP8266_RELEASE"]
