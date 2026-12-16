@@ -154,6 +154,13 @@ FLAVORS["ESP32_4M_RELEASE"] = {
     "required": [BASE_SYMBOL, r"\bledStripSetup\b", r"\bboilerOnEspNowPacket\b", r"\bActuator::"],
 }
 
+# OnOfre C3: the OnOfre 32 (4 MB) functions on an ESP32-C3. The strip and the boiler logic
+# stay (their symbols prove it); no energy, no scheduler, no motor, no HAN.
+FLAVORS["ESP32C3_ONOFRE_RELEASE"] = {
+    "without": {"irrigation", "motor", "han", "pzem", "oled", "deye_solarman"},
+    "required": [BASE_SYMBOL, r"\bledStripSetup\b", r"\bboilerOnEspNowPacket\b", r"\bActuator::"],
+}
+
 # A HAN image: the reader and, on ESP32, Bluetooth setup. No strip, no SHT4x,
 # no energy poller, no boiler.
 _HAN_ONLY = {
