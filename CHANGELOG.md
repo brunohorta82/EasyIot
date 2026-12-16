@@ -4,11 +4,18 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.282] - 2026-12-16
+
 ### Added
 - New image `ESP32C3_ONOFRE_RELEASE` for a XIAO ESP32-C3 (4 MB), variant `ESP32-C3-ONOFRE`, panel label **OnOfre C3**: the same functions as the OnOfre 32 (4 MB) on a C3, which could not take that image (another architecture). Relays and buttons, KNX, the board's access point for the Wi-Fi, every sensor, the water meter, the garden valves as plain relays, the LED strip and the boiler logic without its panel screens. No PZEM, OLED or Deye. The plain `ESP32-C3` variant stays the OnOfre LED image.
 
 ### Fixed
 - The full-flash step of the release workflow now takes the esptool that has `merge_bin`. The cache can hold an older one, and the 9.281 ESP32-4M build failed on it.
+
+### Para testers
+- Nova imagem **OnOfre C3**, para a XIAO ESP32-C3 (4 MB) e placas C3 equivalentes. A atualização é `ESP32-C3-ONOFRE`, diferente da OnOfre LED do C3 (`ESP32-C3`). Traz as mesmas funções da OnOfre 32 (4 MB): relés e botões, KNX, o Wi-Fi configurado pelo ponto de acesso da própria placa, todos os sensores (básicos, SHT4x, LTR303, radares LD2420, LD2412 e LD2410, TMF882x, contador de água e TOFSense), as válvulas de rega como relés simples, a fita LED e a lógica da caldeira sem os ecrãs. Não traz PZEM, ecrã OLED nem Deye. A imagem ocupa quase todo o espaço da placa (sobram 57 KB no slot), por isso avisem se alguma função faltar ou der problemas de memória.
+- Uma placa C3 que já esteja a correr a OnOfre LED (por exemplo com radares) **não** muda sozinha para esta imagem: a atualização automática mantém-na na OnOfre LED. Para ter os sensores, grava-se uma vez a OnOfre C3 pelo Dr Onofre (instalar firmware) ou pelo painel, e a configuração fica.
+- Corrigido do lado da publicação: a compilação da OnOfre 32 (4 MB) falhou na 9.281 e teve de ser repetida; não afeta o que está nas placas.
 
 ## [9.281] - 2026-12-16
 
