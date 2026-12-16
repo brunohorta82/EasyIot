@@ -32,6 +32,7 @@
 #ifdef DEYE_BLE_SUPPORT
 #include "DeyeBle.h"
 #endif
+#include "PanelAuth.h"
 #include <algorithm>
 
 /**
@@ -887,7 +888,9 @@ ConfigOnofre &ConfigOnofre::load()
   // ACCESS POINT AND PANNEL ADMIN
   strlcpy(accessPointPassword, doc[F("accessPointPassword")] | constantsConfig::apSecret, sizeof(accessPointPassword));
   strlcpy(apiUser, doc[F("apiUser")] | constantsConfig::apiUser, sizeof(apiUser));
-  strlcpy(apiPassword, doc[F("apiPassword")] | constantsConfig::apiPassword, sizeof(apiPassword));
+  // admin / xpto, the pair every board had until 9.274, loads as no password
+  // (PanelAuth.h); a password the user chose is kept.
+  strlcpy(apiPassword, panelauth::fromStored(doc[F("apiPassword")].as<const char *>()), sizeof(apiPassword));
   JsonArray features = doc[F("features")];
 
   keptFeatures = false;
@@ -1122,7 +1125,10 @@ bool ConfigOnofre::persist(const std::vector<String> *forget)
   // ACCESS POINT AND PANNEL ADMIN
   doc[F("accessPointPassword")] = accessPointPassword;
   doc[F("apiUser")] = apiUser;
-  doc[F("apiPassword")] = apiPassword;
+  // Only when the panel asks for one: a file without it loads as no password,
+  // and firmware before 9.275 reads its absence as the old admin / xpto.
+  if (panelauth::required(apiPassword))
+    doc[F("apiPassword")] = apiPassword;
 
   // The file is written one feature at a time: the settings above, then each
   // feature from its own small document. Building it all in one document
@@ -1688,6 +1694,10 @@ bool validateConfigScalarTypes(JsonObjectConst root)
   JsonVariantConst backupValue = root[F("backup")];
   if (!backupValue.isUnbound() && !backupValue.is<bool>())
     return false;
+
+  JsonVariantConst apiAuthValue = root[F("apiAuth")];
+  if (!apiAuthValue.isUnbound() && !apiAuthValue.is<bool>())
+    return false;
   return true;
 }
 
@@ -2174,7 +2184,8 @@ ConfigUpdateResult ConfigOnofre::stageRestore(JsonObject &root)
   restoredConfig[F("wifiGw")] = restoredWifiGw;
   restoredConfig[F("accessPointPassword")] = accessPointPassword;
   restoredConfig[F("apiUser")] = restoredApiUser;
-  restoredConfig[F("apiPassword")] = apiPassword;
+  if (panelauth::required(apiPassword))
+    restoredConfig[F("apiPassword")] = apiPassword;
 
   // The transaction is written as it is built, one feature at a time, as
   // persist() writes the configuration: the backup being restored is already
@@ -2537,6 +2548,17 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
   JsonVariantConst backupValue = root[F("backup")];
   if (!backupValue.isUnbound() && backupValue.as<bool>())
     return ConfigUpdateResult::INVALID_REQUEST;
+  // Protecting the panel needs a password to ask for: refused before anything
+  // changes, not saved as a protection that asks for nothing.
+  {
+    JsonVariantConst apiAuthValue = root[F("apiAuth")];
+    JsonVariantConst apiPasswordValue = root[F("apiPassword")];
+    if (!panelauth::updateAcceptable(
+            apiPassword, !apiAuthValue.isUnbound(), apiAuthValue.as<bool>(),
+            apiPasswordValue.isUnbound() ? nullptr : apiPasswordValue.as<const char *>(),
+            constantsConfig::PW_HIDE))
+      return ConfigUpdateResult::INVALID_REQUEST;
+  }
   if (!tryBeginConfigUpdate())
     return ConfigUpdateResult::BUSY;
 
@@ -2697,13 +2719,20 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
   }
 
   JsonVariantConst apiPasswordValue = root[F("apiPassword")];
-  if (!apiPasswordValue.isUnbound() &&
-      strcmp(apiPasswordValue.as<const char *>(), constantsConfig::PW_HIDE) != 0)
+  JsonVariantConst apiAuthValue = root[F("apiAuth")];
   {
-    strlcpy(apiPassword, apiPasswordValue.as<const char *>(), sizeof(apiPassword));
+    // apiAuth false opens the panel; a new password protects it (PanelAuth.h).
+    const char *nextApiPassword = panelauth::afterUpdate(
+        apiPassword, !apiAuthValue.isUnbound(), apiAuthValue.as<bool>(),
+        apiPasswordValue.isUnbound() ? nullptr : apiPasswordValue.as<const char *>(),
+        constantsConfig::PW_HIDE);
+    if (nextApiPassword != apiPassword)
+    {
+      strlcpy(apiPassword, nextApiPassword, sizeof(apiPassword));
 #ifdef DEBUG_ONOFRE
-    Log.notice("%s Api Password changed." CR, tags::config);
+      Log.notice("%s Api Password changed." CR, tags::config);
 #endif
+    }
   }
 
   JsonVariantConst nodeIdValue = root[F("nodeId")];
@@ -3073,6 +3102,9 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
     // Recovery needs an exact hardware family. The historical `mcu` field is
     // also an OTA folder selector and reports C3 as ESP32, so do not overload it.
     root[F("backupVariant")] = currentMcuName();
+    // Whether the panel asks for a password; never the password itself. The
+    // panel only: the cloud sync (allFields false) is unchanged.
+    root[F("apiAuth")] = panelauth::required(apiPassword);
 #if defined(ESP32C6) && !defined(UNIT_C6L)
     // Only C6 builds can drive the XIAO's RF switch, so only they offer it.
     // Not the Unit C6L: its GPIO3 is the I/O expander's interrupt line.

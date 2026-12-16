@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- Web panel and HTTP API: no password by default, as on a Shelly. The protection is now a choice, «Proteger o painel com palavra-passe» in Sistema → Acesso ao painel (off by default; the user name and password show only when it is on, and turning it on needs a password). An empty `apiPassword` means no password, so the configuration file keeps its format: it is written only when set, and a firmware before 9.275 reads its absence as its old `admin` / `xpto` after a downgrade. Migration after OTA: a board that still had the factory pair `admin` / `xpto`, or no `apiPassword` in its file, comes up open; a board whose owner chose another password stays protected with it. New boards are born open. `POST /config` takes `apiAuth` (boolean): `false` turns the protection off, a new `apiPassword` turns it on, `true` with no password to ask for is refused before anything changes; a change still restarts the device, as a credential change always did. `GET /config` reports `apiAuth` (the panel only; the cloud sync payload is unchanged) and, as before, never returns a password: Wi-Fi, MQTT, CloudIO, access-point and panel passwords stay out of `/config` and `/backup`. Rules in include/PanelAuth.h, pinned by tools/test_panel_auth.py (host C++ test plus source contracts). ESP8266 static RAM unchanged (ESP8266_RELEASE 40520 B, ESP8266-HAN_RELEASE 40644 B).
+
 ## [9.275] - 2026-12-16
 
 ### Changed
