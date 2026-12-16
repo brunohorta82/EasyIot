@@ -12,7 +12,8 @@ carries the base and the HAN reader only.
   and link none of the other modules' libraries. The generic ESP8266 envs are
   FEATURES_EXPLICIT with every module but HAN, OLED and the irrigation scheduler.
 * The irrigation scheduler is opt-in everywhere: only the OnOfre Rega
-  (ESP32C6_IRRIGATION) carries it.
+  (ESP32C6_IRRIGATION) and the generic 8 MB ESP32 (ESP32_RELEASE, ESP32_TEST,
+  ESP32_DEBUG) carry it.
 * tools/check_flavor_symbols.py, which every build of a flavor env runs on its
   ELF (tools/post_extra_script.py): no KNX, PZEM, irrigation scheduler, relay,
   button, OLED or sensor-library symbol may be linked into the HAN image. Its
@@ -286,12 +287,13 @@ class HanFlavorEnvs(unittest.TestCase):
                 self.assertNotIn("FEATURES_EXPLICIT", ini[section].get(key, ""), section)
                 flags = ini[section].get(key, "")
                 # The Rega names the scheduler, which no legacy env gets by default.
-                if section == "env:ESP32C6_IRRIGATION" and key == "build_flags":
+                if section in SCHEDULER_CARRIERS and key == "build_flags":
                     flags = flags.replace("-D WITH_IRRIGATION", "")
                 self.assertNotIn("WITH_", flags, section)
                 self.assertNotIn("NO_IRRIGATION", flags, section)
 
 
+SCHEDULER_CARRIERS = ("env:ESP32C6_IRRIGATION", "env:ESP32_RELEASE", "env:ESP32_TEST", "env:ESP32_DEBUG")
 GENERIC_ESP8266_ENVS = ("env:ESP8266_RELEASE", "env:ESP8266_TEST", "env:ESP8266_DEBUG")
 GENERIC_ESP8266_LEFT_OUT = ("HAN", "OLED", "IRRIGATION")
 
@@ -317,11 +319,11 @@ class GenericEsp8266FlavorEnvs(unittest.TestCase):
         shared = [lib for lib in shared if not lib.startswith("${")]
         self.assertEqual(sorted(libs), sorted(lib for lib in shared if "SSD1306" not in lib))
 
-    def test_only_the_rega_carries_the_scheduler(self) -> None:
+    def test_only_the_rega_and_the_generic_8mb_carry_the_scheduler(self) -> None:
         ini = _ini()
         carriers = sorted(section for section in ini.sections()
                           if "WITH_IRRIGATION" in ini[section].get("build_flags", ""))
-        self.assertEqual(carriers, ["env:ESP32C6_IRRIGATION"])
+        self.assertEqual(carriers, sorted(SCHEDULER_CARRIERS))
         self.assertEqual(ini["env:ESP32C6_IRRIGATION_DEBUG"]["extends"].strip(), "env:ESP32C6_IRRIGATION")
 
     def test_every_build_of_a_flavor_env_checks_its_symbols(self) -> None:
@@ -409,7 +411,7 @@ class FlavorSymbolCheck(unittest.TestCase):
         # an explicit flavor that does not name the scheduler.
         ini = _ini()
         envs = {s[4:] for s in ini.sections() if s.startswith("env:ESP32")}
-        envs -= {"ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG"}
+        envs -= {"ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG", "ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG"}
         explicit = {env for env, flavor in check_flavor_symbols.FLAVORS.items()
                     if "irrigation" not in flavor.get("modules", {"irrigation"})
                     or "irrigation" in flavor.get("without", ())}
@@ -419,8 +421,8 @@ class FlavorSymbolCheck(unittest.TestCase):
             self.assertTrue(any("module 'irrigation'" in p for p in problems), env)
 
     def test_the_rega_must_carry_the_scheduler(self) -> None:
-        for env in ("ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG"):
-            self.assertEqual(check_flavor_symbols.check(env, ["Irrigation::startPendingZones()"]), [], env)
+        for env in ("ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG", "ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG"):
+            self.assertEqual(check_flavor_symbols.check(env, ["ConfigOnofre::loop()", "Irrigation::startPendingZones()"]), [], env)
             self.assertTrue(check_flavor_symbols.check(env, ["ConfigOnofre::loop()"]), env)
 
     def test_a_locally_built_han_image(self) -> None:

@@ -4,7 +4,7 @@
 An env built with FEATURES_EXPLICIT (include/Features.h) names the modules it
 carries; everything else must be absent from the image, not merely unused.
 An env still on the legacy NO_<MODULE> flags lists only the modules it must
-leave out (the irrigation scheduler, which only the OnOfre Rega carries). This reads the ELF's symbol table with nm and fails when a
+leave out (the irrigation scheduler, which only the OnOfre Rega and the generic 8 MB ESP32 carry). This reads the ELF's symbol table with nm and fails when a
 symbol of a module the image leaves out is linked in, or when a symbol the
 image must have is missing (which also catches an nm that printed nothing).
 
@@ -74,7 +74,8 @@ FLAVORS: dict[str, dict[str, object]] = {
         "modules": set(MODULE_SYMBOLS) - {"han", "oled", "irrigation"},
         "required": [r"\bActuator::", r"ESPKNXIP::"],
     },
-    # The OnOfre Rega is the one image that runs the scheduler.
+    # The images that run the scheduler: the OnOfre Rega and the generic 8 MB
+    # ESP32 (Bruno, 16 Dec 2026).
     "ESP32C6_IRRIGATION": {
         "without": set(),
         "required": [IRRIGATION_SCHEDULER],
@@ -90,11 +91,18 @@ FLAVORS["ESP8266-HAN_DEBUG"] = FLAVORS["ESP8266-HAN_RELEASE"]
 FLAVORS["ESP8266_TEST"] = FLAVORS["ESP8266_RELEASE"]
 FLAVORS["ESP8266_DEBUG"] = FLAVORS["ESP8266_RELEASE"]
 FLAVORS["ESP32C6_IRRIGATION_DEBUG"] = FLAVORS["ESP32C6_IRRIGATION"]
+# The generic 8 MB ESP32 carries the scheduler and, as before, no motor.
+FLAVORS["ESP32_RELEASE"] = {
+    "without": {"motor"},
+    "required": [BASE_SYMBOL, IRRIGATION_SCHEDULER],
+}
+FLAVORS["ESP32_TEST"] = FLAVORS["ESP32_RELEASE"]
+FLAVORS["ESP32_DEBUG"] = FLAVORS["ESP32_RELEASE"]
 
 # Every other ESP32-family image: the garden valves are plain relays there and
 # the irrigation scheduler is left out.
 WITHOUT_IRRIGATION = (
-    "ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG", "ESP32_4M_RELEASE", "ESP32_4M_DEBUG",
+    "ESP32_4M_RELEASE", "ESP32_4M_DEBUG",
     "ESP32C3_HAN", "ESP32C3_LED_RELEASE", "ESP32C3_LED_DEBUG",
     "ESP32C6_NANO_TOFSENSE_DEBUG", "ESP32C6_DEYE_BLE_BENCH", "ESP32C6_DEYE_8M",
     "ESP32C6_EASYHAN_RELEASE",

@@ -591,7 +591,7 @@ void Irrigation::loop()
 #else
 
 // Without WITH_IRRIGATION the scheduler is left out of the image: only the
-// OnOfre Rega carries it (Features.h). The class keeps
+// OnOfre Rega and the generic 8 MB ESP32 carry it (Features.h). The class keeps
 // its interface, so the panel, the cloud and Home Assistant code build
 // unchanged: nothing runs, and every edit and command is refused.
 //
