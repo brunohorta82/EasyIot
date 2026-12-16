@@ -38,8 +38,7 @@ from panel_sources import panel_js
 ROOT = Path(__file__).resolve().parent.parent
 
 # The images that carry the scheduler; every other env leaves it out.
-CARRIERS = {"ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG", "ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG",
-            "ESP32C6_RELEASE"}
+CARRIERS = {"ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG"}   # the OnOfre Rega only (Bruno, 16 Dec 2026)
 # The images that carry the HAN reader. Every other env leaves it out.
 HAN_IMAGES = {"ESP8266-HAN_RELEASE", "ESP8266-HAN_DEBUG", "ESP32C3_HAN",
               "ESP32C6_EASYHAN_RELEASE", "ESP32C6_HAN_RELEASE"}

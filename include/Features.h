@@ -35,9 +35,9 @@
 //   WITH_IRRIGATION     the irrigation scheduler (needs WITH_ACTUATORS: it
 //                       drives garden valves). Opt-in everywhere, legacy envs
 //                       included: only the OnOfre Rega (ESP32C6_IRRIGATION and
-//                       its debug env), the generic 8 MB ESP32 (ESP32_RELEASE,
-//                       ESP32_TEST, ESP32_DEBUG) and OnOfre C6 (ESP32C6_RELEASE)
-//                       name it, Bruno, 11 and 16 Dec 2026.
+//                       its debug env) names it, Bruno, 11 and 16 Dec 2026. The
+//                       generic ESP32 and OnOfre C6 carried it in 9.279 and a
+//                       garage gate opened on an empty «Rega» screen.
 //                       Elsewhere the garden valves stay
 //                       plain relays and a stored schedule is kept untouched
 //                       (Irrigation.cpp).

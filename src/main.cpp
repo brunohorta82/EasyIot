@@ -492,7 +492,10 @@ void setup()
 #ifdef ESP32
 #ifndef HAN_MODE
   config.i2cDiscovery();
-//  config.pzemDiscovery();
+#if defined(PZEM_DISCOVERY) && defined(WITH_PZEM)
+  // Only the OnOfre PZEM PICO image: look for the PZEM v3 by its Modbus address and add it.
+  config.pzemDiscovery();
+#endif
 #endif
 #endif
   setupMQTT(false);
