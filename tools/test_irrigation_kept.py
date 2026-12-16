@@ -2,8 +2,8 @@
 """A board with an irrigation schedule on an image without the scheduler.
 
 The irrigation scheduler is opt-in (include/Features.h): only the OnOfre Rega
-(ESP32C6_IRRIGATION) and the generic 8 MB ESP32 carry it (Bruno, 11 and 16 Dec
-2026), so an ESP8266 garden
+(ESP32C6_IRRIGATION), the generic 8 MB ESP32 and OnOfre C6 (ESP32C6_RELEASE)
+carry it (Bruno, 11 and 16 Dec 2026), so an ESP8266 garden
 controller (the generic ESP8266 image) is exactly this case. Any other image keeps the board's schedule exactly as stored, shows it
 as unavailable, and runs it again once the board is back on an image that has
 the scheduler. The garden valves stay plain relays, with the stored limit of
@@ -11,7 +11,8 @@ how many may be open at once.
 
 * Every env of platformio.ini, its build flags resolved the way PlatformIO
   does, is compiled against Features.h on the host: the scheduler is in the
-  Rega, the generic 8 MB ESP32 and nothing else, the generic ESP8266 included.
+  Rega, the generic 8 MB ESP32, OnOfre C6 and nothing else, the generic
+  ESP8266 included.
 * The kept-schedule code of src/Irrigation.cpp (the branch without
   WITH_IRRIGATION) is compiled on the host with the real ArduinoJson, against
   a file on disk: it reads the limit and the switches, hands out the programs
@@ -37,7 +38,8 @@ from panel_sources import panel_js
 ROOT = Path(__file__).resolve().parent.parent
 
 # The images that carry the scheduler; every other env leaves it out.
-CARRIERS = {"ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG", "ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG"}
+CARRIERS = {"ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG", "ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG",
+            "ESP32C6_RELEASE"}
 # The images that carry the HAN reader. Every other env leaves it out.
 HAN_IMAGES = {"ESP8266-HAN_RELEASE", "ESP8266-HAN_DEBUG", "ESP32C3_HAN",
               "ESP32C6_EASYHAN_RELEASE", "ESP32C6_HAN_RELEASE"}
@@ -91,7 +93,7 @@ def env_defines(ini: configparser.ConfigParser, env: str) -> list[str]:
 
 
 class EveryEnvAgainstFeaturesH(unittest.TestCase):
-    def test_only_the_rega_and_the_generic_8mb_carry_the_scheduler(self) -> None:
+    def test_only_the_named_images_carry_the_scheduler(self) -> None:
         compiler = _compiler()
         if compiler is None:
             self.skipTest("no host C++ compiler")

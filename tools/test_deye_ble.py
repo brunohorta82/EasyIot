@@ -136,7 +136,8 @@ class DeyeBleDriverContracts(unittest.TestCase):
             carrying,
             # ESP32C6_DEYE_8M (9.247): the bridge on an 8 MB C6, 3.3 MB OTA slots. The 4 MB
             # OTA env (ESP32C6_DEYE) was removed: only the USB-only bench env carries it on 4 MB.
-            {"ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG", "ESP32C6_DEYE_BLE_BENCH", "ESP32C6_DEYE_8M"},
+            {"ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG", "ESP32C6_DEYE_BLE_BENCH", "ESP32C6_DEYE_8M",
+             "ESP32C6_RELEASE"},
         )
         # Never through a shared section that 4 MB or C6 builds extend.
         for shared in ("ESP32_8M", "ESP32_4M", "ESP32_C3", "ESP32_C6"):
