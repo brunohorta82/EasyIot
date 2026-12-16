@@ -80,6 +80,7 @@ class EasyHanBuildContracts(unittest.TestCase):
         env = _ini()[ENV]
         flags = env["build_flags"]
         self.assertEqual(env["extends"].strip(), "ESP32_C6")
+        self.assertIn("""-D ONOFRE_FLAVOR_LABEL='"Nikito Easy HAN"'""", flags)
         for flag in ("-D ONOFRE_HAN_RX=4", "-D ONOFRE_HAN_TX=5", "-D ONOFRE_HAN_DIR=3",
                      "-D ONOFRE_HAN_LED=2", "-D HAN_MODE", "-D EASYHAN_B5",
                      "-D HAN_METER_AUTODETECT", """-D ONOFRE_OTA_VARIANT='"ESP32-C6-EASYHAN"'""",

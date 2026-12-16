@@ -74,6 +74,7 @@ class UnitC6LBuildContracts(unittest.TestCase):
         self.assertEqual(env["extends"].strip(), "ESP32_C6")
         self.assertIn("${ESP32_C6.build_flags}", flags)
         self.assertEqual(env["lib_deps"].strip(), "${ESP32_C6.lib_deps}")
+        self.assertIn("""-D ONOFRE_FLAVOR_LABEL='"OnOfre Water"'""", flags)
         for flag in ("-D UNIT_C6L", "-D ONOFRE_I2C_SDA=5", "-D ONOFRE_I2C_SCL=4", "-D WATER_METER_MODE",
                      f"""-D ONOFRE_OTA_VARIANT='"{VARIANT}"'""", "-D CORE_DEBUG_LEVEL=0", "-fno-exceptions"):
             self.assertIn(flag, flags)

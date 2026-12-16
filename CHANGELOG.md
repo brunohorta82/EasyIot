@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- Panel labels (`ONOFRE_FLAVOR_LABEL`): `ESP32C6_EASYHAN_RELEASE` is **Nikito Easy HAN**, and `ESP32C6_UNITC6L_WATER` is **OnOfre Water**. The panel and the captive portal show those labels. OTA variants stay `ESP32-C6-EASYHAN` and `ESP32-C6-UNITC6L`. Environment names and partition tables are unchanged.
+
+### Para testers
+- No painel e no portal de configuração, o EasyHAN passa a chamar-se Nikito Easy HAN e o contador de água da Unit C6L passa a chamar-se OnOfre Water. Cada placa continua a pedir a mesma atualização.
+
 ## [9.278] - 2026-12-16
 
 ### Changed
