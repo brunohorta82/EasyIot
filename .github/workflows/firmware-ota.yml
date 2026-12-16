@@ -254,7 +254,14 @@ jobs:
             # esptool 5 renamed the merge subcommand anyway.
             cp "$(find "$BUILD_DIR" -maxdepth 1 -name '*.factory.bin' -print -quit)" "webflash/$NAME"
           else
-            ESPTOOL=$(find "$HOME/.platformio/packages" -name esptool.py -path '*tool-esptoolpy*' -print -quit)
+            # More than one tool-esptoolpy can sit in the restored cache (the ESP8266 platform
+            # keeps an old one without merge_bin), and `find -quit` took whichever the
+            # filesystem listed first: the 9.281 ESP32-4M build failed on it, the 9.280 one
+            # did not. Take the first one that actually has the subcommand.
+            ESPTOOL=""
+            for cand in $(find "$HOME/.platformio/packages" -name esptool.py -path '*tool-esptoolpy*' | sort -r); do
+              if python3 "$cand" --help 2>&1 | grep -q merge_bin; then ESPTOOL="$cand"; break; fi
+            done
             BOOT_APP0=$(find "$HOME/.platformio/packages" -name boot_app0.bin -print -quit)
             for f in "$ESPTOOL" "$BOOT_APP0" "$BUILD_DIR/bootloader.bin" "$BUILD_DIR/partitions.bin"; do
               [ -n "$f" ] && [ -f "$f" ] || { echo "missing input for merge: '$f'"; exit 1; }
