@@ -82,7 +82,7 @@ class UnitC6LBuildContracts(unittest.TestCase):
         self.assertIn("${flavor_unitc6l_water.build_flags}", flags)
         flavor = [line.strip() for line in _ini()["flavor_unitc6l_water"]["build_flags"].splitlines()
                   if line.strip()]
-        self.assertEqual(flavor, ["-D FEATURES_EXPLICIT", "-D WITH_WATER_METER"])
+        self.assertEqual(flavor, ["-D FEATURES_EXPLICIT", "-D WITH_WATER_METER", "-D NO_DEYE_SOLARMAN"])
         self.assertNotIn("NO_", flags)
         self.assertNotIn("LED_STRIP", flags)
         self.assertNotIn("deye_ble", flags)

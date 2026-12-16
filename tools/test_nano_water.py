@@ -54,7 +54,7 @@ class NanoWaterBuildContracts(unittest.TestCase):
         self.assertIn("${flavor_unitc6l_water.build_flags}", flags)
         flavor = [line.strip() for line in _ini()["flavor_unitc6l_water"]["build_flags"].splitlines()
                   if line.strip() and not line.strip().startswith(";")]
-        self.assertEqual(flavor, ["-D FEATURES_EXPLICIT", "-D WITH_WATER_METER"])
+        self.assertEqual(flavor, ["-D FEATURES_EXPLICIT", "-D WITH_WATER_METER", "-D NO_DEYE_SOLARMAN"])
         self.assertIn("""-D ONOFRE_FLAVOR_LABEL='"OnOfre Mini Water"'""", flags)
         self.assertIn(f"""-D ONOFRE_OTA_VARIANT='"{VARIANT}"'""", flags)
         self.assertIn("-D ONOFRE_I2C_SDA=2", flags)
@@ -113,6 +113,9 @@ class NanoWaterBuildContracts(unittest.TestCase):
         leaked = check_flavor_symbols.check(
             "ESP32C6_NANO_WATER", image + ["unitc6l::displayLoop()"])
         self.assertTrue(any("unit_c6l" in problem for problem in leaked), leaked)
+        deye = check_flavor_symbols.check(
+            "ESP32C6_NANO_WATER", image + ["Sensor::deyeSolarmanLoop()"])
+        self.assertTrue(any("deye_solarman" in problem for problem in deye), deye)
         self.assertTrue(check_flavor_symbols.check("ESP32C6_NANO_WATER", ["ConfigOnofre::loop()"]))
 
 
