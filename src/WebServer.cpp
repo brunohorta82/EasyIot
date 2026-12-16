@@ -61,6 +61,7 @@
 #include "FlavorMotorJs.h"
 #endif
 #include "PinsApi.h"
+#include "PanelAuth.h"
 
 #ifdef ESP32
 #include <WiFi.h>
@@ -909,6 +910,10 @@ bool authorizeRequest(AsyncWebServerRequest *request, bool sendFailure = true,
   // These buffers are captured before feature tasks start and remain immutable
   // for the boot. API credential edits force a controlled restart, so static
   // Web assets never contend with sensor/actuator work merely to authenticate.
+  // No password is an open panel, as on a Shelly (PanelAuth.h): nothing is
+  // asked and an Authorization header a client still sends is ignored.
+  if (!panelauth::required(webApiPassword))
+    return true;
   if (!request->authenticate(webApiUser, webApiPassword, REALM))
   {
     if (sendFailure)

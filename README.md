@@ -131,9 +131,11 @@ placa própria, compila e grava — ver [Compilar](#compilar).
 | | |
 |---|---|
 | Palavra-passe do ponto de acesso | `bhonofre` |
-| Painel web | `admin` / `xpto` |
+| Painel web | sem palavra-passe |
 
-O utilizador e a palavra-passe do painel mudam-se no próprio painel, em **Sistema → Acesso e cópia**. Muda-os. A palavra-passe do ponto de acesso não se muda no painel.
+Como num Shelly, o painel web e a API HTTP não pedem palavra-passe por omissão. Para os proteger, liga **Proteger o painel com palavra-passe** em **Sistema → Acesso ao painel** e escolhe o utilizador e a palavra-passe. Sem ela, quem está na tua rede Wi-Fi pode mudar a configuração do equipamento ou instalar firmware, por isso liga-a se a rede não for só tua. A palavra-passe do ponto de acesso não se muda no painel.
+
+Equipamentos que vêm de uma versão anterior à 9.275: os que ainda tinham a palavra-passe de fábrica (`admin` / `xpto`) ficam sem palavra-passe; os que tinham uma palavra-passe escolhida continuam protegidos com ela. A API não devolve palavras-passe: `GET /config` diz só se a proteção está ligada (`apiAuth`), e as palavras-passe do Wi-Fi, do MQTT e da CloudIO nunca saem do equipamento.
 
 ## Hardware
 

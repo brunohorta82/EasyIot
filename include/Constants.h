@@ -102,7 +102,7 @@ namespace constantsConfig
     constexpr unsigned long storeConfigDelay{5000ul};
     constexpr const char *apSecret{"bhonofre"}; // AP PASSWORD
     constexpr const char *apiUser{"admin"};     // API USER
-    constexpr const char *apiPassword{"xpto"};  // API PASSWORD
+    constexpr const char *apiPassword{""};      // API PASSWORD: none, the panel is open (PanelAuth.h)
     constexpr const char *PW_HIDE{"******"};
     constexpr unsigned long DEFAULT_TIME_SENSOR_ERROR_CLEAR{60000};
 }

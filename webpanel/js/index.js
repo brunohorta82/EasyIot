@@ -1648,6 +1648,12 @@ function openFeatureConfig(id) {
 EIOT.openFeature = openFeatureConfig;
 
 /* ---------------- Wi-Fi, MQTT, Sistema ---------------- */
+// Like a Shelly, the panel asks for no password unless the user turns this on.
+// /config's apiAuth says whether it does; the password itself never comes back.
+function setApiAuth(on) {
+  $("s-apiAuth").setAttribute("aria-checked", String(on));
+  $("s-apiBox").hidden = !on;
+}
 function setDhcp(on) {
   $("s-dhcp").setAttribute("aria-checked", String(on));
   $("s-static").hidden = on;
@@ -1703,6 +1709,9 @@ function fillSystem() {
   $("s-mqttPw").value = "";
   $("s-apiUser").value = config.apiUser || "";
   $("s-apiPw").value = "";
+  $("s-apiPw").placeholder = config.apiAuth ? "•••••••• (mantida)" : "Nova";
+  $("s-apiPwHint").textContent = config.apiAuth ? "Deixa em branco para manter a atual." : "Obrigatória para proteger o painel.";
+  setApiAuth(!!config.apiAuth);
   updateNameDirty();
 }
 function updateNameDirty() {
@@ -1825,7 +1834,12 @@ async function save() {
   body.mqttUsername = $("s-mqttUser").value.trim();
   if ($("s-mqttPw").value) body.mqttPassword = $("s-mqttPw").value;
   body.apiUser = $("s-apiUser").value.trim();
-  if ($("s-apiPw").value) body.apiPassword = $("s-apiPw").value;
+  body.apiAuth = $("s-apiAuth").getAttribute("aria-checked") === "true";
+  if (body.apiAuth && $("s-apiPw").value) body.apiPassword = $("s-apiPw").value;
+  if (body.apiAuth && !config.apiAuth && !body.apiPassword) {
+    toast("Para proteger o painel, escolhe uma palavra-passe.", "err");
+    return;
+  }
   if (removed.length) body.featuresToRemove = removed;
   // An actuator's outputs as the device takes them: «Nenhuma» dropped, so none
   // left makes it virtual and a full set gives it relays (typeControl follows,
@@ -2167,6 +2181,7 @@ document.addEventListener("click", (ev) => {
   }
   const eye = t.closest("[data-eye]");
   if (eye) { const i = eye.parentNode.querySelector("input"); i.type = i.type === "password" ? "text" : "password"; return; }
+  if (t.closest("#s-apiAuth")) { setApiAuth($("s-apiAuth").getAttribute("aria-checked") !== "true"); markDirty("api"); return; }
   if (t.closest("#s-dhcp")) { setDhcp($("s-dhcp").getAttribute("aria-checked") !== "true"); markDirty("wifi"); return; }
   if (t.closest("#sv-s")) { save(); return; }
   if (t.closest("#sv-x")) { discard(); return; }
