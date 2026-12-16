@@ -4,11 +4,17 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.280] - 2026-12-16
+
 ### Added
 - New image `ESP32_PICO_8M_PZEM_RELEASE` for an ESP32-PICO with 8 MB of in-package flash (ESP32-PICO-V3-02, PICO-MINI-02), variant `ESP32-PICO-8M-PZEM`, panel label **OnOfre PZEM PICO**. The same functions as the ESP8266 OnOfre PZEM: relays and buttons, KNX, the PZEM v1 and v3 and the OLED; nothing else. It finds the PZEM v3 (Modbus addresses) and the OLED (I2C) by itself at boot (`PZEM_DISCOVERY`).
 
 ### Fixed
 - The irrigation scheduler is only in the OnOfre Rega image again. The generic OnOfre 32 (8 MB) and the OnOfre C6 carried it in 9.279, so every device on them (a garage gate, a PZEM board) showed an empty «Rega» screen in the local panel. A stored program is kept in the configuration and does not run.
+
+### Para testers
+- A rega programada só vem agora na OnOfre Garden. A OnOfre 32 (8 MB) e a OnOfre C6 deixam de a trazer, e com isso o ecrã «Rega» vazio («Ainda não há zonas de rega») deixa de aparecer num portão de garagem ou numa placa PZEM. Um programa de rega que já estivesse gravado mantém-se na configuração, sem correr. As válvulas ficam como relés simples. Se usas rega a sério, a imagem certa é a OnOfre Garden (C6 de 16 MB).
+- Nova imagem OnOfre PZEM PICO, para um ESP32-PICO com 8 MB (PICO-V3-02, PICO-MINI-02). A atualização é `ESP32-PICO-8M-PZEM`, diferente da caldeira PICO e da OnOfre 32 (8 MB). Traz o mesmo que a OnOfre PZEM do ESP8266: relés e botões, KNX, o contador PZEM v1 e v3 com o ecrã OLED, e as válvulas como relés. No arranque encontra sozinha o PZEM v3 e o ecrã. Não traz sensores, radares, contador de água, fita LED, caldeira, inversor Deye nem rega programada. **Ainda por testar numa placa PICO com um PZEM**: diz-nos se o PZEM e o ecrã aparecem sozinhos e se as leituras batem certo.
 
 ## [9.279] - 2026-12-16
 
