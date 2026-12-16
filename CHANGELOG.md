@@ -9,10 +9,14 @@ All notable changes to this project are documented in this file.
 - OnOfre Garden (`ESP32C6_IRRIGATION`, and `ESP32C6_IRRIGATION_DEBUG`, which extends it) no longer carries energy: the PZEM-004T v1 and v3, the PZEM OLED, and the Deye inverter poller over Wi-Fi. The Bluetooth reader was never in this image, and the HAN reader was already out. The irrigation scheduler, garden valves, relays, KNX and the sensors stay. The OTA variant stays `ESP32-C6`. A stored energy feature is kept and shown greyed out.
 - OnOfre Bridge (`ESP32C6_DEYE_8M`) no longer carries the PZEM. The PZEM OLED stays out (`NO_OLED_DISPLAY`). Both Deye readers (Wi-Fi Solarman and Bluetooth), KNX, and both ways of setting up Wi-Fi stay. The OTA variant stays `ESP32-C6-DEYE-8M`. A stored PZEM is kept and shown greyed out.
 
+### Fixed
+- Web panel, Caldeira: «Sondas, ligações, potências e ecrã» (Ajustes) opened and then closed on the next state read. The screen is redrawn every 3 s from `/boilerstate`, and that `<details>` was created closed, so the block collapsed and a pin, probe or power still being edited was discarded. While it is open the form stays; the redraw updates the LCD copy and the probe list in place. Fita LED: «Geometria e paleta própria» stays open across a full redraw of that screen (a failed read of the strip). The 3 s LED read already updated the controls in place. Motor («Ligações e instalação») and Rega (an open program) already remembered what was expanded; their live updates do not rebuild those blocks. Panel script only, in flash. The ESP8266 images do not link these screens, so their static RAM is unchanged.
+
 ### Para testers
 - No painel e no portal de configuração, o EasyHAN passa a chamar-se Nikito Easy HAN e o contador de água da Unit C6L passa a chamar-se OnOfre Water. Cada placa continua a pedir a mesma atualização.
 - OnOfre Garden: deixa de trazer energia (contador PZEM, o ecrã OLED do PZEM e o inversor Deye por Wi-Fi). A rega programada, as válvulas, os relés, o KNX e os sensores ficam. O que já estava gravado de energia mantém-se e aparece a cinzento. A atualização continua a ser a mesma (`ESP32-C6`).
 - OnOfre Bridge: deixa de trazer o PZEM. O inversor Deye (por Wi-Fi e por Bluetooth), o KNX, o ponto de acesso e a configuração do Wi-Fi por Bluetooth ficam. O ecrã OLED continua de fora. Um PZEM já gravado mantém-se e aparece a cinzento. A atualização continua a ser `ESP32-C6-DEYE-8M`.
+- Na Caldeira, em Ajustes, «Sondas, ligações, potências e ecrã» abria e fechava sozinho passado um instante, quando o painel voltava a ler o estado. Agora fica aberto: dá para mudar pinos, sondas e potências sem a secção se fechar. O ecrã da caldeira e a lista de sondas continuam a atualizar. Na fita LED, «Geometria e paleta própria» também fica aberta.
 
 ## [9.278] - 2026-12-16
 

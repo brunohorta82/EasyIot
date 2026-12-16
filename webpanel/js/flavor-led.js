@@ -800,7 +800,7 @@ const LF_SW = [[255, 175, 95, "Branco quente"], [255, 40, 40, "Vermelho"], [255,
   [0, 200, 220, "Ciano"], [40, 90, 255, "Azul"], [150, 60, 255, "Roxo"], [255, 60, 160, "Rosa"]];
 const LF_HW_ERR = ["", "", "Pino que a fita não pode usar.", "", "", "Pino ocupado por outra função.", "", "", "Faltam pinos para este tipo.",
   "O mesmo pino não pode servir duas vezes (dados e relógio têm de ser diferentes)."];
-let lfEl = null, lfTab = "cor", lfAll = false, lfDead = false, lfSig = "";
+let lfEl = null, lfTab = "cor", lfAll = false, lfDead = false, lfSig = "", lfGeoOpen = false;
 
 function lfFail(dead) {
   if (lfDead === dead) return;
@@ -863,7 +863,7 @@ function lfMarkup() {
     fxSl("Velocidade", "led-sp", 0, 255, 1, "") + fxSl("Intensidade", "led-it", 0, 255, 1, "") +
     '<div class="fx-chips"><button type="button" id="led-rev" data-fa="rev" aria-pressed="false">Inverter direção</button>' +
     '<button type="button" id="led-mir" data-fa="mir" aria-pressed="false">Espelho</button></div>' +
-    '<details class="fx-d"><summary>Geometria e paleta própria</summary><div class="in lg">' +
+    '<details class="fx-d" id="lf-geo"' + (lfGeoOpen ? " open" : "") + '><summary>Geometria e paleta própria</summary><div class="in lg">' +
     '<div class="row2" style="grid-template-columns:1fr 1fr 1fr;gap:8px">' +
     '<div class="field"><label>AGRUPAR</label><input type="number" id="led-grp" min="1" max="16" value="1"></div>' +
     '<div class="field"><label>ESPAÇAR</label><input type="number" id="led-spc" min="0" max="15" value="0"></div>' +
@@ -923,6 +923,10 @@ function lfFunctionCard(led) {
 function lfRender() {
   const el = lfEl;
   if (!el) return;
+  // A full redraw (the strip went quiet, or came back) must not close this.
+  // The 3 s state read does not come through here: it fills the inputs in place.
+  const geo = el.querySelector("#lf-geo");
+  if (geo) lfGeoOpen = geo.open;
   if (!config.ledStrip) {
     const sp = config.ledStripPin != null;
     el.innerHTML = fxHead("Fita LED", sp ? "SP803E · saída da fita no GPIO" + esc(config.ledStripPin) : "Fita endereçável", fxChip("", "Sem fita")) +
