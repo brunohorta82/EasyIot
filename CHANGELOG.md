@@ -4,9 +4,11 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.273] - 2026-12-16
+
 ### Fixed
-- Web panel v2, HAN card on Início: the «Contrato e leituras» table kept the v1 markup with no v2 CSS, so headers and rows ran together ("Vazio4.6 kVA5304.472 kWh"). Period, reading and contracted power are now laid out as rows, the contracted power is said once when the three registers agree (a column only when they differ), the current period is marked, the flow («a consumir da rede») is a pill (amber drawing, green exporting), energies read to three decimals with grouped thousands, and the spacing follows the other v2 cards. The headline power is no longer repeated under «Instantâneo». The PZEM and Deye cards on Início share the same spacing.
-- Web panel v2: «Adicionar» (Funções), the «Adicionar função» link on Início's empty state and «Usar este pino» on Pinos are no longer shown where the firmware has nothing to add (the ESP8266-HAN image: /config lists only the "han" module) or where no free GPIO is left for the drivers that need one. On such a build Pinos only offers moving the HAN meter's own pins. Panel only: the firmware already refuses every other feature there, and /config is unchanged.
+- Web panel v2, HAN card on Início (#261): the «Contrato e leituras» table kept the v1 markup with no v2 CSS, so headers and rows ran together ("Vazio4.6 kVA5304.472 kWh"). Period, reading and contracted power are now laid out as rows, the contracted power is said once when the three registers agree (a column only when they differ), the current period is marked, the flow («a consumir da rede») is a pill (amber drawing, green exporting), energies read to three decimals with grouped thousands, and the spacing follows the other v2 cards. The headline power is no longer repeated under «Instantâneo». The PZEM and Deye cards on Início share the same spacing.
+- Web panel v2, fixed-function builds (#261): «Adicionar» (Funções), the «Adicionar função» link on Início's empty state and «Usar este pino» on Pinos are no longer shown where the firmware has nothing to add (the ESP8266-HAN image: /config lists only the "han" module) or where no free GPIO is left for the drivers that need one. On such a build Pinos only offers moving the HAN meter's own pins. Panel only: the firmware already refuses every other feature there, and /config is unchanged.
 
 ## [9.272] - 2026-12-15
 
