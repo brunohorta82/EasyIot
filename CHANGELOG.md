@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- `ESP32_BOILER_RELEASE` (OTA variant `ESP32-BOILER`) now carries the Deye inverter poller over Wi-Fi (Solarman logger, by IP): `NO_DEYE_SOLARMAN` is gone from that env, so a boiler or room-thermostat board can read a Deye in the same house. `/config` reports `deyeSupport`, «Adicionar função» offers «Inversor Deye (por IP)», `/js/flavor-deye.js` is served and the «Inversor» tab shows next to «Caldeira» / «Clima» once the feature exists. The Bluetooth reader (`DEYE_BLE_SUPPORT`) stays out. About 26 KB: OTA headroom 269 680 → 243 520 bytes (slot 1 835 008). No other image changes; only the SP803E still says `NO_DEYE_SOLARMAN`. Pinned by tools/test_boiler_flavor.py, tools/test_sp803e.py and the ELF symbol check (tools/check_flavor_symbols.py now requires `Sensor::deyeSolarmanLoop` in the boiler image).
+
 ## [9.274] - 2026-12-16
 
 ### Fixed

@@ -28,7 +28,10 @@ class BoilerFlavor(unittest.TestCase):
         self.assertIn("-D LED_STRIP", unflags)
         self.assertNotIn("BOILER_SUPPORT", unflags)
         self.assertNotIn("NO_PANEL_HEAT", body)
-        self.assertIn("-D NO_DEYE_SOLARMAN", body)
+        # The Deye poller over Wi-Fi stays in (Bruno, 16 Dec 2026); the Bluetooth
+        # reader does not.
+        self.assertNotIn("NO_DEYE_SOLARMAN", body)
+        self.assertNotIn("DEYE_BLE_SUPPORT", body)
         ini = configparser.ConfigParser(interpolation=None, strict=False)
         ini.read(ROOT / "platformio.ini")
         self.assertEqual(ini["ESP32_4M"]["board_build.partitions"], "partitions_custom_4m.csv")
@@ -66,10 +69,12 @@ class BoilerFlavor(unittest.TestCase):
         text = (ROOT / "tools/check_flavor_symbols.py").read_text(encoding="utf-8")
         entry = text[text.index('FLAVORS["ESP32_BOILER_RELEASE"]'):]
         entry = entry[:entry.index("}\n")]
-        for module in ("deye_solarman", "irrigation", "pzem"):
+        for module in ("irrigation", "pzem"):
             self.assertIn('"' + module + '"', entry)
         self.assertNotIn('"boiler"', entry)
+        self.assertNotIn('"deye_solarman"', entry)
         self.assertIn("boilerOnEspNowPacket", entry)
+        self.assertIn("Sensor::deyeSolarmanLoop", entry)
 
     def test_panel_degrades_without_a_flavor_ui_entry(self) -> None:
         # A boiler without its screen is not named in flavorUi: the panel shows the generic Início.
