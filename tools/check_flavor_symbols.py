@@ -60,6 +60,9 @@ EXTRA_SYMBOLS: dict[str, str] = {
     # The addressable strip, and the SHT4x the HAN boards no longer carry.
     "led": r"\bledStrip[A-Za-z]|NeoPixelBus",
     "sht4x": r"SensirionI2cSht4x",
+    # Unit C6L display and parked LoRa radio. The NanoC6 water image must not
+    # carry them.
+    "unit_c6l": r"unitc6l::",
 }
 
 # What each flavor env carries. The base (Wi-Fi, MQTT, cloud, panel, OTA, ...)
@@ -104,6 +107,13 @@ FLAVORS["ESP32C6_UNITC6L_WATER"] = {
     "required": [r"Sensor::ldcWater", r"unitc6l::displayLoop"],
 }
 FLAVORS["ESP32C6_UNITC6L_WATER_DEBUG"] = FLAVORS["ESP32C6_UNITC6L_WATER"]
+# M5Stack NanoC6: the same water-meter flavor, without the Unit C6L display
+# and LoRa radio (Bruno, 16 Dec 2026).
+FLAVORS["ESP32C6_NANO_WATER"] = {
+    "modules": {"water_meter"},
+    "without": {"unit_c6l"},
+    "required": [r"Sensor::ldcWater"],
+}
 FLAVORS["ESP8266-HAN_DEBUG"] = FLAVORS["ESP8266-HAN_RELEASE"]
 FLAVORS["ESP8266_TEST"] = FLAVORS["ESP8266_RELEASE"]
 FLAVORS["ESP8266_DEBUG"] = FLAVORS["ESP8266_RELEASE"]

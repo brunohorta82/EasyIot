@@ -74,6 +74,10 @@ jobs:
           # M5Stack Unit C6L as a water meter: Grove on 5/4, the LoRa radio parked,
           # 16 MB of flash with its own partition table.
           - { env: ESP32C6_UNITC6L_WATER,    mcu: ESP32-C6-UNITC6L, chip: esp32c6, flash_size: 16MB }
+          # M5Stack NanoC6 as a water meter (OnOfre Mini Water). 4 MB flash: the
+          # image header must say 4 MB. Variant ESP32-C6-NANO, so a board already
+          # on that image keeps asking for it.
+          - { env: ESP32C6_NANO_WATER,       mcu: ESP32-C6-NANO,   chip: esp32c6, flash_size: 4MB }
     steps:
       - uses: actions/checkout@v4
 
