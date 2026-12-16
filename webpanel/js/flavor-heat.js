@@ -333,7 +333,11 @@ function blScreen() {
     : '<div class="fx-link warn"><span class="dot">●</span><div><b>Nenhum termóstato emparelhado</b><span>O primeiro termóstato que falar por ESP-NOW fica emparelhado. MAC desta caldeira ' +
       esc(s.ownMac || "—") + " · canal " + esc(s.wifiChannel || 0) + ".</span></div></div>";
   const tl = fxCard("Termóstato da sala", fxBdg("i-link"), link, "bl-tl");
-  const det = '<details class="fx-d" id="bl-aj"><summary>Sondas, ligações, potências e ecrã</summary><div class="in" id="bl-hw">' + blHardware() + "</div></details>";
+  // hwKeep: the open block's node is put back after this redraw (htPaint).
+  const reuse = !!H.hwKeep;
+  H.hwKeep = false;
+  const det = '<details class="fx-d" id="bl-aj"' + (H.hwOpen ? " open" : "") + '><summary>Sondas, ligações, potências e ecrã</summary><div class="in" id="bl-hw">' +
+    (reuse ? "" : blHardware()) + "</div></details>";
   h += '<div class="fx-in"><div class="card fx-card">' + kp + sum + "</div>" + fxTabs(H.tab, [["modo", "Modo"], ["horario", "Horário"], ["aj", "Ajustes"]]) +
     '<div class="fx-cols"><div class="fx-col">' + fxPane(H.tab, "modo", (M ? htModeCard("boiler") : legacy) + act + cons) + fxPane(H.tab, "aj", temps) + "</div>" +
     '<div class="fx-col">' + fxPane(H.tab, "horario", htSchedPane("boiler")) + fxPane(H.tab, "aj", tl + htOwnerCard("boiler") + det) + "</div></div></div>";
@@ -341,11 +345,34 @@ function blScreen() {
 }
 /* Pins, probes and the LCD: v1's form, inside «Ajustes». Its pin list names each
    pin's owner, which lives in wizard.js. */
+function blLcdStatus(s) {
+  return s.lcdOk ? ic("i-check") + " Ecrã LCD 20×4 detetado em 0x" +
+    ((config.boiler.lcdAddr || 39).toString(16).toUpperCase()) : "Ecrã LCD não detetado (ou sem ligação no barramento I2C).";
+}
 function blHardware() {
   if (typeof pinOwners !== "function") { loadScript("wizard").then(() => { const x = $("bl-hw"); if (x) x.innerHTML = blHardware(); }).catch(() => {}); return '<p class="sub">A carregar…</p>'; }
   const s = htS("boiler").st || {};
-  return '<pre class="lcd" id="bl-lcd">' + esc(boilerLcdLines(s).join("\n")) + "</pre>" + '<p class="sub" id="bl-lcd-st">' + (s.lcdOk ? ic("i-check") + " Ecrã LCD 20×4 detetado em 0x" +
-    ((config.boiler.lcdAddr || 39).toString(16).toUpperCase()) : "Ecrã LCD não detetado (ou sem ligação no barramento I2C).") + "</p>" + '<div class="lg">' + boilerCard() + "</div>";
+  return '<pre class="lcd" id="bl-lcd">' + esc(boilerLcdLines(s).join("\n")) + "</pre>" + '<p class="sub" id="bl-lcd-st">' + blLcdStatus(s) + "</p>" + '<div class="lg">' + boilerCard() + "</div>";
+}
+/* The state poll redraws the whole Caldeira screen. This block is a <details>,
+   and a new one is closed, so it collapsed a moment after being opened and a
+   half-edited pin form went with it. While it is open the form node stays;
+   the LCD copy and the probe list are the parts that still move. */
+function htKeepHardware() {
+  const det = htEl.querySelector("#bl-aj");
+  if (!det) return null;
+  const hw = det.querySelector("#bl-hw");
+  const form = hw && hw.querySelector("#fc-boiler");
+  if (det.open && form) hw.remove();
+  return { open: det.open, node: det.open && form ? hw : null };
+}
+function blRefreshHardware() {
+  const s = htS("boiler").st || {};
+  const lcd = $("bl-lcd");
+  if (lcd) lcd.textContent = boilerLcdLines(s).join("\n");
+  const st = $("bl-lcd-st");
+  if (st) st.innerHTML = blLcdStatus(s);
+  boilerUpdateProbeSelects();
 }
 
 /* ---------- Clima (termóstato da sala) ---------- */
@@ -403,7 +430,17 @@ function thScreen() {
 function htPaint(k) {
   if (!htEl || htKind !== k || fxBusy()) return;
   const H = htS(k);
+  const kept = k === "boiler" ? htKeepHardware() : null;
+  if (kept) H.hwOpen = kept.open;
+  H.hwKeep = !!(kept && kept.node);
   htEl.innerHTML = (k === "boiler" ? blScreen() : thScreen()) + (H.cpo && H.sc ? htCopySheet(k) : "");
+  if (kept && kept.node) {
+    const slot = htEl.querySelector("#bl-hw");
+    if (slot && slot.parentNode) {
+      slot.parentNode.replaceChild(kept.node, slot);
+      blRefreshHardware();
+    }
+  }
   const s = H.st;
   EIOT.ctx().setFlavorError(k, H.dead || !!(s && (k === "boiler" ? s.tempWater == null && config.boiler : s.temperature == null)) || !!(s && s.schErr === "save"));
 }
@@ -679,7 +716,15 @@ function boilerCard() {
     '</div></div>';
 }
 
-/* v1's listeners for the boiler hardware form (probes, pins, removal). */
+/* v1's listeners for the boiler hardware form (probes, pins, removal).
+   toggle is how <details> tells us it opened or closed, including a close that
+   happens with no later redraw (leaving the page). */
+document.addEventListener("toggle", (ev) => {
+  const d = ev.target;
+  // A redraw removes the previous <details>. That is not the user closing it.
+  if (!(d instanceof Element) || d.id !== "bl-aj" || !d.isConnected) return;
+  htS("boiler").hwOpen = !!d.open;
+}, true);
 document.addEventListener("click", (ev) => {
   if (!(ev.target instanceof Element) || !ev.target.closest("#flv")) return;
   const bscan = ev.target.closest("[data-boiler-scan]");

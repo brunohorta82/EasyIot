@@ -7,8 +7,12 @@ All notable changes to this project are documented in this file.
 ### Changed
 - Panel labels (`ONOFRE_FLAVOR_LABEL`): `ESP32C6_EASYHAN_RELEASE` is **Nikito Easy HAN**, and `ESP32C6_UNITC6L_WATER` is **OnOfre Water**. The panel and the captive portal show those labels. OTA variants stay `ESP32-C6-EASYHAN` and `ESP32-C6-UNITC6L`. Environment names and partition tables are unchanged.
 
+### Fixed
+- Web panel, Caldeira: «Sondas, ligações, potências e ecrã» (Ajustes) opened and then closed on the next state read. The screen is redrawn every 3 s from `/boilerstate`, and that `<details>` was created closed, so the block collapsed and a pin, probe or power still being edited was discarded. While it is open the form stays; the redraw updates the LCD copy and the probe list in place. Fita LED: «Geometria e paleta própria» stays open across a full redraw of that screen (a failed read of the strip). The 3 s LED read already updated the controls in place. Motor («Ligações e instalação») and Rega (an open program) already remembered what was expanded; their live updates do not rebuild those blocks. Panel script only, in flash. The ESP8266 images do not link these screens, so their static RAM is unchanged.
+
 ### Para testers
 - No painel e no portal de configuração, o EasyHAN passa a chamar-se Nikito Easy HAN e o contador de água da Unit C6L passa a chamar-se OnOfre Water. Cada placa continua a pedir a mesma atualização.
+- Na Caldeira, em Ajustes, «Sondas, ligações, potências e ecrã» abria e fechava sozinho passado um instante, quando o painel voltava a ler o estado. Agora fica aberto: dá para mudar pinos, sondas e potências sem a secção se fechar. O ecrã da caldeira e a lista de sondas continuam a atualizar. Na fita LED, «Geometria e paleta própria» também fica aberta.
 
 ## [9.278] - 2026-12-16
 
