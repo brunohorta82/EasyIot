@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 - The generic 8 MB ESP32 (`ESP32_RELEASE`, and the `ESP32_TEST` and `ESP32_DEBUG` envs) carries the irrigation scheduler again (`-D WITH_IRRIGATION`): programs, rain skip, «Regar agora», the Rega screen of the panel and the scheduler's Home Assistant entities, on the garden valves and rain sensor it already had. The 4 MB ESP32 and every other image keep the valves as plain relays and keep a stored schedule untouched. `tools/check_flavor_symbols.py` now requires the scheduler in the generic 8 MB image instead of forbidding it.
+- The HAN reader is compiled only into the HAN images: `ESP8266-HAN_RELEASE` / `ESP8266-HAN_DEBUG`, `ESP32C3_HAN` and `ESP32C6_EASYHAN_RELEASE`. There is no other C6 HAN image. `WITH_HAN` is opt-in in `include/Features.h` (the same way as the irrigation scheduler); `NO_HAN` is no longer read. Every other image leaves the reader out. A stored meter is kept and shown greyed out. OTA variant names are unchanged (`ESP8266-HAN`, `ESP32-C3-HAN`, `ESP32-C6-EASYHAN`, and the images that never had one).
+- `ESP32C3_HAN` carries the HAN reader and Bluetooth Wi-Fi setup only, like the ESP8266 HAN image plus provisioning. The LED strip is not in that image. `ESP32C3_LED_RELEASE` and `ESP32C3_LED_DEBUG` keep the strip.
+- SHT4x is out of every HAN image. No HAN board has one. The ESP8266 HAN reader no longer measures a sensor on the board, and that image no longer links the Sensirion library. EasyHAN ignores it too. Where the I2C module stays, the LTR303 stays with it (`WITH_SHT4X` is the SHT4x, and it is off when the image has the HAN reader).
+- The generic ESP8266 (`flavor_esp8266`: `ESP8266_RELEASE`, `ESP8266_TEST`, `ESP8266_DEBUG`) no longer compiles the drivers `Sensor::isSupportedOnCurrentTarget` refuses on that chip: TMF882X, LD2410, LD2420, LD2412 and TOFSENSE. They were not supported. KNX and the PZEM stay, and the flavor is not renamed.
 
 ## [9.276] - 2026-12-16
 

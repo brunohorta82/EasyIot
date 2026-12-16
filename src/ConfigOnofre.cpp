@@ -455,7 +455,7 @@ void ConfigOnofre::i2cDiscovery()
       if (false)
       {
       }
-#ifdef WITH_SENSORS_I2C
+#ifdef WITH_SHT4X
       else if (address == Discovery::I2C_SHT4X_ADDRESS)
       {
         if (!isSensorExists(address))

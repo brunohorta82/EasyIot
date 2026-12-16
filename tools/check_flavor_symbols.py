@@ -53,6 +53,9 @@ EXTRA_SYMBOLS: dict[str, str] = {
                      r"|Sensor::publishDeyeState|Sensor::deyeSolarmanLoop",
     # The Onofre Motor (ONOFRE_MOTOR): its driver and its state machine.
     "motor": r"\bonofreMotor[A-Z]|\bmotorlogic::",
+    # The addressable strip, and the SHT4x the HAN boards no longer carry.
+    "led": r"\bledStrip[A-Za-z]|NeoPixelBus",
+    "sht4x": r"SensirionI2cSht4x",
 }
 
 # What each flavor env carries. The base (Wi-Fi, MQTT, cloud, panel, OTA, ...)
@@ -65,19 +68,22 @@ IRRIGATION_SCHEDULER = r"Irrigation::startPendingZones\b"
 FLAVORS: dict[str, dict[str, object]] = {
     "ESP8266-HAN_RELEASE": {
         "modules": {"han"},
+        "without": {"sht4x"},
         # The HAN reader itself, so an empty symbol table can never pass.
         "required": [r"ModbusMaster::", r"hanpace::"],
     },
-    # The generic ESP8266: everything but the HAN reader, the OLED display and
-    # the irrigation scheduler (Bruno, 11 Dec 2026).
+    # The generic ESP8266: everything but the HAN reader, the OLED display, the
+    # irrigation scheduler, and the drivers this chip refuses (Bruno, 11 and
+    # 16 Dec 2026). KNX stays.
     "ESP8266_RELEASE": {
-        "modules": set(MODULE_SYMBOLS) - {"han", "oled", "irrigation"},
+        "modules": set(MODULE_SYMBOLS) - {"han", "oled", "irrigation", "presence_ld", "ld2410",
+                                          "tmf882x", "tofsense"},
         "required": [r"\bActuator::", r"ESPKNXIP::"],
     },
     # The images that run the scheduler: the OnOfre Rega and the generic 8 MB
-    # ESP32 (Bruno, 16 Dec 2026).
+    # ESP32 (Bruno, 16 Dec 2026). The HAN reader is not one of them.
     "ESP32C6_IRRIGATION": {
-        "without": set(),
+        "without": {"han"},
         "required": [IRRIGATION_SCHEDULER],
     },
 }
@@ -93,7 +99,7 @@ FLAVORS["ESP8266_DEBUG"] = FLAVORS["ESP8266_RELEASE"]
 FLAVORS["ESP32C6_IRRIGATION_DEBUG"] = FLAVORS["ESP32C6_IRRIGATION"]
 # The generic 8 MB ESP32 carries the scheduler and, as before, no motor.
 FLAVORS["ESP32_RELEASE"] = {
-    "without": {"motor"},
+    "without": {"motor", "han"},
     "required": [BASE_SYMBOL, IRRIGATION_SCHEDULER],
 }
 FLAVORS["ESP32_TEST"] = FLAVORS["ESP32_RELEASE"]
@@ -103,12 +109,24 @@ FLAVORS["ESP32_DEBUG"] = FLAVORS["ESP32_RELEASE"]
 # the irrigation scheduler is left out.
 WITHOUT_IRRIGATION = (
     "ESP32_4M_RELEASE", "ESP32_4M_DEBUG",
-    "ESP32C3_HAN", "ESP32C3_LED_RELEASE", "ESP32C3_LED_DEBUG",
+    "ESP32C3_LED_RELEASE", "ESP32C3_LED_DEBUG",
     "ESP32C6_NANO_TOFSENSE_DEBUG", "ESP32C6_DEYE_BLE_BENCH", "ESP32C6_DEYE_8M",
-    "ESP32C6_EASYHAN_RELEASE",
 )
 for _env in WITHOUT_IRRIGATION:
-    FLAVORS[_env] = {"without": {"irrigation", "motor"}, "required": [BASE_SYMBOL]}
+    FLAVORS[_env] = {"without": {"irrigation", "motor", "han"}, "required": [BASE_SYMBOL]}
+
+# C3 OnOfre Han: the HAN reader and Bluetooth setup, no strip and no SHT4x.
+# HAN_MODE keeps the OTA variant ESP32-C3-HAN. The LED images are not this one.
+FLAVORS["ESP32C3_HAN"] = {
+    "modules": {"han"},
+    "without": {"led", "deye_solarman", "sht4x", "boiler"},
+    "required": [r"ModbusMaster::", r"hanpace::", r"beginProvision"],
+}
+# EasyHAN keeps the reader. The SHT4x is not on the board.
+FLAVORS["ESP32C6_EASYHAN_RELEASE"] = {
+    "without": {"irrigation", "motor", "sht4x"},
+    "required": [BASE_SYMBOL, r"ModbusMaster::", r"hanpace::"],
+}
 
 # BTF-Lighting SP803E: an LED-strip controller. Besides the scheduler it leaves
 # out the boiler and thermostat, every sensor driver with its libraries, the PZEM
@@ -116,7 +134,7 @@ for _env in WITHOUT_IRRIGATION:
 # strip, its music-reactive effects and the base.
 FLAVORS["ESP32_SP803E_RELEASE"] = {
     "without": {"irrigation", "sensors_basic", "sensors_i2c", "presence_ld", "ld2410", "tmf882x",
-                "water_meter", "tofsense", "pzem", "oled", "boiler", "deye_solarman", "motor"},
+                "water_meter", "tofsense", "pzem", "oled", "boiler", "deye_solarman", "motor", "han"},
     "required": [BASE_SYMBOL, r"\bledStripSetup\b", r"\baudio::Analyzer::"],
 }
 
@@ -125,7 +143,7 @@ FLAVORS["ESP32_SP803E_RELEASE"] = {
 # radars, the time-of-flight sensors, the water meter, the PZEM and its OLED
 # (Bruno, 15 Dec 2026).
 FLAVORS["ESP32_BOILER_RELEASE"] = {
-    "without": {"irrigation", "presence_ld", "ld2410", "tmf882x", "water_meter", "tofsense", "pzem", "oled"},
+    "without": {"irrigation", "presence_ld", "ld2410", "tmf882x", "water_meter", "tofsense", "pzem", "oled", "han"},
     "required": [BASE_SYMBOL, r"\bboilerOnEspNowPacket\b", r"\bSensor::deyeSolarmanLoop\b"],
 }
 
@@ -133,7 +151,7 @@ FLAVORS["ESP32_BOILER_RELEASE"] = {
 # Onofre Motor (Nuno Barradas's DC gate controller, 15 Dec 2026): the general
 # 4 MB image plus the motor, without the boiler/thermostat and the scheduler.
 FLAVORS["ESP32_MOTOR_RELEASE"] = {
-    "without": {"irrigation", "boiler"},
+    "without": {"irrigation", "boiler", "han"},
     "required": [BASE_SYMBOL, r"\bonofreMotorLoop\b"],
 }
 
@@ -174,6 +192,7 @@ def check(env: str, names: list[str]) -> list[str]:
     problems = []
     if "modules" in flavor:
         left_out = set(MODULE_SYMBOLS) - set(flavor["modules"])
+        left_out |= set(flavor.get("without", ()))
     else:
         left_out = set(flavor["without"])
     for module, pattern in {**MODULE_SYMBOLS, **EXTRA_SYMBOLS}.items():

@@ -187,7 +187,7 @@ public:
     case WINDOW:
     case DS18B20:
 #endif
-#ifdef WITH_SENSORS_I2C
+#ifdef WITH_SHT4X
     case SHT4X:
 #endif
 #ifdef WITH_TMF882X

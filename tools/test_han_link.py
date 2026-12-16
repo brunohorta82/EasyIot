@@ -91,6 +91,8 @@ class EasyHanBuildContracts(unittest.TestCase):
         self.assertNotIn("LED_STRIP", flags)
         self.assertNotIn("deye_ble", flags)
         self.assertNotIn("NO_HAN", flags)
+        # The reader is opt-in, so this image has to name it.
+        self.assertIn("-D WITH_HAN", flags)
         # The irrigation scheduler is opt-in (Features.h): not named, not carried.
         self.assertNotIn("IRRIGATION", flags)
         # 8 MB: Wi-Fi over Bluetooth, so the access-point flag is taken out.
@@ -176,7 +178,10 @@ class EasyHanBuildContracts(unittest.TestCase):
     def test_phase_entities_only_for_three_phase_meters(self) -> None:
         discovery = _read("src", "HomeAssistantMqttDiscovery.cpp")
         self.assertIn("if (hanMeterPhases() == 3)", discovery)
-        self.assertIn("#ifndef EASYHAN_B5", discovery)  # no SHT4x on the board
+        # No HAN board has an SHT4x, so the meter is not a climate sensor.
+        han = discovery.split("case HAN:", 1)[1].split("break;", 1)[0]
+        self.assertNotIn("Temperature", han)
+        self.assertNotIn("Humidity", han)
 
 
 if __name__ == "__main__":
