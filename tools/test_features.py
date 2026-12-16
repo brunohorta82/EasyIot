@@ -155,6 +155,28 @@ class FeaturesHeaderOnTheHost(unittest.TestCase):
         self.assertNotEqual(run.returncode, 0)
         self.assertIn("FEATURES_EXPLICIT", run.stderr)
 
+    def test_garden_valves_follow_the_relays_unless_the_image_opts_out(self) -> None:
+        compiler = _compiler()
+        if compiler is None:
+            self.skipTest("no host C++ compiler")
+        source = '#include "Features.h"\n#ifdef WITH_GARDEN_VALVES\n#error valves\n#endif\nint main(){return 0;}\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "probe.cpp"
+            path.write_text(source, encoding="utf-8")
+            off = subprocess.run([compiler, "-std=c++11", "-DNO_GARDEN_VALVES", "-I", str(ROOT / "include"),
+                                  str(path), "-fsyntax-only"], capture_output=True, text=True)
+            self.assertEqual(off.returncode, 0, off.stderr)
+            on = subprocess.run([compiler, "-std=c++11", "-I", str(ROOT / "include"), str(path), "-fsyntax-only"],
+                                capture_output=True, text=True)
+            self.assertNotEqual(on.returncode, 0)
+            self.assertIn("valves", on.stderr)
+            # Explicit mode still reads the opt-out (it is not a NO_<MODULE> flag).
+            explicit = subprocess.run(
+                [compiler, "-std=c++11", "-DFEATURES_EXPLICIT", "-DWITH_ACTUATORS", "-DNO_GARDEN_VALVES",
+                 "-I", str(ROOT / "include"), str(path), "-fsyntax-only"],
+                capture_output=True, text=True)
+            self.assertEqual(explicit.returncode, 0, explicit.stderr)
+
     def test_a_first_boot_template_needs_its_module(self) -> None:
         run = self.probe("-DFEATURES_EXPLICIT", "-DHAN_MODE")
         self.assertNotEqual(run.returncode, 0)
@@ -207,7 +229,7 @@ class FeatureSourceContracts(unittest.TestCase):
         templates = _read("src", "Templates.cpp")
         select = templates[templates.index("bool templateSelect("):]
         self.assertRegex(select, r"#ifdef WITH_ACTUATORS\s*\n\s*case Template::DUAL_LIGHT:")
-        self.assertRegex(select, r"#ifdef WITH_ACTUATORS\s*\n\s*case GARDEN:")
+        self.assertRegex(select, r"#if defined\(WITH_ACTUATORS\) && defined\(WITH_GARDEN_VALVES\)\s*\n\s*case GARDEN:")
         prepare = templates[templates.index("int prepareNewFeature("):]
         self.assertRegex(prepare, r"#ifdef WITH_ACTUATORS\s*\n\s*if \(isSupportedActuatorDriverCode\(driverCode\)\)")
 
@@ -245,7 +267,13 @@ class FeatureSourceContracts(unittest.TestCase):
         # Everything the panel or the symbol check names is a module /config lists.
         panel = panel_js()
         for token in set(re.findall(r'\bm: "([a-z0-9_]+)"', panel)):
+            # Valves are a slice of the actuators, not a symbol-check module:
+            # Motor, Climate and LED keep relays and leave the valves out.
+            if token == "valves":
+                continue
             self.assertIn(token, tokens.values(), token)
+        self.assertIn('#ifdef WITH_GARDEN_VALVES', config)
+        self.assertIn('modules.add(F("valves"));', config)
         self.assertIn('"modules", "firmware"', panel)  # never posted back
         for token in check_flavor_symbols.MODULE_SYMBOLS:
             self.assertIn(token, tokens.values(), token)
@@ -265,10 +293,12 @@ class FeatureSourceContracts(unittest.TestCase):
         # Nothing this image can add: the assistant says so instead of a form that only fails.
         self.assertIn("Este firmware não tem funções para adicionar.", panel)
         self.assertIn("hasModule(t.m)", panel)
-        # Every relay, light, cover, gate and valve driver needs the actuators.
+        # Every relay, light, cover and gate needs the actuators. The valve is
+        # its own module, so an image can keep the relays and drop the valves.
         drivers = panel[panel.index("const DRIVERS = ["):panel.index("const DEYE_DRIVER")]
-        for v in (1, 2, 3, 4, 5, 7, 8, 9, 10):
+        for v in (1, 2, 3, 4, 5, 7, 8, 9):
             self.assertRegex(drivers, r"\{ v: %d, m: \"actuators\"," % v)
+        self.assertRegex(drivers, r"\{ v: 10, m: \"valves\",")
 
 
 class HanFlavorEnvs(unittest.TestCase):
@@ -302,7 +332,8 @@ class HanFlavorEnvs(unittest.TestCase):
         explicit = ("flavor_esp8266_han", "env:ESP8266-HAN_RELEASE", "env:ESP8266-HAN_DEBUG",
                     "flavor_esp8266", "flavor_esp8266_pzem", "env:ESP8266-PZEM_RELEASE",
                     "env:ESP8266-PZEM_DEBUG", "flavor_unitc6l_water", "env:ESP32C6_UNITC6L_WATER",
-                    "env:ESP32C6_UNITC6L_WATER_DEBUG", "env:ESP32C3_HAN") + GENERIC_ESP8266_ENVS
+                    "env:ESP32C6_UNITC6L_WATER_DEBUG", "env:ESP32C3_HAN",
+                    "env:ESP32C6_EASYHAN_RELEASE", "env:ESP32C6_HAN_RELEASE") + GENERIC_ESP8266_ENVS
         for section in ini.sections():
             if section in explicit:
                 continue
@@ -405,9 +436,9 @@ class PzemEsp8266FlavorEnvs(unittest.TestCase):
         self.assertIn("ESP8266-PZEM", "\n".join(flavor))
         self.assertNotIn(""""ESP8266"'""", "\n".join(flavor))
         han = ini["env:ESP8266-HAN_RELEASE"]["build_flags"]
-        self.assertIn("""-D ONOFRE_FLAVOR_LABEL='"ESP8266 · Contador HAN"'""", han)
+        self.assertIn("""-D ONOFRE_FLAVOR_LABEL='"OnOfre Han"'""", han)
         self.assertNotIn("PZEM", han)
-        self.assertNotIn("OnOfre", han)
+        self.assertNotIn("ONOFRE_OTA_VARIANT", han)
 
     def test_the_pzem_flavor_links_the_meter_the_display_and_the_base(self) -> None:
         ini = _ini()

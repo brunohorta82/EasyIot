@@ -180,8 +180,9 @@ class LedTypesWiringTest(unittest.TestCase):
     def test_library_pins(self) -> None:
         ini = _read("platformio.ini")
         self.assertNotIn("Adafruit NeoPixel", ini)
-        # ESP32_8M, ESP32_C3 and the SP803E, whose library list leaves the sensor libraries out.
-        self.assertEqual(ini.count("makuna/NeoPixelBus@2.8.4"), 3)
+        # ESP32_8M, ESP32_C3, the C3 LED list and the SP803E. The C6 LED image uses the CORE3 branch.
+        self.assertEqual(ini.count("makuna/NeoPixelBus@2.8.4"), 4)
+        self.assertIn("NeoPixelBus.git#76afe832f74b0738a3fa1bba0caf389ade9e7693", ini)
         parser = configparser.ConfigParser(interpolation=None, strict=False)
         parser.read(ROOT / "platformio.ini")
         for section in parser.sections():

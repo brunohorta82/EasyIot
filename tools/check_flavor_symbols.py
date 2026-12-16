@@ -113,27 +113,31 @@ FLAVORS["ESP32_TEST"] = FLAVORS["ESP32_RELEASE"]
 FLAVORS["ESP32_DEBUG"] = FLAVORS["ESP32_RELEASE"]
 
 # Every other ESP32-family image: the garden valves are plain relays there and
-# the irrigation scheduler is left out.
+# the irrigation scheduler is left out. Images with their own entry below are
+# not in this list.
 WITHOUT_IRRIGATION = (
     "ESP32_4M_RELEASE", "ESP32_4M_DEBUG",
-    "ESP32C3_LED_RELEASE", "ESP32C3_LED_DEBUG",
-    "ESP32C6_NANO_TOFSENSE_DEBUG", "ESP32C6_DEYE_BLE_BENCH", "ESP32C6_DEYE_8M",
+    "ESP32C6_NANO_TOFSENSE_DEBUG", "ESP32C6_DEYE_BLE_BENCH",
 )
 for _env in WITHOUT_IRRIGATION:
     FLAVORS[_env] = {"without": {"irrigation", "motor", "han"}, "required": [BASE_SYMBOL]}
 
-# C3 OnOfre Han: the HAN reader and Bluetooth setup, no strip and no SHT4x.
-# HAN_MODE keeps the OTA variant ESP32-C3-HAN. The LED images are not this one.
-FLAVORS["ESP32C3_HAN"] = {
+# A HAN image: the reader and, on ESP32, Bluetooth setup. No strip, no SHT4x,
+# no energy poller, no boiler.
+_HAN_ONLY = {
     "modules": {"han"},
     "without": {"led", "deye_solarman", "sht4x", "boiler"},
+    "required": [r"ModbusMaster::", r"hanpace::"],
+}
+# C3 OnOfre Han: HAN_MODE keeps the OTA variant ESP32-C3-HAN.
+FLAVORS["ESP32C3_HAN"] = {
+    **_HAN_ONLY,
     "required": [r"ModbusMaster::", r"hanpace::", r"beginProvision"],
 }
-# EasyHAN keeps the reader. The SHT4x is not on the board.
-FLAVORS["ESP32C6_EASYHAN_RELEASE"] = {
-    "without": {"irrigation", "motor", "sht4x"},
-    "required": [BASE_SYMBOL, r"ModbusMaster::", r"hanpace::"],
-}
+# EasyHAN and the 16 MB C6 OnOfre Han: the same functions, Bluetooth setup.
+# EasyHAN's pins and status LED are the board's; the symbol check cannot see that.
+FLAVORS["ESP32C6_EASYHAN_RELEASE"] = FLAVORS["ESP32C3_HAN"]
+FLAVORS["ESP32C6_HAN_RELEASE"] = FLAVORS["ESP32C3_HAN"]
 
 # BTF-Lighting SP803E: an LED-strip controller. Besides the scheduler it leaves
 # out the boiler and thermostat, every sensor driver with its libraries, the PZEM
@@ -145,21 +149,41 @@ FLAVORS["ESP32_SP803E_RELEASE"] = {
     "required": [BASE_SYMBOL, r"\bledStripSetup\b", r"\baudio::Analyzer::"],
 }
 
-# Onofre Caldeira / Termóstato: the boiler, the room thermostat, the Deye poller
-# over Wi-Fi (Bruno, 16 Dec 2026) and the base, without the scheduler, the
-# radars, the time-of-flight sensors, the water meter, the PZEM and its OLED
-# (Bruno, 15 Dec 2026).
-FLAVORS["ESP32_BOILER_RELEASE"] = {
-    "without": {"irrigation", "presence_ld", "ld2410", "tmf882x", "water_meter", "tofsense", "pzem", "oled", "han"},
-    "required": [BASE_SYMBOL, r"\bboilerOnEspNowPacket\b", r"\bSensor::deyeSolarmanLoop\b"],
+# OnOfre Climate: the boiler, the room thermostat and the base, without energy
+# (PZEM, OLED, the Deye poller), the scheduler and the valves' companions that
+# were already out (Bruno, 16 Dec 2026). The C6 image is the same set.
+_CLIMATE = {
+    "without": {"irrigation", "presence_ld", "ld2410", "tmf882x", "water_meter", "tofsense", "pzem",
+                "oled", "han", "deye_solarman", "led", "motor"},
+    "required": [BASE_SYMBOL, r"\bboilerOnEspNowPacket\b", r"\bActuator::", r"ESPKNXIP::"],
+}
+FLAVORS["ESP32_BOILER_RELEASE"] = _CLIMATE
+FLAVORS["ESP32C6_CLIMATE_RELEASE"] = _CLIMATE
+
+# Onofre Motor: the motor, KNX, relays and buttons. No energy, sensors, climate,
+# LED strip or irrigation scheduler (Bruno, 16 Dec 2026).
+FLAVORS["ESP32_MOTOR_RELEASE"] = {
+    "modules": {"actuators", "knx"},
+    "without": {"led", "boiler", "deye_solarman", "sht4x"},
+    "required": [BASE_SYMBOL, r"\bonofreMotorLoop\b", r"\bActuator::", r"ESPKNXIP::"],
 }
 
+# OnOfre LED (C3 and C6): relays, KNX and the strip. No energy, sensors or HAN.
+# Valves have no symbol of their own; the scheduler, which needs them, is out.
+# "led" stays out of "without": the required symbol is what demands the strip.
+_LED = {
+    "modules": {"actuators", "knx"},
+    "without": {"boiler", "deye_solarman", "sht4x", "motor"},
+    "required": [BASE_SYMBOL, r"\bledStripSetup\b", r"\bActuator::", r"ESPKNXIP::"],
+}
+FLAVORS["ESP32C3_LED_RELEASE"] = _LED
+FLAVORS["ESP32C3_LED_DEBUG"] = _LED
+FLAVORS["ESP32C6_LED_RELEASE"] = _LED
 
-# Onofre Motor (Nuno Barradas's DC gate controller, 15 Dec 2026): the general
-# 4 MB image plus the motor, without the boiler/thermostat and the scheduler.
-FLAVORS["ESP32_MOTOR_RELEASE"] = {
-    "without": {"irrigation", "boiler", "han"},
-    "required": [BASE_SYMBOL, r"\bonofreMotorLoop\b"],
+# OnOfre Bridge: KNX is back, the Deye reader stays, the scheduler does not.
+FLAVORS["ESP32C6_DEYE_8M"] = {
+    "without": {"irrigation", "motor", "han"},
+    "required": [BASE_SYMBOL, r"ESPKNXIP::", r"\bdeyeBleLoop\b|deyeble::"],
 }
 
 def find_nm(elf: str) -> str:

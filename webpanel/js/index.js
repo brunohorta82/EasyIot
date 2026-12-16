@@ -50,7 +50,7 @@ const DRIVERS = [
     { v: 5, m: "actuators", t: "COVER_DUAL_LATCH", n: "Estore · dois interruptores", pins: 2, o: 2, l: ["ENTRADA (botão) · subir", "ENTRADA (botão) · descer"] },
     // A gate's input is its open/closed sensor once it drives a relay.
     { v: 9, m: "actuators", t: "GARAGE_PUSH", n: "Portão", pins: 1, o: 1, l: ["ENTRADA (sensor)"] },
-    { v: 10, m: "actuators", t: "GARDEN_VALVE", n: "Válvula de rega", pins: 1, o: 1 },
+    { v: 10, m: "valves", t: "GARDEN_VALVE", n: "Válvula de rega", pins: 1, o: 1 },
   ]},
   { g: "Iluminação LED", items: [
     { v: 200, t: "LED_STRIP", n: "Fita LED (WS2812 / WS2813 / WS2815)", pins: 1 },
@@ -159,6 +159,7 @@ function offeredDrivers() {
       // The Bluetooth reader only where the firmware carries the Bluetooth stack.
       (d.v !== DEYE_BLE_DRIVER || config.deyeBleSupport === true) &&
       // Only the modules this image carries (the HAN image has none to add).
+      // "valves" is separate from "actuators": Motor, Climate and LED keep relays.
       hasModule(d.m)) }))
     .filter((g) => g.items.length > 0);
 }

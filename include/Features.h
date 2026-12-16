@@ -24,12 +24,13 @@
 // runs again when the board gets an image that has the module (StoredFeatures.h).
 //
 // Modules:
-//   WITH_ACTUATORS      relays, switches, lights, covers, gate, garden valves,
-//                       and the buttons that drive them
+//   WITH_ACTUATORS      relays, switches, lights, covers, gate, and the buttons
+//                       that drive them. Garden valves ride along unless the
+//                       env says -D NO_GARDEN_VALVES (WITH_GARDEN_VALVES).
 //   WITH_KNX            the KNX/IP stack (esp-knx-ip)
 //   WITH_HAN            the HAN (Modbus) energy meter reader. Opt-in everywhere,
 //                       legacy envs included: only the HAN images name it
-//                       (ESP8266-HAN, ESP32C3_HAN, ESP32C6_EASYHAN). A stored
+//                       (ESP8266-HAN, ESP32C3_HAN, ESP32C6_HAN, ESP32C6_EASYHAN). A stored
 //                       meter on any other image is kept and shown greyed out.
 //   WITH_IRRIGATION     the irrigation scheduler (needs WITH_ACTUATORS: it
 //                       drives garden valves). Opt-in everywhere, legacy envs
@@ -159,8 +160,15 @@
 #if defined(IRRIGATION_MODE) && !defined(WITH_IRRIGATION)
 #error "IRRIGATION_MODE needs the irrigation scheduler (WITH_IRRIGATION)"
 #endif
-#if defined(WITH_IRRIGATION) && !defined(WITH_ACTUATORS)
-#error "WITH_IRRIGATION drives garden valves: it needs WITH_ACTUATORS"
+// Garden valves ride with the relays, except where the env says
+// -D NO_GARDEN_VALVES (Onofre Motor, OnOfre Climate, OnOfre LED). Read in both
+// modes, the same way as NO_DEYE_SOLARMAN: it is not one of the NO_<MODULE>
+// flags FEATURES_EXPLICIT refuses. A stored valve is kept and shown greyed out.
+#if defined(WITH_ACTUATORS) && !defined(NO_GARDEN_VALVES)
+#define WITH_GARDEN_VALVES
+#endif
+#if defined(WITH_IRRIGATION) && !defined(WITH_GARDEN_VALVES)
+#error "WITH_IRRIGATION drives garden valves: it needs WITH_ACTUATORS and not NO_GARDEN_VALVES"
 #endif
 #if defined(LED_STRIP) && defined(FEATURES_EXPLICIT)
 #error "LED_STRIP is not converted to FEATURES_EXPLICIT yet"

@@ -1,0 +1,15 @@
+# Shared 16 MB layout for the C6 product images other than EasyHAN
+# (Garden, Bridge, Climate, LED, OnOfre Han). EasyHAN stays on its 8 MB table.
+# Two 4 MB OTA slots, so a Bluetooth stack still fits with the headroom a large
+# slot asks for. The stored configuration gets 4 MB under the "spiffs" label
+# LittleFS looks for. The last 3.9 MB (from 0xC20000) are left unused on
+# purpose: a later table can add a partition there without moving these.
+# A board flashed with an older, smaller table does not grow it by OTA; moving
+# onto this table needs a USB erase.
+# Name,   Type, SubType, Offset,  Size, Flags
+nvs,      data, nvs,     0x9000,  0x5000,
+otadata,  data, ota,     0xe000,  0x2000,
+app0,     app,  ota_0,   0x10000, 0x400000,
+app1,     app,  ota_1,   0x410000,0x400000,
+spiffs,   data, spiffs,  0x810000,0x400000,
+coredump, data, coredump,0xC10000,0x10000,

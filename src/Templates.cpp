@@ -37,8 +37,13 @@ bool isSupportedActuatorDriverCode(int driverCode)
     case ActuatorDriver::LIGHT_PUSH:
     case ActuatorDriver::LIGHT_LATCH:
     case ActuatorDriver::GARAGE_PUSH:
-    case ActuatorDriver::GARDEN_VALVE:
         return true;
+    case ActuatorDriver::GARDEN_VALVE:
+#ifdef WITH_GARDEN_VALVES
+        return true;
+#else
+        return false;
+#endif
     case ActuatorDriver::INVALID:
     default:
         return false;
@@ -165,6 +170,7 @@ void prepareLD2420(String name, unsigned int rx, unsigned int tx)
     strlcpy(sensor.uniqueId, idStr.c_str(), sizeof(sensor.uniqueId));
     config.sensors.push_back(sensor);
 }
+#ifdef WITH_TMF882X
 void prepareTMF882X(int hwAddress)
 {
     Sensor sensor;
@@ -178,6 +184,8 @@ void prepareTMF882X(int hwAddress)
     strlcpy(sensor.uniqueId, idStr.c_str(), sizeof(sensor.uniqueId));
     config.sensors.push_back(sensor);
 }
+#endif
+#ifdef WITH_SHT4X
 void prepareSHT4X(int hwAddress)
 {
     Sensor sensor;
@@ -191,6 +199,8 @@ void prepareSHT4X(int hwAddress)
     strlcpy(sensor.uniqueId, idStr.c_str(), sizeof(sensor.uniqueId));
     config.sensors.push_back(sensor);
 }
+#endif
+#ifdef WITH_TOFSENSE
 void prepareTofSense()
 {
     Sensor sensor;
@@ -210,6 +220,8 @@ void prepareTofSense()
     strlcpy(sensor.uniqueId, idStr.c_str(), sizeof(sensor.uniqueId));
     config.sensors.push_back(sensor);
 }
+#endif
+#ifdef WITH_WATER_METER
 void prepareWaterMeter()
 {
     Sensor sensor;
@@ -229,6 +241,7 @@ void prepareWaterMeter()
     strlcpy(sensor.uniqueId, idStr.c_str(), sizeof(sensor.uniqueId));
     config.sensors.push_back(sensor);
 }
+#endif
 void prepareHCSR04(String name, unsigned int triggerPin, unsigned int echoPin)
 {
     Sensor sensor;
@@ -321,6 +334,7 @@ void prepareLTR303(int hwAddress)
     strlcpy(sensor.uniqueId, idStr.c_str(), sizeof(sensor.uniqueId));
     config.sensors.push_back(sensor);
 }
+#ifdef WITH_PZEM
 void preparePzem(String name, unsigned int tx, unsigned int rx, int hwAddress, SensorDriver driver)
 {
     Sensor sensor;
@@ -334,6 +348,7 @@ void preparePzem(String name, unsigned int tx, unsigned int rx, int hwAddress, S
     strlcpy(sensor.uniqueId, idStr.c_str(), sizeof(sensor.uniqueId));
     config.sensors.push_back(sensor);
 }
+#endif
 #ifdef WITH_ACTUATORS
 void prepareActuator(String name, unsigned int output, unsigned int input, ActuatorDriver driver, ActuatorControlType type)
 {
@@ -728,7 +743,7 @@ bool templateSelect(enum Template _template)
         prepareWaterMeter();
         break;
 #endif
-#ifdef WITH_ACTUATORS
+#if defined(WITH_ACTUATORS) && defined(WITH_GARDEN_VALVES)
     case GARDEN:
 #ifdef ESP32C6
         // Five zones, each with its own wall button, plus a rain sensor. Mirrors

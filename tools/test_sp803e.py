@@ -249,12 +249,27 @@ class Sp803eDiet(unittest.TestCase):
         for module in LEFT_OUT:
             self.assertIn("-D NO_" + module, own, module)
         self.assertIn("-D BOILER_SUPPORT", lines(section["build_unflags"]))
-        # NO_DEYE_SOLARMAN: this strip, and the C3 HAN image (HAN reader only).
-        # The boiler's own image carries the poller (16 Dec 2026).
+        # NO_DEYE_SOLARMAN: images with no energy. A flag that lives in a shared
+        # section counts when the env's build_flags pull that section in.
         ini = (ROOT / "platformio.ini").read_text(encoding="utf-8")
+
+        def resolved(env: str) -> str:
+            body = ini.split("[env:" + env + "]", 1)[1].split("\n[", 1)[0]
+            parts = [body]
+            for name in re.findall(r"\$\{([A-Za-z0-9_]+)\.build_flags\}", body):
+                header = "[" + name + "]"
+                if header in ini:
+                    parts.append(ini.split(header, 1)[1].split("\n[", 1)[0])
+            return "\n".join(parts)
+
         owners = [m.group(1) for m in re.finditer(r"^\[env:([^\]]+)\]", ini, re.M)
-                  if re.search(r"^\s*-D NO_DEYE_SOLARMAN\b", ini[m.end():].split("\n[", 1)[0], re.M)]
-        self.assertEqual(owners, ["ESP32C3_HAN", "ESP32_SP803E_RELEASE"])
+                  if re.search(r"^\s*-D NO_DEYE_SOLARMAN\b", resolved(m.group(1)), re.M)]
+        self.assertEqual(owners, [
+            "ESP32C3_HAN", "ESP32C3_LED_DEBUG", "ESP32C3_LED_RELEASE",
+            "ESP32C6_EASYHAN_RELEASE", "ESP32C6_HAN_RELEASE", "ESP32C6_CLIMATE_RELEASE",
+            "ESP32C6_LED_RELEASE", "ESP32_MOTOR_RELEASE", "ESP32_BOILER_RELEASE",
+            "ESP32_SP803E_RELEASE",
+        ])
         # The strip, its audio effects and the board's wiring stay.
         for kept in ("-D LED_STRIP_PIN=16", "-D LED_STRIP_BUTTON_PIN=0", "-D AUDIO_REACTIVE", "-D LED_STRIP_MODE"):
             self.assertIn(kept, own)
