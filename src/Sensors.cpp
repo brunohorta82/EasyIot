@@ -32,7 +32,7 @@
 #include "DHT.h"
 #include <NewPing.h>
 #endif
-#if defined(ESP8266) && defined(WITH_HAN)
+#if defined(ESP8266) && (defined(WITH_HAN) || defined(WITH_PRESENCE_LD))
 #include <SoftwareSerial.h>
 #endif
 #include <vector>
@@ -168,10 +168,65 @@ void releaseSensorDriversForUpdate()
 namespace
 {
 #elif defined(ESP8266)
+#if defined(WITH_PRESENCE_LD)
+// LD2420 and LD2412 speak 115200, which SoftwareSerial can do. One port for the
+// boot, same reason as the PZEM: building it on every read fragments the heap.
+// The ESP8266 receives on one SoftwareSerial at a time, so a second radar takes
+// the port over. Not used for the PZEM image: the meter already owns the port.
+// Parser state is on the heap. Function-static buffers here were 416 bytes of
+// .bss, which pushed the image past the ESP8266 static-RAM ceiling.
+struct RadarRun
+{
+  char line[24] = {};
+  size_t lineLen = 0;
+  bool present = false;
+  int rangeCm = 0;
+  unsigned long last2420 = 0;
+  ld2412::Parser parser;
+  ld2412::Report seen;
+  unsigned long last2412 = 0;
+};
+SoftwareSerial *radarSerial = nullptr;
+RadarRun *radarRun = nullptr;
+uint8_t radarRx = 0xFF;
+uint8_t radarTx = 0xFF;
+
+RadarRun *radarState()
+{
+  if (radarRun == nullptr)
+    radarRun = new (std::nothrow) RadarRun();
+  return radarRun;
+}
+
+SoftwareSerial *radarPort(uint8_t rx, uint8_t tx)
+{
+  if (radarSerial != nullptr && radarRx == rx && radarTx == tx)
+    return radarSerial;
+  delete radarSerial;
+  radarSerial = nullptr;
+  if (ESP.getMaxFreeBlockSize() < 4096)
+    return nullptr;
+  radarSerial = new (std::nothrow) SoftwareSerial(rx, tx);
+  if (radarSerial == nullptr)
+    return nullptr;
+  radarSerial->begin(115200, SWSERIAL_8N1);
+  radarRx = rx;
+  radarTx = tx;
+  return radarSerial;
+}
+#endif
 } // namespace
 
-// Nothing to release: no PZEM reader in this image.
-void releaseSensorDriversForUpdate() {}
+void releaseSensorDriversForUpdate()
+{
+#if defined(WITH_PRESENCE_LD)
+  delete radarSerial;
+  radarSerial = nullptr;
+  delete radarRun;
+  radarRun = nullptr;
+  radarRx = radarTx = 0xFF;
+#endif
+}
 
 namespace
 {
@@ -2068,6 +2123,175 @@ void Sensor::loop()
 #endif
 
 #endif
+#if defined(ESP8266) && defined(WITH_PRESENCE_LD)
+  case LD2420:
+  {
+    // Hi-Link LD2420, default text mode, 115200 8N1. Same lines as the ESP32
+    // driver: "ON" / "OFF" and "Range <cm>". The port and the line buffer are
+    // on the heap; 115200 is the rate SoftwareSerial can do. The matched
+    // words live in flash.
+    SoftwareSerial *port = radarPort(inputs[0], inputs[1]);
+    RadarRun *run = radarState();
+    if (port == nullptr || run == nullptr)
+    {
+      lastRead = millis();
+      break;
+    }
+    if (!isInitialized())
+    {
+      run->lineLen = 0;
+      run->present = false;
+      run->rangeCm = 0;
+      run->last2420 = 0;
+      lastRead = millis();
+      return;
+    }
+
+    while (port->available())
+    {
+      const char c = static_cast<char>(port->read());
+      if (c == '\n' || c == '\r')
+      {
+        if (run->lineLen > 0)
+        {
+          run->line[run->lineLen] = '\0';
+          if (strcmp_P(run->line, PSTR("ON")) == 0)
+          {
+            run->present = true;
+            run->last2420 = millis();
+          }
+          else if (strcmp_P(run->line, PSTR("OFF")) == 0)
+          {
+            run->present = false;
+            run->rangeCm = 0;
+            run->last2420 = millis();
+          }
+          else if (strncmp_P(run->line, PSTR("Range "), 6) == 0)
+          {
+            run->rangeCm = atoi(run->line + 6);
+            run->last2420 = millis();
+          }
+          run->lineLen = 0;
+        }
+      }
+      else if (run->lineLen < sizeof(run->line) - 1)
+      {
+        run->line[run->lineLen++] = c;
+      }
+      else
+      {
+        run->lineLen = 0;
+      }
+    }
+
+    driveMotionOutputs(run->present && run->last2420 != 0 && millis() - run->last2420 <= 10000ul);
+
+    if (lastRead + delayRead < millis())
+    {
+      lastRead = millis();
+      if (run->last2420 == 0 || millis() - run->last2420 > 10000ul)
+        return;
+
+      JsonDocument doc;
+      JsonObject obj = doc.to<JsonObject>();
+      state.clear();
+      if (run->present)
+      {
+        lastBinaryState = true;
+        obj[F("occupancy")] = Payloads::presenceOnPayload;
+        obj[F("motion")] = Payloads::motionOnPayload;
+        obj[F("distance")] = run->rangeCm;
+      }
+      else
+      {
+        if (lastBinaryState == false)
+          return;
+        lastBinaryState = false;
+        obj[F("occupancy")] = Payloads::presenceOffPayload;
+        obj[F("motion")] = Payloads::motionOffPayload;
+        obj[F("distance")] = 0;
+      }
+      serializeJson(doc, state);
+      doc.clear();
+      notifyState();
+    }
+  }
+  break;
+
+  case LD2412:
+  {
+    // Hi-Link LD2412, 115200 8N1, the same frames include/Ld2412.h reads on
+    // the ESP32. The published keys match the LD2410 so the cloud does not
+    // learn a new sensor. No gate tuning here: that exchange blocks, and this
+    // chip's loop cannot spare it. The parser sits on the heap with the
+    // LD2420 line buffer.
+    SoftwareSerial *port = radarPort(inputs[0], inputs[1]);
+    RadarRun *run = radarState();
+    if (port == nullptr || run == nullptr)
+    {
+      lastRead = millis();
+      break;
+    }
+    if (!isInitialized())
+    {
+      run->parser = ld2412::Parser();
+      run->seen = ld2412::Report();
+      run->last2412 = 0;
+      lastRead = millis();
+      return;
+    }
+
+    while (port->available())
+    {
+      if (run->parser.feed(static_cast<uint8_t>(port->read())))
+      {
+        run->seen = run->parser.report();
+        run->last2412 = millis();
+      }
+    }
+
+    const bool alive = run->last2412 != 0 && millis() - run->last2412 <= 10000ul;
+    const bool present = alive && (run->seen.moving || run->seen.still);
+    driveMotionOutputs(present);
+
+    if (lastRead + delayRead < millis())
+    {
+      lastRead = millis();
+      if (!alive)
+        return;
+
+      JsonDocument doc;
+      JsonObject obj = doc.to<JsonObject>();
+      state.clear();
+      if (present)
+      {
+        lastBinaryState = true;
+        obj[F("occupancy")] = Payloads::presenceOnPayload;
+        obj[F("stationaryTargetDistance")] = run->seen.still ? run->seen.stillDistance : 0;
+        obj[F("stationaryTargetEnergy")] = run->seen.still ? run->seen.stillEnergy : 0;
+        obj[F("movingTargetDistance")] = run->seen.moving ? run->seen.movingDistance : 0;
+        obj[F("movingTargetEnergy")] = run->seen.moving ? run->seen.movingEnergy : 0;
+        obj[F("motion")] = run->seen.moving ? Payloads::motionOnPayload : Payloads::motionOffPayload;
+      }
+      else
+      {
+        if (lastBinaryState == false)
+          return;
+        lastBinaryState = false;
+        obj[F("stationaryTargetDistance")] = 0;
+        obj[F("stationaryTargetEnergy")] = 0;
+        obj[F("occupancy")] = Payloads::presenceOffPayload;
+        obj[F("movingTargetEnergy")] = 0;
+        obj[F("movingTargetDistance")] = 0;
+        obj[F("motion")] = Payloads::motionOffPayload;
+      }
+      serializeJson(doc, state);
+      doc.clear();
+      notifyState();
+    }
+  }
+  break;
+#endif
 #ifdef WITH_PZEM
   case PZEM_004T_V03:
     if (lastRead + delayRead < millis())
@@ -2338,9 +2562,13 @@ void Sensor::loop()
 #ifndef ESP32
   case TMF882X:
   case LD2410:
+#if !defined(WITH_PRESENCE_LD)
   case LD2420:
   case LD2412:
-    // These drivers are ESP32-only and intentionally no-op on ESP8266 builds.
+#endif
+    // TMF882x and LD2410 stay a no-op on the ESP8266: the library's static RAM
+    // and the 256000 baud do not fit this chip. LD2420 and LD2412 are handled
+    // above when the image names WITH_PRESENCE_LD.
     break;
 #endif
   }

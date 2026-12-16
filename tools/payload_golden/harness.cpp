@@ -208,19 +208,14 @@ void fixture()
   config.sensors.push_back(sensor("rn1", "Chuva", RAIN, {13}, ""));
   config.sensors.push_back(sensor("dr1", "Porta", DOOR, {5}, ""));
   config.sensors.push_back(sensor("wn1", "Janela", WINDOW, {4}, ""));
-  config.sensors.push_back(sensor("pz1", "Energia", PZEM_004T_V03, {3, 1}, "{\"power\":120}"));
-  config.sensors.push_back(sensor("pz2", "Energia Antiga", PZEM_004T_V01, {3, 1}, ""));
   config.sensors.push_back(sensor("lt1", "Luz", LTR303X, {2, 13}, ""));
   config.sensors.push_back(sensor("sh1", "Clima", SHT4X, {2, 13}, ""));
-  config.sensors.push_back(sensor("tm1", "Distancia", TMF882X, {2, 13}, ""));
   config.sensors.push_back(sensor("hc1", "Nivel", HCSR04, {14, 12}, ""));
-  config.sensors.push_back(sensor("ld1", "Radar", LD2410, {3, 1}, ""));
   config.sensors.push_back(sensor("ld2", "Radar 2420", LD2420, {3, 1}, ""));
   config.sensors.push_back(sensor("ld3", "Radar 2412", LD2412, {3, 1}, ""));
   config.sensors.push_back(sensor("wm1", "Contador", LDC1612, {2, 13}, ""));
   config.sensors.back().waterLiters = 1234.5;
   config.sensors.back().litersPerTurn = 1.0;
-  config.sensors.push_back(sensor("tf1", "Cisterna", TOFSENSE, {3, 1}, ""));
   strlcpy(config.sensors[3].motionOutputs[0], "sw1", sizeof(config.sensors[3].motionOutputs[0]));
   config.sensors[3].motionOffDelay = 90;
 }

@@ -68,11 +68,19 @@ FLAVORS: dict[str, dict[str, object]] = {
         # The HAN reader itself, so an empty symbol table can never pass.
         "required": [r"ModbusMaster::", r"hanpace::"],
     },
-    # The generic ESP8266: everything but the HAN reader, the OLED display and
-    # the irrigation scheduler (Bruno, 11 Dec 2026).
+    # OnOfre, the generic ESP8266: relays, KNX, the sensors this chip runs and
+    # the LD2420 / LD2412 radars. Not the HAN reader, the OLED, the PZEM (that
+    # is ESP8266-PZEM), the scheduler, LD2410, TMF882x or TOFSense
+    # (Bruno, 16 Dec 2026).
     "ESP8266_RELEASE": {
-        "modules": set(MODULE_SYMBOLS) - {"han", "oled", "irrigation"},
+        "modules": set(MODULE_SYMBOLS) - {"han", "oled", "irrigation", "pzem",
+                                          "ld2410", "tmf882x", "tofsense"},
         "required": [r"\bActuator::", r"ESPKNXIP::"],
+    },
+    # OnOfre PZEM: relays, the meter and its OLED. Nothing else.
+    "ESP8266-PZEM_RELEASE": {
+        "modules": {"actuators", "pzem", "oled"},
+        "required": [r"\bActuator::", r"PZEM004T", r"Adafruit_SSD1306"],
     },
     # The OnOfre Rega is the one image that runs the scheduler.
     "ESP32C6_IRRIGATION": {
@@ -89,6 +97,7 @@ FLAVORS["ESP32C6_UNITC6L_WATER_DEBUG"] = FLAVORS["ESP32C6_UNITC6L_WATER"]
 FLAVORS["ESP8266-HAN_DEBUG"] = FLAVORS["ESP8266-HAN_RELEASE"]
 FLAVORS["ESP8266_TEST"] = FLAVORS["ESP8266_RELEASE"]
 FLAVORS["ESP8266_DEBUG"] = FLAVORS["ESP8266_RELEASE"]
+FLAVORS["ESP8266-PZEM_DEBUG"] = FLAVORS["ESP8266-PZEM_RELEASE"]
 FLAVORS["ESP32C6_IRRIGATION_DEBUG"] = FLAVORS["ESP32C6_IRRIGATION"]
 
 # Every other ESP32-family image: the garden valves are plain relays there and

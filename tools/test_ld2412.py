@@ -89,10 +89,10 @@ class Ld2412WiringTest(unittest.TestCase):
         discovery = _read("src", "HomeAssistantMqttDiscovery.cpp")
         self.assertRegex(discovery, r"case LD2410:\s*(?:#endif\s*)?(?://[^\n]*\s*)?(?:#ifdef WITH_PRESENCE_LD\s*)?case LD2412:")
 
-    def test_only_built_for_esp32(self) -> None:
+    def test_the_esp32_driver_stays_behind_its_flags(self) -> None:
         loop = _read("src", "Sensors.cpp")
         start = loop.index("  case LD2412:\n  {")
-        # Inside the ESP32-only block, and only with the LD24xx module (Features.h).
+        # The first case is still the ESP32 driver, and only with the module.
         stack: list[str] = []
         for line in loop[:start].splitlines():
             directive = line.strip()
@@ -101,7 +101,11 @@ class Ld2412WiringTest(unittest.TestCase):
             elif directive.startswith("#endif") and stack:
                 stack.pop()
         self.assertEqual(stack, ["#ifdef ESP32", "#ifdef WITH_PRESENCE_LD"])
-        self.assertIn("case LD2420:\n  case LD2412:\n    // These drivers are ESP32-only", loop)
+        # OnOfre (ESP8266 + WITH_PRESENCE_LD) has its own reader on SoftwareSerial.
+        esp8266 = loop.index("#if defined(ESP8266) && defined(WITH_PRESENCE_LD)\n  case LD2420:")
+        self.assertLess(start, esp8266)
+        # An ESP8266 image that does not name the module still no-ops both.
+        self.assertIn("#if !defined(WITH_PRESENCE_LD)\n  case LD2420:\n  case LD2412:\n#endif", loop)
 
 
 if __name__ == "__main__":

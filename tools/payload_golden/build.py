@@ -22,7 +22,8 @@ HERE = Path(__file__).resolve().parent
 
 # The ESP8266_RELEASE flavour (platformio.ini [ESP8266] + [flavor_esp8266]),
 # minus what only matters to a build for the board. VERSION is fixed so a
-# version bump does not change the expected output.
+# version bump does not change the expected output. ONOFRE_FLAVOR_LABEL is the
+# release env's label; the OTA id stays the chip default "ESP8266".
 DEFINES = [
     "ESP8266", "ARDUINO_ARCH_ESP8266", 'VERSION="golden"', "CONFIG_LANG_PT",
     "MQTT_MAX_PACKET_SIZE=1000", "ARDUINOJSON_ENABLE_INFINITY=1", 'NTP_SERVER="pt.pool.ntp.org"',
@@ -30,9 +31,9 @@ DEFINES = [
     "LEGACY_PROVISON", "SKIP_HTML_CONVERT", "MAX_CALLBACK_ASSIGNMENTS=48",
     "DYNAMIC_JSON_DOCUMENT_SIZE=2048", "ARDUINOJSON_POOL_CAPACITY=32",
     "ARDUINOJSON_ENABLE_PROGMEM=1", "ARDUINOJSON_ENABLE_ARDUINO_STRING=1",
-    "FEATURES_EXPLICIT", "WITH_ACTUATORS", "WITH_KNX", "WITH_PZEM", "WITH_SENSORS_BASIC",
-    "WITH_SENSORS_I2C", "WITH_PRESENCE_LD", "WITH_LD2410", "WITH_TMF882X", "WITH_WATER_METER",
-    "WITH_TOFSENSE",
+    "FEATURES_EXPLICIT", "WITH_ACTUATORS", "WITH_KNX", "WITH_SENSORS_BASIC",
+    "WITH_SENSORS_I2C", "WITH_PRESENCE_LD", "WITH_WATER_METER",
+    'ONOFRE_FLAVOR_LABEL="OnOfre"',
 ]
 
 # Built whole.

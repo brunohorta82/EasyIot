@@ -103,9 +103,9 @@ Run the recommended build matrix for the current version:
 - `python3 tools/check_project.py --all`
 
 For a version containing `-dev`, `--all` builds `ESP8266_DEBUG`,
-`ESP8266-HAN_DEBUG`, and `ESP32_DEBUG`. For a release version, it builds the
-three environments published by CI: `ESP8266_RELEASE`,
-`ESP8266-HAN_RELEASE`, and `ESP32_RELEASE`.
+`ESP8266-HAN_DEBUG`, and `ESP32_DEBUG`. For a release version, it builds
+`ESP8266_RELEASE`, `ESP8266-HAN_RELEASE`, `ESP8266-PZEM_RELEASE`, and
+`ESP32_RELEASE`. CI publishes those and the other release environments.
 
 The quick checks validate Python and JavaScript syntax, host tests, release
 metadata, ESP8266 RAM-budget configuration, generated web-header parity,
@@ -115,8 +115,8 @@ rewrite working-tree headers.
 
 ## ESP8266 Static-RAM Gate
 
-Every `ESP8266_RELEASE`, `ESP8266-HAN_RELEASE`, `ESP8266_DEBUG`, and
-`ESP8266-HAN_DEBUG` build checks `.data + .rodata + .bss` from its linked ELF
+Every `ESP8266_RELEASE`, `ESP8266-HAN_RELEASE`, `ESP8266-PZEM_RELEASE`,
+`ESP8266_DEBUG`, and `ESP8266-HAN_DEBUG` build checks `.data + .rodata + .bss` from its linked ELF
 before publishing the local candidate. Release CI repeats the check explicitly.
 The reviewed v9.200 baselines and ceilings live in
 `tools/esp8266_ram_budgets.json`; run a check against an existing build with:

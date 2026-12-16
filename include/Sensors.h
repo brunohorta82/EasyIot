@@ -225,6 +225,19 @@ public:
     // DEYE_SOLARMAN never reaches this point: it polls a TCP socket with
     // blocking timeouts, which the single cooperative ESP8266 loop cannot
     // afford, so the switch above only accepts it on ESP32.
+    // LD2420 and LD2412 are 115200 8N1. SoftwareSerial can do that. The port
+    // and the parser state are on the heap: with them in static storage the
+    // OnOfre image was 40,588 bytes, over the 40,520 ceiling; on the heap it
+    // is 40,340 (180 under). An image that names WITH_PRESENCE_LD may offer
+    // them. The other three stay out. LD2410 is 256000 baud and TOFSense
+    // leaves the factory at 921600; SoftwareSerial documents "bitrates up to
+    // at least 115200", so a stock unit of either does not lock. The TMF882x
+    // library's static tables were measured at about 18 KB, and this image
+    // has 180 bytes to spare.
+#if defined(WITH_PRESENCE_LD)
+    if (sensorDriver == LD2420 || sensorDriver == LD2412)
+      return true;
+#endif
     if (sensorDriver == TMF882X || sensorDriver == LD2410 ||
         sensorDriver == LD2420 || sensorDriver == LD2412 || sensorDriver == TOFSENSE)
       return false;
@@ -690,13 +703,14 @@ private:
 #else
       return inputs.size() == expectedInputCount(driver);
 #endif
-    // LD2410/LD2420/TOFSense are implemented only on ESP32. On that target
-    // they index RX/TX out of the stored array.
+    // LD2410 and TOFSense are implemented only on ESP32. LD2420 and LD2412
+    // also run on an ESP8266 image that names WITH_PRESENCE_LD. On either
+    // target they index RX/TX out of the stored array.
     case LD2410:
     case LD2420:
     case LD2412:
     case TOFSENSE:
-#ifdef ESP32
+#if defined(ESP32) || defined(WITH_PRESENCE_LD)
       return inputs.size() == 2;
 #else
       return true;
