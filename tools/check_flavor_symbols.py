@@ -179,6 +179,8 @@ _CLIMATE = {
 }
 FLAVORS["ESP32_BOILER_RELEASE"] = _CLIMATE
 FLAVORS["ESP32C6_CLIMATE_RELEASE"] = _CLIMATE
+# Same modules on an ESP32-PICO with 8 MB (ESP32-PICO-8M-HEAT).
+FLAVORS["ESP32_PICO_8M_HEAT_RELEASE"] = _CLIMATE
 
 # Onofre Motor: the motor, KNX, relays and buttons. No energy, sensors, climate,
 # LED strip or irrigation scheduler (Bruno, 16 Dec 2026).

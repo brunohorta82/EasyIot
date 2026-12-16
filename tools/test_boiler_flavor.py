@@ -56,6 +56,37 @@ class BoilerFlavor(unittest.TestCase):
         wf = (ROOT / ".github/workflows/firmware-ota.yml").read_text(encoding="utf-8")
         self.assertRegex(wf, r"env: ESP32_BOILER_RELEASE,\s+mcu: ESP32-BOILER,\s+chip: esp32,\s+flash_size: 4MB")
 
+    def test_pico_8m_matches_the_boiler_and_does_not_share_the_update(self) -> None:
+        body = env_body("ESP32_PICO_8M_HEAT_RELEASE")
+        self.assertIn("extends = ESP32_8M", body)
+        self.assertIn("board = esp32dev", body)
+        self.assertIn("board_build.flash_mode = dio", body)
+        self.assertIn("board_build.f_flash = 40000000L", body)
+        self.assertIn("board_upload.flash_size = 8MB", body)
+        self.assertIn("partitions_custom.csv", body)
+        self.assertNotIn("partitions_custom_4m.csv", body)
+        self.assertIn("""-D ONOFRE_FLAVOR_LABEL='"OnOfre Climate PICO"'""", body)
+        self.assertIn("""-D ONOFRE_OTA_VARIANT='"ESP32-PICO-8M-HEAT"'""", body)
+        self.assertIn("-D ONOFRE_PICO", body)
+        self.assertIn("${ESP32_8M.build_flags}", body)  # BOILER_SUPPORT comes from here
+        self.assertNotIn("NO_PANEL_HEAT", body)
+        self.assertNotIn("DEYE_BLE_SUPPORT", body)
+        for flag in ("-D NO_DEYE_SOLARMAN", "-D NO_GARDEN_VALVES", "-D NO_PZEM",
+                     "-D NO_OLED_DISPLAY", "-D NO_PRESENCE_LD", "-D NO_LD2410",
+                     "-D NO_TMF882X", "-D NO_WATER_METER", "-D NO_TOFSENSE"):
+            self.assertIn(flag, body)
+        unflags = body.split("build_unflags", 1)[1].split("build_flags =", 1)[0]
+        self.assertIn("-D LED_STRIP", unflags)
+        self.assertIn("BOARD_HAS_PSRAM", unflags)
+        self.assertNotIn("BOILER_SUPPORT", unflags)
+        wf = (ROOT / ".github/workflows/firmware-ota.yml").read_text(encoding="utf-8")
+        self.assertRegex(
+            wf,
+            r"env: ESP32_PICO_8M_HEAT_RELEASE,\s+mcu: ESP32-PICO-8M-HEAT,\s+chip: esp32,\s+flash_size: 8MB",
+        )
+        text = (ROOT / "tools/check_flavor_symbols.py").read_text(encoding="utf-8")
+        self.assertIn('FLAVORS["ESP32_PICO_8M_HEAT_RELEASE"] = _CLIMATE', text)
+
     def test_4m_keeps_the_logic_but_not_the_screens(self) -> None:
         body = env_body("ESP32_4M_RELEASE")
         self.assertIn("-D NO_PANEL_HEAT", body)

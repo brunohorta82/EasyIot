@@ -84,6 +84,22 @@ class ClassicEsp32PinTable(unittest.TestCase):
         self.assertNotIn(38, inp)
         self.assertIn(21, out)  # the HAN RX the classic table promises
 
+    def test_pico_drops_the_flash_and_psram_pins(self) -> None:
+        _, classic = self._tables()
+        pico = classic.split("#else", 1)[1]
+        out = [int(x) for x in re.search(r"outputInputPins\[\] = \{([^}]*)\}", pico).group(1).split(",")]
+        for gpio in (6, 7, 8, 9, 10, 11, 16, 17):
+            self.assertNotIn(gpio, out, gpio)
+        for gpio in (4, 5, 12, 13, 14, 19, 20, 21, 22, 25, 26, 27):
+            self.assertIn(gpio, out, gpio)
+        boiler = (ROOT / "src" / "Boiler.cpp").read_text(encoding="utf-8")
+        branch = boiler.split("#if defined(ONOFRE_PICO)", 1)[1].split("#else", 1)[0]
+        safe = [int(x) for x in re.search(r"safePins\[\] = \{([^}]*)\}", branch).group(1).split(",")]
+        for gpio in (6, 7, 8, 9, 10, 11, 16, 17):
+            self.assertNotIn(gpio, safe, gpio)
+        for gpio in (4, 5, 20, 25, 32, 33):
+            self.assertIn(gpio, safe, gpio)
+
     def test_c3_han_keeps_its_meter_pair(self) -> None:
         c3, _ = self._tables()
         self.assertIn("#if defined(CONFIG_IDF_TARGET_ESP32C3)", c3)

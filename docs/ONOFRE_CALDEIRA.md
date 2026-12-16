@@ -12,6 +12,7 @@ genérica de 4 MB (`ESP32_4M_RELEASE`) com a margem de 32 KiB que o slot OTA exi
 | Imagem | Lógica da caldeira / termóstato | Ecrãs Caldeira / Clima |
 |---|---|---|
 | `ESP32_BOILER_RELEASE` (`ESP32-BOILER`) | sim | sim |
+| `ESP32_PICO_8M_HEAT_RELEASE` (`ESP32-PICO-8M-HEAT`) | sim | sim |
 | `ESP32_4M_RELEASE` (`ESP32-4M`) | sim (não parte depois de uma atualização) | não: aparecem no Início genérico |
 | `ESP32_RELEASE` (8 MB) | sim | sim |
 
@@ -26,6 +27,12 @@ Início genérico, e a API da caldeira (`/boilerstate`, `/boiler/set`, `/schedul
   radares (LD24xx), sensores de tempo de voo (TMF882x, TOFSense), contador de água e o agendador de rega.
 - A mesma imagem existe no C6 de 16 MB (`ESP32C6_CLIMATE_RELEASE`, variante `ESP32-C6-CLIMATE`, nome OnOfre Climate).
   Não partilha atualizações com a ESP32.
+- A mesma imagem existe num ESP32-PICO com 8 MB (`ESP32_PICO_8M_HEAT_RELEASE`, variante `ESP32-PICO-8M-HEAT`,
+  nome **OnOfre Climate PICO**). Tabela `partitions_custom.csv` (duas ranhuras de 3,2 MB). A flash é DIO a
+  40 MHz, como na imagem de 4 MB: a flash vem dentro do módulo e o modo QIO da imagem genérica de 8 MB não
+  arranca com fiabilidade. A PSRAM fica desligada. Os pinos 6 a 11 (flash) e 16 e 17 (PSRAM, quando o módulo
+  a traz) não se oferecem. O pino 20 oferece-se: o PICO-V3 tem-no e a tabela do WROOM não. Não partilha
+  atualizações com `ESP32-BOILER` nem com `ESP32-C6-CLIMATE`. Grava-se com `pio run -e ESP32_PICO_8M_HEAT_RELEASE -t upload`.
 - `tools/check_flavor_symbols.py` confirma isto no ELF de cada build.
 
 O inversor Deye não se lê nesta imagem. Uma casa com Deye usa a OnOfre Bridge.

@@ -211,7 +211,13 @@ namespace
         if (pin == (int)DefaultPins::SDA || pin == (int)DefaultPins::SCL)
             return true;
 #if !defined(ESP32C3) && !defined(ESP32C6)
+#if defined(ONOFRE_PICO)
+        // GPIO6-11 are the in-package flash and are not listed. GPIO16/17 are
+        // the PSRAM pins on a PICO-V3-02 / PICO-MINI-02. GPIO20 is bonded out.
+        static const int safePins[] = {4, 5, 12, 13, 14, 18, 19, 20, 21, 22, 23, 25, 26, 27, 32, 33};
+#else
         static const int safePins[] = {4, 5, 12, 13, 14, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33};
+#endif
         for (size_t i = 0; i < sizeof(safePins) / sizeof(safePins[0]); i++)
         {
             if (safePins[i] == pin)

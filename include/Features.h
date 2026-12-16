@@ -74,7 +74,8 @@
 //                  keeps the boiler logic (a board already running it keeps
 //                  working after an update) but has no room for the screens; there
 //                  the boiler and the thermostat show on the generic Início. The
-//                  boiler's own image (ESP32_BOILER_RELEASE) carries them.
+//                  boiler images (ESP32_BOILER_RELEASE, ESP32_PICO_8M_HEAT_RELEASE)
+//                  carry them.
 #if defined(ESP32) && defined(BOILER_SUPPORT) && !defined(NO_PANEL_HEAT)
 #define WITH_PANEL_HEAT
 #endif
