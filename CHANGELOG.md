@@ -4,8 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.281] - 2026-12-16
+
 ### Fixed
 - The «Inversor Deye» screen no longer replaces Início on the OnOfre 32 (8 MB) and the OnOfre C6. Those images carry the Bluetooth inverter reader, and the firmware listed the Deye screen whenever the reader was built in, so every device on them (a garage gate, a PZEM board) opened on an empty «Inversor Deye, por configurar» page with no way to its accessories. The screen now shows from the first boot only on the Deye bridge builds (`DEYE_BRIDGE_BUILD`); on the other images it shows once an inverter is set up, like the LED strip and the boiler.
+
+### Para testers
+- Corrigido: na OnOfre 32 (8 MB) e na OnOfre C6, o painel local abria num ecrã «Inversor Deye, por configurar» no lugar do Início, mesmo sem inversor nenhum, e por isso não havia cartões para controlar um portão, uma placa PZEM ou os relés. O Início volta a ser a página inicial. O ecrã do inversor só aparece quando houver um inversor configurado; na OnOfre Bridge continua a aparecer logo desde o primeiro arranque. Não é preciso mexer na configuração: o que estava gravado fica.
 
 ## [9.280] - 2026-12-16
 
