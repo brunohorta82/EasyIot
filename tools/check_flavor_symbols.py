@@ -4,7 +4,8 @@
 An env built with FEATURES_EXPLICIT (include/Features.h) names the modules it
 carries; everything else must be absent from the image, not merely unused.
 An env still on the legacy NO_<MODULE> flags lists only the modules it must
-leave out (the irrigation scheduler, which only the OnOfre Rega and the generic 8 MB ESP32 carry). This reads the ELF's symbol table with nm and fails when a
+leave out (the irrigation scheduler, which only the OnOfre Rega, the generic
+8 MB ESP32 and OnOfre C6 carry). This reads the ELF's symbol table with nm and fails when a
 symbol of a module the image leaves out is linked in, or when a symbol the
 image must have is missing (which also catches an nm that printed nothing).
 
@@ -89,8 +90,8 @@ FLAVORS: dict[str, dict[str, object]] = {
         "without": {"sht4x"},
         "required": [r"\bActuator::", r"ESPKNXIP::", r"PZEM004T", r"Adafruit_SSD1306"],
     },
-    # OnOfre Garden runs the scheduler (as the generic 8 MB ESP32 does) and
-    # leaves energy out: the PZEM, its OLED, and both Deye readers. The
+    # OnOfre Garden runs the scheduler (as the generic 8 MB ESP32 and OnOfre C6
+    # do) and leaves energy out: the PZEM, its OLED, and both Deye readers. The
     # Bluetooth reader was never in this image (Bruno, 16 Dec 2026).
     "ESP32C6_IRRIGATION": {
         "without": {"han", "pzem", "oled", "deye_solarman", "deye_ble"},
@@ -115,6 +116,14 @@ FLAVORS["ESP32_RELEASE"] = {
 }
 FLAVORS["ESP32_TEST"] = FLAVORS["ESP32_RELEASE"]
 FLAVORS["ESP32_DEBUG"] = FLAVORS["ESP32_RELEASE"]
+# OnOfre C6: the same modules as the generic 8 MB image, on a 16 MB C6, plus
+# Bluetooth provisioning (not a symbol of its own). The strip, the boiler and
+# the Deye Bluetooth reader are opt-in flags, so the required symbols demand them.
+FLAVORS["ESP32C6_RELEASE"] = {
+    "without": {"motor", "han"},
+    "required": [BASE_SYMBOL, IRRIGATION_SCHEDULER, r"\bdeyeBleLoop\b|deyeble::",
+                 r"\bledStripSetup\b", r"\bboilerOnEspNowPacket\b"],
+}
 
 # Every other ESP32-family image: the garden valves are plain relays there and
 # the irrigation scheduler is left out. Images with their own entry below are
@@ -125,6 +134,13 @@ WITHOUT_IRRIGATION = (
 )
 for _env in WITHOUT_IRRIGATION:
     FLAVORS[_env] = {"without": {"irrigation", "motor", "han"}, "required": [BASE_SYMBOL]}
+# OnOfre 32 (4 MB): the generic 4 MB release without energy (Bruno, 16 Dec 2026).
+# The debug env keeps those drivers, so it stays in WITHOUT_IRRIGATION only.
+# The strip and the boiler logic stay; their symbols are what proves it.
+FLAVORS["ESP32_4M_RELEASE"] = {
+    "without": {"irrigation", "motor", "han", "pzem", "oled", "deye_solarman"},
+    "required": [BASE_SYMBOL, r"\bledStripSetup\b", r"\bboilerOnEspNowPacket\b", r"\bActuator::"],
+}
 
 # A HAN image: the reader and, on ESP32, Bluetooth setup. No strip, no SHT4x,
 # no energy poller, no boiler.

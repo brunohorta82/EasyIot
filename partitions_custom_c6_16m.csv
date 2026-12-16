@@ -1,5 +1,5 @@
 # Shared 16 MB layout for the C6 product images other than EasyHAN
-# (Garden, Bridge, Climate, LED, OnOfre Han). EasyHAN stays on its 8 MB table.
+# (Garden, Bridge, Climate, LED, OnOfre Han, OnOfre C6). EasyHAN stays on its 8 MB table.
 # Two 4 MB OTA slots, so a Bluetooth stack still fits with the headroom a large
 # slot asks for. The stored configuration gets 4 MB under the "spiffs" label
 # LittleFS looks for. The last 3.9 MB (from 0xC20000) are left unused on

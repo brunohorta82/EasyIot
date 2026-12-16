@@ -63,6 +63,10 @@ jobs:
           # OnOfre LED on a 16 MB C6: relays, KNX, access point and the strip.
           # Its own variant: never the ESP32-C3 LED image.
           - { env: ESP32C6_LED_RELEASE,      mcu: ESP32-C6-LED,    chip: esp32c6, flash_size: 16MB }
+          # OnOfre C6: the generic 8 MB ESP32 modules on a 16 MB C6, plus
+          # Bluetooth Wi-Fi provisioning. Its own variant, so it is never handed
+          # the classic ESP32 image or another C6 image.
+          - { env: ESP32C6_RELEASE,          mcu: ESP32-C6-ONOFRE, chip: esp32c6, flash_size: 16MB }
           # M5Stack Unit C6L as a water meter: Grove on 5/4, the LoRa radio parked,
           # 16 MB of flash with its own partition table.
           - { env: ESP32C6_UNITC6L_WATER,    mcu: ESP32-C6-UNITC6L, chip: esp32c6, flash_size: 16MB }

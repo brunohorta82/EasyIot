@@ -13,8 +13,8 @@ carries the base and the HAN reader only.
   FEATURES_EXPLICIT with every module but HAN, OLED, the irrigation scheduler
   and the drivers this chip refuses (TMF882X, LD2410, LD2420, LD2412, TOFSENSE).
 * The irrigation scheduler is opt-in everywhere: only the OnOfre Rega
-  (ESP32C6_IRRIGATION) and the generic 8 MB ESP32 (ESP32_RELEASE, ESP32_TEST,
-  ESP32_DEBUG) carry it.
+  (ESP32C6_IRRIGATION), the generic 8 MB ESP32 (ESP32_RELEASE, ESP32_TEST,
+  ESP32_DEBUG) and OnOfre C6 (ESP32C6_RELEASE) carry it.
 * tools/check_flavor_symbols.py, which every build of a flavor env runs on its
   ELF (tools/post_extra_script.py): no KNX, PZEM, irrigation scheduler, relay,
   button, OLED or sensor-library symbol may be linked into the HAN image. Its
@@ -349,7 +349,8 @@ class HanFlavorEnvs(unittest.TestCase):
                 self.assertNotIn("NO_IRRIGATION", flags, section)
 
 
-SCHEDULER_CARRIERS = ("env:ESP32C6_IRRIGATION", "env:ESP32_RELEASE", "env:ESP32_TEST", "env:ESP32_DEBUG")
+SCHEDULER_CARRIERS = ("env:ESP32C6_IRRIGATION", "env:ESP32_RELEASE", "env:ESP32_TEST", "env:ESP32_DEBUG",
+                       "env:ESP32C6_RELEASE")
 HAN_CARRIERS = ("env:ESP32C6_EASYHAN_RELEASE",)
 GENERIC_ESP8266_ENVS = ("env:ESP8266_RELEASE", "env:ESP8266_TEST", "env:ESP8266_DEBUG")
 # PZEM moved to OnOfre PZEM. The radars, TMF882x and TOFSense stay out: this
@@ -392,7 +393,7 @@ class GenericEsp8266FlavorEnvs(unittest.TestCase):
         self.assertIn("x-ESP8266-version", constants)
         self.assertNotIn("ESP8266 · Geral", ini["platformio"].get("build_flags", "") + release)
 
-    def test_only_the_rega_and_the_generic_8mb_carry_the_scheduler(self) -> None:
+    def test_only_the_named_images_carry_the_scheduler(self) -> None:
         ini = _ini()
         carriers = sorted(section for section in ini.sections()
                           if "WITH_IRRIGATION" in ini[section].get("build_flags", ""))
@@ -564,8 +565,12 @@ class FlavorSymbolCheck(unittest.TestCase):
 
     def test_no_other_esp32_image_carries_the_scheduler(self) -> None:
         for env in check_flavor_symbols.WITHOUT_IRRIGATION:
-            self.assertEqual(check_flavor_symbols.check(env, ["ConfigOnofre::loop()", "Actuator::loop()"]), [], env)
-            problems = check_flavor_symbols.check(env, ["ConfigOnofre::loop()", "Irrigation::startPendingZones()"])
+            # OnOfre 32 (4 MB) must still link the strip and the boiler.
+            present = ["ConfigOnofre::loop()", "Actuator::loop()"]
+            if env == "ESP32_4M_RELEASE":
+                present += ["ledStripSetup()", "boilerOnEspNowPacket()"]
+            self.assertEqual(check_flavor_symbols.check(env, present), [], env)
+            problems = check_flavor_symbols.check(env, present + ["Irrigation::startPendingZones()"])
             self.assertEqual(len(problems), 1, env)
             self.assertIn("module 'irrigation'", problems[0], env)
             self.assertTrue(check_flavor_symbols.check(env, []), env)
@@ -573,7 +578,8 @@ class FlavorSymbolCheck(unittest.TestCase):
         # an explicit flavor that does not name the scheduler.
         ini = _ini()
         envs = {s[4:] for s in ini.sections() if s.startswith("env:ESP32")}
-        envs -= {"ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG", "ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG"}
+        envs -= {"ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG", "ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG",
+                 "ESP32C6_RELEASE"}
         explicit = {env for env, flavor in check_flavor_symbols.FLAVORS.items()
                     if "irrigation" not in flavor.get("modules", {"irrigation"})
                     or "irrigation" in flavor.get("without", ())}
@@ -583,10 +589,13 @@ class FlavorSymbolCheck(unittest.TestCase):
             self.assertTrue(any("module 'irrigation'" in p for p in problems), env)
 
     def test_the_rega_must_carry_the_scheduler(self) -> None:
-        carried = ["ConfigOnofre::loop()", "Irrigation::startPendingZones()",
-                   "Actuator::changeState()", "ESPKNXIP::__loop_knx()"]
-        for env in ("ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG", "ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG"):
-            self.assertEqual(check_flavor_symbols.check(env, carried), [], env)
+        for env in ("ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG", "ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG",
+                    "ESP32C6_RELEASE"):
+            present = ["ConfigOnofre::loop()", "Irrigation::startPendingZones()",
+                       "Actuator::changeState()", "ESPKNXIP::__loop_knx()"]
+            if env == "ESP32C6_RELEASE":
+                present += ["deyeBleLoop()", "ledStripSetup()", "boilerOnEspNowPacket()"]
+            self.assertEqual(check_flavor_symbols.check(env, present), [], env)
             self.assertTrue(check_flavor_symbols.check(env, ["ConfigOnofre::loop()"]), env)
 
     def test_garden_leaves_energy_out_and_bridge_leaves_the_pzem_out(self) -> None:
