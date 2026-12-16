@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.278] - 2026-12-16
+
 ### Changed
 - Flavor names on the panel (`ONOFRE_FLAVOR_LABEL`): ESP8266 HAN and C3 HAN are **OnOfre Han**, the generic 8 MB ESP32 is **OnOfre 32 (8 MB)**, the generic 4 MB ESP32 is **OnOfre 32 (4 MB)**, the boiler image is **OnOfre Climate**, the SP803E is **OnOfre SP803E LED**, the C3 LED image is **OnOfre LED**, the C6 irrigation image is **OnOfre Garden**, and the Deye image is **OnOfre Bridge**. OnOfre, OnOfre PZEM and Onofre Motor were already named that way. OTA variant strings are unchanged, including `ESP8266` for the generic ESP8266.
 - Onofre Motor (`ESP32_MOTOR_RELEASE`) keeps the motor, KNX, relays and buttons. Energy (PZEM, its OLED, the Deye poller), the sensors, the boiler and room thermostat, the LED strip and the irrigation valves are out. A stored feature of one of those stays in the configuration and shows greyed out.
@@ -27,6 +29,8 @@ All notable changes to this project are documented in this file.
 - Nova imagem OnOfre Han no C6: só o contador HAN e a configuração por Bluetooth, sem ponto de acesso, com 16 MB. Não é o EasyHAN.
 - As outras imagens C6, excepto o EasyHAN, passam a 16 MB. A rega (OnOfre Garden) usava 4 MB e a Bridge usava 8 MB. Uma placa já gravada com a tabela antiga só muda de tabela por USB; a atualização pelo ar substitui a aplicação se ela couber na ranhura que a placa já tem.
 - Nomes no painel: o ESP8266 HAN e o C3 HAN passam a OnOfre Han, a ESP32 de 8 MB a OnOfre 32 (8 MB), a de 4 MB a OnOfre 32 (4 MB), a caldeira a OnOfre Climate, a SP803E a OnOfre SP803E LED, a fita do C3 a OnOfre LED, a rega a OnOfre Garden e o Deye a OnOfre Bridge.
+- O ESP8266 geral passa a chamar-se OnOfre e deixa de trazer o PZEM. O PZEM que já estivesse gravado mantém-se e aparece a cinzento.
+- Nova imagem OnOfre PZEM no ESP8266: relés, KNX, PZEM e o ecrã OLED. Não traz o contador HAN, os outros sensores nem a rega. Uma placa que usava o PZEM na imagem geral não muda sozinha para esta; grava-se por ficheiro ou USB.
 
 ## [9.277] - 2026-12-16
 
