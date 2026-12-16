@@ -93,7 +93,7 @@ class HanCardRendered(unittest.TestCase):
 
     def test_the_current_period_is_marked(self) -> None:
         html = render(tarif=3)
-        self.assertEqual(len(re.findall(r'class="en-p now"><i></i><span>Ponta', html)), 1)
+        self.assertEqual(len(re.findall(r'class="en-p now"><i></i><span>Cheias', html)), 1)
         self.assertEqual(html.count("en-p now"), 1)
 
     def test_the_headline_power_is_not_repeated_in_the_rows(self) -> None:

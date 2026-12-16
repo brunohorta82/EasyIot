@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- Web panel v2, HAN card: the tariff registers were labelled against the E-Redes convention. rate2 (3243 kWh on the reference meter) showed as «Cheias» and rate3 (7160 kWh) as «Ponta»; the «tarif» chip, the current-period highlight and the per-period contracted power (demandControlT2/T3) had the same swap. E-Redes numbers the periods 1 = Vazio, 2 = Ponta, 3 = Cheias (DEF-C44-509; OBIS 1.8.1/1.8.2/1.8.3), and the card now reads them in that order: Vazio, Ponta, Cheias. MQTT keys and the Home Assistant entities (Off Peak / Peak / Middle, unique_ids rate1..rate3) were already right and are unchanged. Pinned by tools/test_han_tariffs.py.
+
 ## [9.273] - 2026-12-16
 
 ### Fixed

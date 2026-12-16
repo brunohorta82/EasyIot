@@ -381,11 +381,15 @@ const ENERGY_FIELDS = [
   { k: "powerImport", n: "importado", u: " kWh", d: 1 },
   { k: "powerExport", n: "exportado", u: " kWh", d: 1 },
   { k: "rate1", n: "vazio", u: " kWh", d: 1 },
-  { k: "rate2", n: "cheias", u: " kWh", d: 1 },
-  { k: "rate3", n: "ponta", u: " kWh", d: 1 },
+  { k: "rate2", n: "ponta", u: " kWh", d: 1 },
+  { k: "rate3", n: "cheias", u: " kWh", d: 1 },
 ];
 
-const TARIFF = { 1: "vazio", 2: "cheias", 3: "ponta" };
+/* The meter's tariff registers follow the E-Redes HAN convention (DEF-C44-509,
+   the same as the display's OBIS codes 1.8.1/1.8.2/1.8.3): rate 1 is Vazio,
+   rate 2 is Ponta and rate 3 is Cheias, and "tarif" (register 0x000B) uses the
+   same numbers. They are shown in that order: Vazio, Ponta, Cheias. */
+const TARIFF = { 1: "vazio", 2: "ponta", 3: "cheias" };
 
 function parseState(state) {
   if (state == null || state === "") return null;
@@ -402,8 +406,8 @@ function parseState(state) {
    raw instantaneous values follow for whoever wants them. */
 const TARIFF_PERIODS = [
   { k: "rate1", n: "Vazio", t: 1 },
-  { k: "rate2", n: "Cheias", t: 2 },
-  { k: "rate3", n: "Ponta", t: 3 },
+  { k: "rate2", n: "Ponta", t: 2 },
+  { k: "rate3", n: "Cheias", t: 3 },
 ];
 
 const ADVANCED_FIELDS = [
