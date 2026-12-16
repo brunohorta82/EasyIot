@@ -167,6 +167,13 @@ class DeyeBleDriverContracts(unittest.TestCase):
         self.assertIn("16MB", env["board_upload.flash_size"])
         self.assertIn("ONOFRE_OTA_VARIANT='\"ESP32-C6-DEYE-8M\"'", env["build_flags"])
         self.assertNotIn("NO_KNX", env["build_flags"])
+        # The PZEM leaves. The OLED was already out and stays out. Both Deye
+        # readers stay: NO_DEYE_SOLARMAN would refuse the Bluetooth reader.
+        self.assertIn("-D NO_PZEM", env["build_flags"])
+        self.assertIn("-D NO_OLED_DISPLAY", env["build_flags"])
+        self.assertNotIn("NO_DEYE_SOLARMAN", env["build_flags"])
+        for name in ("PZEM004T", "PZEM004Tv30", "PZEM-004T-v30", "Adafruit SSD1306"):
+            self.assertIn(name, env["lib_ignore"])
         # Access point (LEGACY_PROVISON stays) and Bluetooth provisioning.
         self.assertIn("-D ONOFRE_PROV_BOTH", env["build_flags"])
         for flag in ("ONOFRE_PROV_STARTS_BT_CONTROLLER", "ONOFRE_PROTOCOMM_NIMBLE_LOCAL",

@@ -266,9 +266,9 @@ class Sp803eDiet(unittest.TestCase):
                   if re.search(r"^\s*-D NO_DEYE_SOLARMAN\b", resolved(m.group(1)), re.M)]
         self.assertEqual(owners, [
             "ESP32C3_HAN", "ESP32C3_LED_DEBUG", "ESP32C3_LED_RELEASE",
-            "ESP32C6_EASYHAN_RELEASE", "ESP32C6_HAN_RELEASE", "ESP32C6_CLIMATE_RELEASE",
-            "ESP32C6_LED_RELEASE", "ESP32_MOTOR_RELEASE", "ESP32_BOILER_RELEASE",
-            "ESP32_SP803E_RELEASE",
+            "ESP32C6_IRRIGATION", "ESP32C6_EASYHAN_RELEASE", "ESP32C6_HAN_RELEASE",
+            "ESP32C6_CLIMATE_RELEASE", "ESP32C6_LED_RELEASE", "ESP32_MOTOR_RELEASE",
+            "ESP32_BOILER_RELEASE", "ESP32_SP803E_RELEASE",
         ])
         # The strip, its audio effects and the board's wiring stay.
         for kept in ("-D LED_STRIP_PIN=16", "-D LED_STRIP_BUTTON_PIN=0", "-D AUDIO_REACTIVE", "-D LED_STRIP_MODE"):

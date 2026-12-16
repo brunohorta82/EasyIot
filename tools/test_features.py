@@ -583,9 +583,99 @@ class FlavorSymbolCheck(unittest.TestCase):
             self.assertTrue(any("module 'irrigation'" in p for p in problems), env)
 
     def test_the_rega_must_carry_the_scheduler(self) -> None:
+        carried = ["ConfigOnofre::loop()", "Irrigation::startPendingZones()",
+                   "Actuator::changeState()", "ESPKNXIP::__loop_knx()"]
         for env in ("ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG", "ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG"):
-            self.assertEqual(check_flavor_symbols.check(env, ["ConfigOnofre::loop()", "Irrigation::startPendingZones()"]), [], env)
+            self.assertEqual(check_flavor_symbols.check(env, carried), [], env)
             self.assertTrue(check_flavor_symbols.check(env, ["ConfigOnofre::loop()"]), env)
+
+    def test_garden_leaves_energy_out_and_bridge_leaves_the_pzem_out(self) -> None:
+        ini = _ini()
+        garden_flags = ini["env:ESP32C6_IRRIGATION"]["build_flags"]
+        for flag in ("-D NO_PZEM", "-D NO_OLED_DISPLAY", "-D NO_DEYE_SOLARMAN",
+                     "-D WITH_IRRIGATION", "-D IRRIGATION_MODE"):
+            self.assertIn(flag, garden_flags)
+        self.assertNotIn("ONOFRE_OTA_VARIANT", garden_flags)
+        self.assertIn("""-D ONOFRE_FLAVOR_LABEL='"OnOfre Garden"'""", garden_flags)
+        self.assertNotIn("DEYE_BLE_SUPPORT", garden_flags)
+        garden_libs = ini["env:ESP32C6_IRRIGATION"]["lib_deps"]
+        self.assertNotIn("PZEM", garden_libs)
+        self.assertNotIn("SSD1306", garden_libs)
+        for name in ("DHT", "DallasTemperature", "NewPing", "Sensirion", "TMF882x", "ld2410", "KNX", "OPENTERM"):
+            self.assertIn(name, garden_libs, name)
+        ignored = ini["env:ESP32C6_IRRIGATION"]["lib_ignore"]
+        for name in ("PZEM004T", "PZEM004Tv30", "PZEM-004T-v30", "Adafruit SSD1306", "Adafruit GFX Library"):
+            self.assertIn(name, ignored, name)
+        # The debug env extends Garden, so it inherits the trim.
+        self.assertEqual(ini["env:ESP32C6_IRRIGATION_DEBUG"]["extends"].strip(), "env:ESP32C6_IRRIGATION")
+        compiler = _compiler()
+        if compiler is not None:
+            program = (
+                '#include "Features.h"\n#include <cstdio>\nint main() {\n'
+                '#ifdef WITH_PZEM\n  std::puts("PZEM");\n#endif\n'
+                '#ifdef WITH_OLED\n  std::puts("OLED");\n#endif\n'
+                '#ifdef WITH_DEYE_SOLARMAN\n  std::puts("DEYE");\n#endif\n'
+                '#ifdef WITH_IRRIGATION\n  std::puts("IRRIGATION");\n#endif\n'
+                '#ifdef WITH_GARDEN_VALVES\n  std::puts("VALVES");\n#endif\n'
+                '#ifdef WITH_ACTUATORS\n  std::puts("ACTUATORS");\n#endif\n'
+                '#ifdef WITH_KNX\n  std::puts("KNX");\n#endif\n'
+                "  return 0;\n}\n"
+            )
+            with tempfile.TemporaryDirectory() as tmp:
+                source = Path(tmp) / "probe.cpp"
+                binary = Path(tmp) / "probe"
+                source.write_text(program, encoding="utf-8")
+                build = subprocess.run(
+                    [compiler, "-std=c++11", "-DESP32", "-DWITH_IRRIGATION", "-DNO_PZEM",
+                     "-DNO_OLED_DISPLAY", "-DNO_DEYE_SOLARMAN", "-I", str(ROOT / "include"),
+                     str(source), "-o", str(binary)],
+                    capture_output=True, text=True)
+                self.assertEqual(build.returncode, 0, build.stderr)
+                out = subprocess.run([str(binary)], check=True, capture_output=True, text=True).stdout.split()
+            self.assertEqual(out, ["IRRIGATION", "VALVES", "ACTUATORS", "KNX"])
+
+        bridge_flags = ini["env:ESP32C6_DEYE_8M"]["build_flags"]
+        self.assertIn("-D NO_PZEM", bridge_flags)
+        self.assertIn("-D NO_OLED_DISPLAY", bridge_flags)
+        self.assertNotIn("NO_DEYE_SOLARMAN", bridge_flags)
+        self.assertIn("""-D ONOFRE_OTA_VARIANT='"ESP32-C6-DEYE-8M"'""", bridge_flags)
+        self.assertIn("${deye_ble.build_flags}", bridge_flags)
+        self.assertIn("-D ONOFRE_PROV_BOTH", bridge_flags)
+        bridge_ignored = ini["env:ESP32C6_DEYE_8M"]["lib_ignore"]
+        for name in ("PZEM004T", "PZEM004Tv30", "PZEM-004T-v30", "Adafruit SSD1306",
+                     "Adafruit GFX Library", "ESPAsyncTCP"):
+            self.assertIn(name, bridge_ignored, name)
+
+        garden = ["ConfigOnofre::loop()", "Irrigation::startPendingZones()",
+                  "Actuator::changeState()", "ESPKNXIP::__loop_knx()"]
+        for env in ("ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG"):
+            self.assertEqual(check_flavor_symbols.check(env, garden), [], env)
+            for leak, module in (("PZEM004Tv30::voltage()", "pzem"),
+                                 ("Adafruit_SSD1306::display()", "oled"),
+                                 ("Adafruit_GFX::drawPixel(short, short, unsigned short)", "oled"),
+                                 ("Sensor::deyeSolarmanLoop()", "deye_solarman"),
+                                 ("deye::startPoll(char const*)", "deye_solarman"),
+                                 ("deyeble::startPoll(unsigned int)", "deye_ble"),
+                                 ("Sensor::deyeBleLoop()", "deye_ble")):
+                problems = check_flavor_symbols.check(env, garden + [leak])
+                self.assertTrue(any(f"module '{module}'" in problem for problem in problems), (env, leak, problems))
+        # The generic 8 MB image still carries energy. This trim is Garden only.
+        self.assertEqual(
+            check_flavor_symbols.check("ESP32_RELEASE", garden + ["PZEM004Tv30::voltage()", "Sensor::deyeSolarmanLoop()"]),
+            [])
+
+        bridge = ["ConfigOnofre::loop()", "ESPKNXIP::__loop_knx()",
+                  "Sensor::deyeBleLoop()", "deyeble::startPoll()", "Sensor::deyeSolarmanLoop()"]
+        self.assertEqual(check_flavor_symbols.check("ESP32C6_DEYE_8M", bridge), [])
+        for leak, module in (("PZEM004Tv30::voltage()", "pzem"),
+                             ("Adafruit_SSD1306::display()", "oled")):
+            problems = check_flavor_symbols.check("ESP32C6_DEYE_8M", bridge + [leak])
+            self.assertTrue(any(f"module '{module}'" in problem for problem in problems), leak)
+        # Dropping either Deye reader fails the image.
+        self.assertTrue(check_flavor_symbols.check(
+            "ESP32C6_DEYE_8M", ["ConfigOnofre::loop()", "ESPKNXIP::__loop_knx()", "Sensor::deyeSolarmanLoop()"]))
+        self.assertTrue(check_flavor_symbols.check(
+            "ESP32C6_DEYE_8M", ["ConfigOnofre::loop()", "ESPKNXIP::__loop_knx()", "deyeble::startPoll()"]))
 
     def test_a_locally_built_han_image(self) -> None:
         build = ROOT / ".pio" / "build" / "ESP8266-HAN_RELEASE"
