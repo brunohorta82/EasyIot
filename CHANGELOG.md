@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- The «Inversor Deye» screen no longer replaces Início on the OnOfre 32 (8 MB) and the OnOfre C6. Those images carry the Bluetooth inverter reader, and the firmware listed the Deye screen whenever the reader was built in, so every device on them (a garage gate, a PZEM board) opened on an empty «Inversor Deye, por configurar» page with no way to its accessories. The screen now shows from the first boot only on the Deye bridge builds (`DEYE_BRIDGE_BUILD`); on the other images it shows once an inverter is set up, like the LED strip and the boiler.
+
 ## [9.280] - 2026-12-16
 
 ### Added

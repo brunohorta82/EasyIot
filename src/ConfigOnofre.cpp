@@ -3704,7 +3704,11 @@ uint8_t flavorUiMask()
   mask |= kFlavorUiIrrigation;
 #endif
 #ifdef WITH_DEYE_SOLARMAN
-#ifdef DEYE_BLE_SUPPORT
+#if defined(DEYE_BLE_SUPPORT) && defined(DEYE_BRIDGE_BUILD)
+  // Only the Deye bridge build exists for the inverter: its screen shows before one is set
+  // up. A general image that merely carries the Bluetooth reader (OnOfre 32, OnOfre C6) shows
+  // it once an inverter exists (below), or the generic Início would be replaced by an empty
+  // «Inversor Deye» page on every device, a gate or a PZEM board included.
   mask |= kFlavorUiDeye;
 #endif
   for (const auto &s : config.sensors)
