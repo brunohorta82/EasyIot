@@ -21,8 +21,7 @@
 #include "HanOnofre.hpp"
 #include "HanLink.h"
 #include "HanPace.h"
-// The ESP8266 HAN board reads its own SHT4x for the meter's report.
-#if defined(WITH_SENSORS_I2C) || (defined(ESP8266) && defined(WITH_HAN))
+#ifdef WITH_SHT4X
 #include <SensirionI2cSht4x.h>
 #endif
 #ifdef WITH_SENSORS_I2C
@@ -1262,7 +1261,7 @@ void Sensor::loop()
   }
   break;
 #endif
-#ifdef WITH_SENSORS_I2C
+#ifdef WITH_SHT4X
   case SHT4X:
   {
 
@@ -1297,6 +1296,8 @@ void Sensor::loop()
     }
   }
   break;
+#endif
+#ifdef WITH_SENSORS_I2C
   case LTR303X:
   {
     if (lastRead + delayRead < millis())
@@ -1449,14 +1450,10 @@ void Sensor::loop()
 
 #ifdef ESP8266
     static SoftwareSerial softwareSerial = SoftwareSerial(inputs[1], inputs[0]);
-    static SensirionI2cSht4x sensor;
 
     if (!isInitialized())
     {
       modbus = new ModbusMaster();
-      Wire.begin(DefaultPins::SDA, DefaultPins::SCL);
-      sensor.begin(Wire, Discovery::I2C_SHT4X_ADDRESS);
-      sensor.softReset();
       softwareSerial.begin(9600, SWSERIAL_8N1);
       modbus->begin(1, softwareSerial);
 #ifdef HAN_METER_AUTODETECT
@@ -1563,15 +1560,6 @@ void Sensor::loop()
       // Who made the meter, once it has said so. Never there before that.
       if (hanPacer.meter.known())
         obj[F("meter")] = hanMeterName(hanPacer.meter.code);
-#ifdef ESP8266
-      float temperature = 0.0;
-      float humidity = 0.0;
-      if (!sensor.measureLowestPrecision(temperature, humidity))
-      {
-        obj["temperature"] = round(temperature);
-        obj["humidity"] = round(humidity);
-      }
-#endif
       serializeJson(obj, state);
       doc.clear();
       notifyState();

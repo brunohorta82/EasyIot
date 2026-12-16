@@ -38,6 +38,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # The images that carry the scheduler; every other env leaves it out.
 CARRIERS = {"ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG", "ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG"}
+# The images that carry the HAN reader. Every other env leaves it out.
+HAN_IMAGES = {"ESP8266-HAN_RELEASE", "ESP8266-HAN_DEBUG", "ESP32C3_HAN", "ESP32C6_EASYHAN_RELEASE"}
 
 
 def _read(*parts: str) -> str:
@@ -113,6 +115,7 @@ class EveryEnvAgainstFeaturesH(unittest.TestCase):
                     self.assertEqual(build.returncode, 0, build.stderr)
                     modules = subprocess.run([str(binary)], capture_output=True, text=True).stdout.split()
                     self.assertEqual("IRRIGATION" in modules, env in CARRIERS, modules)
+                    self.assertEqual("HAN" in modules, env in HAN_IMAGES, modules)
                     if env in CARRIERS:
                         self.assertIn("ACTUATORS", modules)
                     # The generic ESP8266 has neither the HAN reader nor the

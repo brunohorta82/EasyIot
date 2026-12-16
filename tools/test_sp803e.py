@@ -249,12 +249,12 @@ class Sp803eDiet(unittest.TestCase):
         for module in LEFT_OUT:
             self.assertIn("-D NO_" + module, own, module)
         self.assertIn("-D BOILER_SUPPORT", lines(section["build_unflags"]))
-        # Only this env says NO_DEYE_SOLARMAN, so no other image moves (the
-        # boiler's own image carries the poller since 16 Dec 2026).
+        # NO_DEYE_SOLARMAN: this strip, and the C3 HAN image (HAN reader only).
+        # The boiler's own image carries the poller (16 Dec 2026).
         ini = (ROOT / "platformio.ini").read_text(encoding="utf-8")
         owners = [m.group(1) for m in re.finditer(r"^\[env:([^\]]+)\]", ini, re.M)
                   if re.search(r"^\s*-D NO_DEYE_SOLARMAN\b", ini[m.end():].split("\n[", 1)[0], re.M)]
-        self.assertEqual(owners, ["ESP32_SP803E_RELEASE"])
+        self.assertEqual(owners, ["ESP32C3_HAN", "ESP32_SP803E_RELEASE"])
         # The strip, its audio effects and the board's wiring stay.
         for kept in ("-D LED_STRIP_PIN=16", "-D LED_STRIP_BUTTON_PIN=0", "-D AUDIO_REACTIVE", "-D LED_STRIP_MODE"):
             self.assertIn(kept, own)
@@ -272,7 +272,7 @@ class Sp803eDiet(unittest.TestCase):
                         "Button2", "JustWifi", "ESP KNX IP Library"):
             self.assertIn(library, deps, library)
 
-    def test_features_h_gives_this_env_the_actuators_knx_and_han_only(self) -> None:
+    def test_features_h_gives_this_env_the_actuators_and_knx_only(self) -> None:
         cxx = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
         if cxx is None:
             self.skipTest("no C++ compiler")
@@ -290,7 +290,7 @@ class Sp803eDiet(unittest.TestCase):
             subprocess.run([cxx, "-std=c++11", *defines, "-I", str(ROOT / "include"), str(src), "-o", str(exe)],
                            check=True, capture_output=True)
             out = subprocess.run([str(exe)], check=True, capture_output=True, text=True).stdout.split()
-        self.assertEqual(out, ["ACTUATORS", "KNX", "HAN"])
+        self.assertEqual(out, ["ACTUATORS", "KNX"])
 
     def test_the_deye_poller_is_on_everywhere_else(self) -> None:
         cxx = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")

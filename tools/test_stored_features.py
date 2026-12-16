@@ -5,9 +5,10 @@ Two parts:
 
 * tools/test_stored_features.cpp, built three times with the host compiler
   against the real support switches lifted out of include/Sensors.h and
-  src/ConfigOnofre.cpp, under include/Features.h: as the ESP8266 image with
-  every module, as one without the HAN reader (-DNO_HAN), and as the
-  ESP8266-HAN image (FEATURES_EXPLICIT + WITH_HAN: no relays, no DHT). A build
+  src/ConfigOnofre.cpp, under include/Features.h: as an ESP8266 image with
+  every legacy module plus the HAN reader (-DWITH_HAN), as one without the
+  reader (the reader is opt-in), and as the ESP8266-HAN image
+  (FEATURES_EXPLICIT + WITH_HAN: no relays, no DHT). A build
   without a module loads, edits and saves a configuration that uses it; the
   build with every module then reads that saved file back and must run it
   again, unchanged.
@@ -104,8 +105,8 @@ class StoredFeaturesHostTest(unittest.TestCase):
             Path(tmp, "sensor_support.h").write_text(support_header(), encoding="utf-8")
             saved = Path(tmp) / "saved.json"
             binaries = {}
-            for name, defines in (("with_han", ["-DESP8266"]),
-                                  ("without_han", ["-DESP8266", "-DNO_HAN"]),
+            for name, defines in (("with_han", ["-DESP8266", "-DWITH_HAN"]),
+                                  ("without_han", ["-DESP8266"]),
                                   ("han_image", ["-DESP8266", "-DFEATURES_EXPLICIT", "-DWITH_HAN"])):
                 binary = Path(tmp) / name
                 base = [
@@ -166,6 +167,8 @@ class StoredFeaturesHostTest(unittest.TestCase):
             binaries = {}
             for name, defines in (("esp8266", ["-DESP8266"]),
                                   ("han_image", ["-DESP8266", "-DFEATURES_EXPLICIT", "-DWITH_HAN"])):
+                # The generic image has no HAN reader. The first test's
+                # "with_han" build is the one that still runs a stored meter.
                 binary = Path(tmp) / name
                 build = subprocess.run(
                     [compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror", "-O1", *defines,
@@ -184,11 +187,12 @@ class StoredFeaturesHostTest(unittest.TestCase):
             self.assertIn('"id":"123luz7"', text)
             self.assertIn('"id":"123dht122"', text)
 
-            # Moved to the ESP8266 image («Atualizar por ficheiro»): all run.
+            # Moved to the generic ESP8266 image: the light and the DHT run.
+            # The meter stays stored; that image does not carry the reader.
             run = subprocess.run([str(binaries["esp8266"]), "--read-back", str(saved)],
                                  capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-            self.assertIn("moving back: meter, light and DHT run", run.stdout)
+            self.assertIn("moving back: meter kept, light and DHT run", run.stdout)
 
             # A backup taken on the HAN image restores on either.
             copy = Path(tmp) / "backup.json"

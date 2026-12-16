@@ -5,8 +5,8 @@
 // Sensor::isSupportedOnCurrentTarget() lifted out of include/Sensors.h and the
 // real supportedActuatorDriver() lifted out of src/ConfigOnofre.cpp, both under
 // include/Features.h:
-//   * as the ESP8266 image, with every module;
-//   * as one without the HAN reader (-DNO_HAN);
+//   * as an ESP8266 image with every legacy module plus the reader (-DWITH_HAN);
+//   * as one without the HAN reader (the reader is opt-in, so it is not named);
 //   * as the ESP8266-HAN image (-DFEATURES_EXPLICIT -DWITH_HAN): the HAN reader
 //     and nothing else, so no relays and no DHT.
 // A build without a module writes the configuration it would save; the build
@@ -454,17 +454,18 @@ static void restoring(const char *path)
 
 static void movingBack(const char *path)
 {
-  // Read what the build without HAN saved: the meter runs again, unchanged.
+  // Read what the other build saved. The meter runs only where the reader is
+  // in the image; a generic ESP8266 keeps it and runs the light and the DHT.
   const std::string saved = readFile(path);
   CHECK(!saved.empty());
   const Loaded loaded = load(saved);
-  CHECK(hasRaw(loaded.running, kHan));
+  CHECK(hasRaw(loaded.running, kHan) == kHanBuilt);
   CHECK(hasRaw(loaded.running, kDht));
   CHECK(hasId(loaded.running, "123luz7"));
   // A light the other build could not run comes back exactly as it was stored.
   if (saved.find("Luz da sala") == std::string::npos)
     CHECK(hasRaw(loaded.running, kRelay));
-  std::printf("moving back: meter, light and DHT run\n");
+  std::printf("moving back: meter %s, light and DHT run\n", kHanBuilt ? "runs" : "kept");
 }
 
 int main(int argc, char **argv)

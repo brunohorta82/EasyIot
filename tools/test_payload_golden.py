@@ -96,10 +96,12 @@ class PayloadGolden(unittest.TestCase):
                                     "stored configuration", "Home Assistant discovery", "device topics",
                                     "staged restore (result 0)"])
         # One discovery message per feature and entity, all under homeassistant/.
+        # The drivers this chip refuses (TMF882x, LD2410, LD2420, LD2412, TOFSENSE)
+        # are no longer in the image, so they are not announced.
         configs = re.findall(r"^PUBLISH (homeassistant/\S+/config)$", expected, re.MULTILINE)
-        self.assertGreaterEqual(len(configs), 50)
-        for driver in ("DHT_22", "DS18B20", "PIR", "PZEM_004T_V03", "LTR303", "SHT4X", "TMF882X", "HCSR04",
-                       "LD2410", "LD2420", "LD2412", "LDC1612", "TOFSENSE"):
+        self.assertGreaterEqual(len(configs), 40)
+        for driver in ("DHT_22", "DS18B20", "PIR", "PZEM_004T_V03", "LTR303", "SHT4X", "HCSR04",
+                       "LDC1612"):
             self.assertIn(f'"driver":"{driver}"', expected, driver)
 
 
