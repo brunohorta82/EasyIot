@@ -51,6 +51,9 @@ EXTRA_SYMBOLS: dict[str, str] = {
     "boiler": r"\bboiler[A-Z]|BoilerConfig|\bespNow[A-Z]|RoomThermostat|\bthermostat[A-Z]|OpenTherm",
     "deye_solarman": r"\bdeye::|\bsolarman::|DeyeSolarman|prepareDeyeSolarman|removeDeyeFromHomeAssistant"
                      r"|Sensor::publishDeyeState|Sensor::deyeSolarmanLoop",
+    # The Bluetooth reader (DEYE_BLE_SUPPORT). It shares the Wi-Fi poller's
+    # types, so an image that names NO_DEYE_SOLARMAN cannot carry it either.
+    "deye_ble": r"\bdeyeble::|Sensor::deyeBleLoop",
     # The Onofre Motor (ONOFRE_MOTOR): its driver and its state machine.
     "motor": r"\bonofreMotor[A-Z]|\bmotorlogic::",
     # The addressable strip, and the SHT4x the HAN boards no longer carry.
@@ -86,11 +89,12 @@ FLAVORS: dict[str, dict[str, object]] = {
         "without": {"sht4x"},
         "required": [r"\bActuator::", r"ESPKNXIP::", r"PZEM004T", r"Adafruit_SSD1306"],
     },
-    # The images that run the scheduler: the OnOfre Rega and the generic 8 MB
-    # ESP32 (Bruno, 16 Dec 2026). The HAN reader is not one of them.
+    # OnOfre Garden runs the scheduler (as the generic 8 MB ESP32 does) and
+    # leaves energy out: the PZEM, its OLED, and both Deye readers. The
+    # Bluetooth reader was never in this image (Bruno, 16 Dec 2026).
     "ESP32C6_IRRIGATION": {
-        "without": {"han"},
-        "required": [IRRIGATION_SCHEDULER],
+        "without": {"han", "pzem", "oled", "deye_solarman", "deye_ble"},
+        "required": [IRRIGATION_SCHEDULER, r"\bActuator::", r"ESPKNXIP::"],
     },
 }
 # M5Stack Unit C6L: base + water meter (Bruno, 11 Dec 2026).
@@ -180,10 +184,12 @@ FLAVORS["ESP32C3_LED_RELEASE"] = _LED
 FLAVORS["ESP32C3_LED_DEBUG"] = _LED
 FLAVORS["ESP32C6_LED_RELEASE"] = _LED
 
-# OnOfre Bridge: KNX is back, the Deye reader stays, the scheduler does not.
+# OnOfre Bridge: KNX is back, both Deye readers stay, the scheduler does not.
+# The PZEM is out, and the PZEM OLED stays out (Bruno, 16 Dec 2026).
 FLAVORS["ESP32C6_DEYE_8M"] = {
-    "without": {"irrigation", "motor", "han"},
-    "required": [BASE_SYMBOL, r"ESPKNXIP::", r"\bdeyeBleLoop\b|deyeble::"],
+    "without": {"irrigation", "motor", "han", "pzem", "oled"},
+    "required": [BASE_SYMBOL, r"ESPKNXIP::", r"\bdeyeBleLoop\b|deyeble::",
+                 r"Sensor::deyeSolarmanLoop"],
 }
 
 def find_nm(elf: str) -> str:
