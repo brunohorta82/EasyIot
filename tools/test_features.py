@@ -349,8 +349,7 @@ class HanFlavorEnvs(unittest.TestCase):
                 self.assertNotIn("NO_IRRIGATION", flags, section)
 
 
-SCHEDULER_CARRIERS = ("env:ESP32C6_IRRIGATION", "env:ESP32_RELEASE", "env:ESP32_TEST", "env:ESP32_DEBUG",
-                       "env:ESP32C6_RELEASE")
+SCHEDULER_CARRIERS = ("env:ESP32C6_IRRIGATION",)
 HAN_CARRIERS = ("env:ESP32C6_EASYHAN_RELEASE",)
 GENERIC_ESP8266_ENVS = ("env:ESP8266_RELEASE", "env:ESP8266_TEST", "env:ESP8266_DEBUG")
 # PZEM moved to OnOfre PZEM. The radars, TMF882x and TOFSense stay out: this

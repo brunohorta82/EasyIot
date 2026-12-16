@@ -20,9 +20,9 @@ import firmware_source
 ROOT = Path(__file__).resolve().parent.parent
 
 # Modules Features.h turns on for a legacy ESP32 image with no NO_* flag,
-# plus the irrigation scheduler the 8 MB image and OnOfre C6 name.
+# (no irrigation scheduler: only the OnOfre Rega carries it).
 EIGHT_MB_MODULES = (
-    "ACTUATORS", "KNX", "IRRIGATION", "OLED", "PZEM", "SENSORS_BASIC", "SENSORS_I2C",
+    "ACTUATORS", "KNX", "OLED", "PZEM", "SENSORS_BASIC", "SENSORS_I2C",
     "PRESENCE_LD", "LD2410", "TMF882X", "WATER_METER", "TOFSENSE", "GARDEN_VALVES",
     "DEYE_SOLARMAN", "PANEL_HEAT", "SHT4X",
 )
@@ -100,7 +100,7 @@ class OnOfreC6(unittest.TestCase):
         self.assertIn("16MB", env["board_upload.flash_size"])
         self.assertIn("""-D ONOFRE_FLAVOR_LABEL='"OnOfre C6"'""", flags)
         self.assertIn("""-D ONOFRE_OTA_VARIANT='"ESP32-C6-ONOFRE"'""", flags)
-        self.assertIn("-D WITH_IRRIGATION", flags)
+        self.assertNotIn("WITH_IRRIGATION", flags)
         self.assertIn("-D LED_STRIP", flags)
         self.assertIn("-D BOILER_SUPPORT", flags)
         self.assertIn("-D ONOFRE_PROV_BOTH", flags)

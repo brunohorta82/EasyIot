@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- The irrigation scheduler is only in the OnOfre Rega image again. The generic OnOfre 32 (8 MB) and the OnOfre C6 carried it in 9.279, so every device on them (a garage gate, a PZEM board) showed an empty «Rega» screen in the local panel. A stored program is kept in the configuration and does not run.
+
 ## [9.279] - 2026-12-16
 
 ### Changed
