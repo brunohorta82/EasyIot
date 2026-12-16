@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- OnOfre Garden (`ESP32C6_IRRIGATION`, and `ESP32C6_IRRIGATION_DEBUG`, which extends it) no longer carries energy: the PZEM-004T v1 and v3, the PZEM OLED, and the Deye inverter poller over Wi-Fi. The Bluetooth reader was never in this image, and the HAN reader was already out. The irrigation scheduler, garden valves, relays, KNX and the sensors stay. The OTA variant stays `ESP32-C6`. A stored energy feature is kept and shown greyed out.
+- OnOfre Bridge (`ESP32C6_DEYE_8M`) no longer carries the PZEM. The PZEM OLED stays out (`NO_OLED_DISPLAY`). Both Deye readers (Wi-Fi Solarman and Bluetooth), KNX, and both ways of setting up Wi-Fi stay. The OTA variant stays `ESP32-C6-DEYE-8M`. A stored PZEM is kept and shown greyed out.
+
+### Para testers
+- OnOfre Garden: deixa de trazer energia (contador PZEM, o ecrã OLED do PZEM e o inversor Deye por Wi-Fi). A rega programada, as válvulas, os relés, o KNX e os sensores ficam. O que já estava gravado de energia mantém-se e aparece a cinzento. A atualização continua a ser a mesma (`ESP32-C6`).
+- OnOfre Bridge: deixa de trazer o PZEM. O inversor Deye (por Wi-Fi e por Bluetooth), o KNX, o ponto de acesso e a configuração do Wi-Fi por Bluetooth ficam. O ecrã OLED continua de fora. Um PZEM já gravado mantém-se e aparece a cinzento. A atualização continua a ser `ESP32-C6-DEYE-8M`.
+
 ## [9.278] - 2026-12-16
 
 ### Changed
