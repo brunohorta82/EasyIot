@@ -249,12 +249,12 @@ class Sp803eDiet(unittest.TestCase):
         for module in LEFT_OUT:
             self.assertIn("-D NO_" + module, own, module)
         self.assertIn("-D BOILER_SUPPORT", lines(section["build_unflags"]))
-        # Only this env and the boiler's own image (ESP32_BOILER_RELEASE) say
-        # NO_DEYE_SOLARMAN, so no other image moves.
+        # Only this env says NO_DEYE_SOLARMAN, so no other image moves (the
+        # boiler's own image carries the poller since 16 Dec 2026).
         ini = (ROOT / "platformio.ini").read_text(encoding="utf-8")
         owners = [m.group(1) for m in re.finditer(r"^\[env:([^\]]+)\]", ini, re.M)
                   if re.search(r"^\s*-D NO_DEYE_SOLARMAN\b", ini[m.end():].split("\n[", 1)[0], re.M)]
-        self.assertEqual(owners, ["ESP32_BOILER_RELEASE", "ESP32_SP803E_RELEASE"])
+        self.assertEqual(owners, ["ESP32_SP803E_RELEASE"])
         # The strip, its audio effects and the board's wiring stay.
         for kept in ("-D LED_STRIP_PIN=16", "-D LED_STRIP_BUTTON_PIN=0", "-D AUDIO_REACTIVE", "-D LED_STRIP_MODE"):
             self.assertIn(kept, own)

@@ -20,11 +20,25 @@ Início genérico, e a API da caldeira (`/boilerstate`, `/boiler/set`, `/schedul
 
 ## O que a imagem leva
 
-- Leva: relés, KNX, sensores DS18B20/DHT (as sondas da caldeira), SHT4x (o termóstato), caldeira, termóstato e o
-  horário semanal (#255).
-- Fica de fora, para ter margem: fita LED, leitor Deye, radares (LD24xx), sensores de tempo de voo (TMF882x,
-  TOFSense), contador de água, PZEM e o respetivo OLED, e o agendador de rega.
+- Leva: relés, KNX, sensores DS18B20/DHT (as sondas da caldeira), SHT4x (o termóstato), caldeira, termóstato, o
+  horário semanal (#255) e o leitor do inversor Deye por Wi-Fi (logger Solarman, por IP), com o ecrã «Inversor».
+- Fica de fora, para ter margem: fita LED, leitor Deye por Bluetooth, radares (LD24xx), sensores de tempo de voo
+  (TMF882x, TOFSense), contador de água, PZEM e o respetivo OLED, e o agendador de rega.
+- O leitor Deye por IP ocupa cerca de 26 KB: a imagem fica com cerca de 238 KiB livres no slot OTA (9.274: 263 KiB),
+  bem acima dos 32 KiB exigidos.
 - `tools/check_flavor_symbols.py` confirma isto no ELF de cada build.
+
+## Ler um inversor Deye na placa da caldeira
+
+Uma casa com inversor Deye não precisa de outra placa para o ler: a da caldeira (ou do termóstato) lê o logger
+Solarman pela rede local.
+
+1. No painel da placa, **Funções › Adicionar › Sensores › «Inversor Deye (por IP)»**. Não usa pinos.
+2. Indicar o IP do logger Solarman e o número de série dele (está na etiqueta do logger), e guardar.
+3. Aparece o separador **«Inversor»** ao lado de «Caldeira» / «Clima». O inversor segue também para o CloudIO, as
+   apps e o Home Assistant, como nas outras imagens.
+
+O leitor por Bluetooth (WiBLE) não existe nesta imagem.
 
 ## Passar uma placa de 4 MB que já tem caldeira para `ESP32-BOILER`
 
