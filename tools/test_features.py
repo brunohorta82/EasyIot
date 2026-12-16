@@ -10,9 +10,11 @@ carries the base and the HAN reader only.
   add one; /config, the panel and the symbol check name the same modules.
 * platformio.ini: the ESP8266-HAN envs are FEATURES_EXPLICIT with WITH_HAN only,
   and link none of the other modules' libraries. The generic ESP8266 envs are
-  FEATURES_EXPLICIT with every module but HAN, OLED and the irrigation scheduler.
+  FEATURES_EXPLICIT with every module but HAN, OLED, the irrigation scheduler
+  and the drivers this chip refuses (TMF882X, LD2410, LD2420, LD2412, TOFSENSE).
 * The irrigation scheduler is opt-in everywhere: only the OnOfre Rega
-  (ESP32C6_IRRIGATION) carries it.
+  (ESP32C6_IRRIGATION) and the generic 8 MB ESP32 (ESP32_RELEASE, ESP32_TEST,
+  ESP32_DEBUG) carry it.
 * tools/check_flavor_symbols.py, which every build of a flavor env runs on its
   ELF (tools/post_extra_script.py): no KNX, PZEM, irrigation scheduler, relay,
   button, OLED or sensor-library symbol may be linked into the HAN image. Its
@@ -91,24 +93,37 @@ class FeaturesHeaderOnTheHost(unittest.TestCase):
                 return build
             return subprocess.run([str(binary)], capture_output=True, text=True)
 
-    def test_legacy_envs_keep_every_module_but_the_irrigation_scheduler(self) -> None:
+    def test_legacy_envs_keep_every_module_but_han_and_the_scheduler(self) -> None:
         run = self.probe()
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertEqual(run.stdout.split(), [m for m in MODULES if m != "IRRIGATION"])
+        self.assertEqual(run.stdout.split(), [m for m in MODULES if m not in ("HAN", "IRRIGATION")])
 
     def test_a_legacy_no_flag_still_leaves_its_module_out(self) -> None:
         for module in MODULES:
-            if module == "IRRIGATION":
+            if module in ("IRRIGATION", "HAN"):
                 continue
             flag = LEGACY_FLAGS.get(module, "NO_" + module)
             run = self.probe("-D" + flag)
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertNotIn(module, run.stdout.split(), flag)
-            self.assertEqual(len(run.stdout.split()), len(MODULES) - 2, flag)
+            self.assertEqual(len(run.stdout.split()), len(MODULES) - 3, flag)
+
+    def test_the_han_reader_is_opt_in_everywhere(self) -> None:
+        run = self.probe("-DWITH_HAN", "-DHAN_MODE")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("HAN", run.stdout.split())
+        run = self.probe("-DHAN_MODE")
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("HAN_MODE needs the HAN reader", run.stderr)
+        run = self.probe("-DNO_HAN")
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("opt-in", run.stderr)
 
     def test_the_irrigation_scheduler_is_opt_in_everywhere(self) -> None:
         run = self.probe("-DWITH_IRRIGATION")
         self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout.split(), [m for m in MODULES if m != "HAN"])
+        run = self.probe("-DWITH_IRRIGATION", "-DWITH_HAN")
         self.assertEqual(run.stdout.split(), MODULES)
         run = self.probe("-DWITH_IRRIGATION", "-DIRRIGATION_MODE")
         self.assertEqual(run.returncode, 0, run.stderr)
@@ -128,7 +143,7 @@ class FeaturesHeaderOnTheHost(unittest.TestCase):
         run = self.probe(*[flag.replace(" ", "") for flag in _lines(_ini()["flavor_esp8266_pzem"]["build_flags"])
                            if flag.startswith("-D WITH_") or flag == "-D FEATURES_EXPLICIT"])
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertEqual(run.stdout.split(), ["ACTUATORS", "OLED", "PZEM"])
+        self.assertEqual(run.stdout.split(), ["ACTUATORS", "KNX", "OLED", "PZEM"])
 
     def test_the_han_flavor_has_the_han_reader_only(self) -> None:
         run = self.probe("-DFEATURES_EXPLICIT", "-DWITH_HAN", "-DHAN_MODE")
@@ -204,7 +219,8 @@ class FeatureSourceContracts(unittest.TestCase):
                                                    "WINDOW", "DS18B20", "HCSR04"]),
                                 ("PZEM", ["PZEM_004T_V03", "PZEM_004T_V01"]),
                                 ("HAN", ["HAN"]),
-                                ("SENSORS_I2C", ["LTR303X", "SHT4X"]),
+                                ("SENSORS_I2C", ["LTR303X"]),
+                                ("SHT4X", ["SHT4X"]),
                                 ("PRESENCE_LD", ["LD2420", "LD2412"]),
                                 ("LD2410", ["LD2410"]),
                                 ("TMF882X", ["TMF882X"]),
@@ -214,7 +230,8 @@ class FeatureSourceContracts(unittest.TestCase):
                 case = switch.index(f"case {driver}:")
                 opened = switch[:case].rfind("#ifdef ")
                 guard = switch[opened:switch.index("\n", opened)]
-                self.assertEqual(guard, f"#ifdef WITH_{module}", driver)
+                expected = "#ifdef WITH_SHT4X" if module == "SHT4X" else f"#ifdef WITH_{module}"
+                self.assertEqual(guard, expected, driver)
                 self.assertNotIn("#endif", switch[opened:case], driver)
 
     def test_config_the_panel_and_the_symbol_check_name_the_same_modules(self) -> None:
@@ -285,7 +302,7 @@ class HanFlavorEnvs(unittest.TestCase):
         explicit = ("flavor_esp8266_han", "env:ESP8266-HAN_RELEASE", "env:ESP8266-HAN_DEBUG",
                     "flavor_esp8266", "flavor_esp8266_pzem", "env:ESP8266-PZEM_RELEASE",
                     "env:ESP8266-PZEM_DEBUG", "flavor_unitc6l_water", "env:ESP32C6_UNITC6L_WATER",
-                    "env:ESP32C6_UNITC6L_WATER_DEBUG") + GENERIC_ESP8266_ENVS
+                    "env:ESP32C6_UNITC6L_WATER_DEBUG", "env:ESP32C3_HAN") + GENERIC_ESP8266_ENVS
         for section in ini.sections():
             if section in explicit:
                 continue
@@ -293,18 +310,21 @@ class HanFlavorEnvs(unittest.TestCase):
                 self.assertNotIn("FEATURES_EXPLICIT", ini[section].get(key, ""), section)
                 flags = ini[section].get(key, "")
                 # The Rega names the scheduler, which no legacy env gets by default.
-                if section == "env:ESP32C6_IRRIGATION" and key == "build_flags":
+                if section in SCHEDULER_CARRIERS and key == "build_flags":
                     flags = flags.replace("-D WITH_IRRIGATION", "")
+                if section in HAN_CARRIERS and key == "build_flags":
+                    flags = flags.replace("-D WITH_HAN", "")
                 self.assertNotIn("WITH_", flags, section)
                 self.assertNotIn("NO_IRRIGATION", flags, section)
 
 
+SCHEDULER_CARRIERS = ("env:ESP32C6_IRRIGATION", "env:ESP32_RELEASE", "env:ESP32_TEST", "env:ESP32_DEBUG")
+HAN_CARRIERS = ("env:ESP32C6_EASYHAN_RELEASE",)
 GENERIC_ESP8266_ENVS = ("env:ESP8266_RELEASE", "env:ESP8266_TEST", "env:ESP8266_DEBUG")
-# The radars, TMF882x and TOFSense compile on other chips. On this one they are
-# refused (Sensors.h) and are not part of the image, so the panel does not offer them.
-# LD2420 and LD2412 (PRESENCE_LD) run here at 115200. LD2410, TMF882x and
-# TOFSense do not: baud or static RAM (Sensors.h).
-GENERIC_ESP8266_LEFT_OUT = ("HAN", "OLED", "IRRIGATION", "PZEM", "LD2410", "TMF882X", "TOFSENSE")
+# PZEM moved to OnOfre PZEM. The radars, TMF882x and TOFSense stay out: this
+# chip refuses them (Sensors.h) and 9.277 stopped compiling them here.
+GENERIC_ESP8266_LEFT_OUT = ("HAN", "OLED", "IRRIGATION", "PZEM", "PRESENCE_LD", "LD2410",
+                            "TMF882X", "TOFSENSE")
 
 
 class GenericEsp8266FlavorEnvs(unittest.TestCase):
@@ -341,11 +361,11 @@ class GenericEsp8266FlavorEnvs(unittest.TestCase):
         self.assertIn("x-ESP8266-version", constants)
         self.assertNotIn("ESP8266 · Geral", ini["platformio"].get("build_flags", "") + release)
 
-    def test_only_the_rega_carries_the_scheduler(self) -> None:
+    def test_only_the_rega_and_the_generic_8mb_carry_the_scheduler(self) -> None:
         ini = _ini()
         carriers = sorted(section for section in ini.sections()
                           if "WITH_IRRIGATION" in ini[section].get("build_flags", ""))
-        self.assertEqual(carriers, ["env:ESP32C6_IRRIGATION"])
+        self.assertEqual(carriers, sorted(SCHEDULER_CARRIERS))
         self.assertEqual(ini["env:ESP32C6_IRRIGATION_DEBUG"]["extends"].strip(), "env:ESP32C6_IRRIGATION")
 
     def test_every_build_of_a_flavor_env_checks_its_symbols(self) -> None:
@@ -357,7 +377,7 @@ class GenericEsp8266FlavorEnvs(unittest.TestCase):
         self.assertIs(check_flavor_symbols.FLAVORS["ESP8266-HAN_DEBUG"],
                       check_flavor_symbols.FLAVORS["ESP8266-HAN_RELEASE"])
         self.assertEqual(check_flavor_symbols.FLAVORS["ESP8266-PZEM_RELEASE"]["modules"],
-                         {"actuators", "pzem", "oled"})
+                         {"actuators", "knx", "pzem", "oled"})
         self.assertIs(check_flavor_symbols.FLAVORS["ESP8266-PZEM_DEBUG"],
                       check_flavor_symbols.FLAVORS["ESP8266-PZEM_RELEASE"])
 
@@ -369,6 +389,7 @@ class PzemEsp8266FlavorEnvs(unittest.TestCase):
         self.assertEqual(flavor, [
             "-D FEATURES_EXPLICIT",
             "-D WITH_ACTUATORS",
+            "-D WITH_KNX",
             "-D WITH_PZEM",
             "-D WITH_OLED",
             """-D ONOFRE_OTA_VARIANT='"ESP8266-PZEM"'""",
@@ -391,9 +412,10 @@ class PzemEsp8266FlavorEnvs(unittest.TestCase):
     def test_the_pzem_flavor_links_the_meter_the_display_and_the_base(self) -> None:
         ini = _ini()
         libs = "\n".join(_lines(ini["flavor_esp8266_pzem"]["lib_deps"]))
-        for name in ("PZEM004T", "PZEM004Tv30", "SSD1306", "Button2", "JustWifi", "AsyncMqttClient"):
+        for name in ("PZEM004T", "PZEM004Tv30", "SSD1306", "Button2", "JustWifi",
+                     "AsyncMqttClient", "KNX"):
             self.assertIn(name, libs, name)
-        for name in ("DHT", "Dallas", "KNX", "NewPing", "Sensirion", "OPENTERM", "NeoPixel", "TMF882", "ld2410"):
+        for name in ("DHT", "Dallas", "NewPing", "Sensirion", "OPENTERM", "NeoPixel", "TMF882", "ld2410"):
             self.assertNotIn(name, libs, name)
 
     def test_ota_workflow_publishes_the_variant_beside_the_general_image(self) -> None:
@@ -417,7 +439,6 @@ class FlavorSymbolCheck(unittest.TestCase):
         "ModbusMaster::ModbusMasterTransaction(unsigned char)",
         "hanpace::poll(hanpace::Pacer&, unsigned long)",
         "Sensor::loop()",
-        "SensirionI2cSht4x::measureLowestPrecision(float&, float&)",
         "Irrigation::statusJson(ArduinoJson::V743PF22::JsonVariant&)",  # the empty stub
         "ConfigOnofre::loopActuators()",  # loops over an empty list
     ]
@@ -436,7 +457,8 @@ class FlavorSymbolCheck(unittest.TestCase):
                              ("Button2::loop()", "actuators"),
                              ("DHT::read(bool)", "sensors_basic"),
                              ("DallasTemperature::begin()", "sensors_basic"),
-                             ("Adafruit_SSD1306::display()", "oled")):
+                             ("Adafruit_SSD1306::display()", "oled"),
+                             ("SensirionI2cSht4x::measureLowestPrecision(float&, float&)", "sht4x")):
             problems = check_flavor_symbols.check("ESP8266-HAN_RELEASE", self.HAN_IMAGE + [leak])
             self.assertEqual(len(problems), 1, leak)
             self.assertIn(f"module '{module}'", problems[0], leak)
@@ -478,6 +500,7 @@ class FlavorSymbolCheck(unittest.TestCase):
         "ConfigOnofre::loopActuators()",
         "Actuator::changeState(StateOrigin, int)",
         "PZEM004Tv30::voltage()",
+        "ESPKNXIP::__loop_knx()",
         "Adafruit_SSD1306::display()",
         "Irrigation::statusJson(ArduinoJson::V743PF22::JsonVariant&)",
     ]
@@ -486,9 +509,8 @@ class FlavorSymbolCheck(unittest.TestCase):
         for env in ("ESP8266-PZEM_RELEASE", "ESP8266-PZEM_DEBUG"):
             self.assertEqual(check_flavor_symbols.check(env, self.PZEM_IMAGE), [], env)
 
-    def test_the_pzem_esp8266_image_has_nothing_but_relays_the_meter_and_the_display(self) -> None:
-        for leak, module in (("ESPKNXIP::__loop_knx()", "knx"),
-                             ("DHT::read(bool)", "sensors_basic"),
+    def test_the_pzem_esp8266_image_has_relays_knx_the_meter_and_the_display(self) -> None:
+        for leak, module in (("DHT::read(bool)", "sensors_basic"),
                              ("ModbusMaster::readHoldingRegisters(unsigned short, unsigned short)", "han"),
                              ("Irrigation::startPendingZones()", "irrigation"),
                              ("ld2412::Parser::feed(unsigned char)", "presence_ld")):
@@ -520,7 +542,7 @@ class FlavorSymbolCheck(unittest.TestCase):
         # an explicit flavor that does not name the scheduler.
         ini = _ini()
         envs = {s[4:] for s in ini.sections() if s.startswith("env:ESP32")}
-        envs -= {"ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG"}
+        envs -= {"ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG", "ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG"}
         explicit = {env for env, flavor in check_flavor_symbols.FLAVORS.items()
                     if "irrigation" not in flavor.get("modules", {"irrigation"})
                     or "irrigation" in flavor.get("without", ())}
@@ -530,8 +552,8 @@ class FlavorSymbolCheck(unittest.TestCase):
             self.assertTrue(any("module 'irrigation'" in p for p in problems), env)
 
     def test_the_rega_must_carry_the_scheduler(self) -> None:
-        for env in ("ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG"):
-            self.assertEqual(check_flavor_symbols.check(env, ["Irrigation::startPendingZones()"]), [], env)
+        for env in ("ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG", "ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG"):
+            self.assertEqual(check_flavor_symbols.check(env, ["ConfigOnofre::loop()", "Irrigation::startPendingZones()"]), [], env)
             self.assertTrue(check_flavor_symbols.check(env, ["ConfigOnofre::loop()"]), env)
 
     def test_a_locally_built_han_image(self) -> None:

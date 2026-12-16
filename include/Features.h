@@ -27,11 +27,15 @@
 //   WITH_ACTUATORS      relays, switches, lights, covers, gate, garden valves,
 //                       and the buttons that drive them
 //   WITH_KNX            the KNX/IP stack (esp-knx-ip)
-//   WITH_HAN            the HAN (Modbus) energy meter reader
+//   WITH_HAN            the HAN (Modbus) energy meter reader. Opt-in everywhere,
+//                       legacy envs included: only the HAN images name it
+//                       (ESP8266-HAN, ESP32C3_HAN, ESP32C6_EASYHAN). A stored
+//                       meter on any other image is kept and shown greyed out.
 //   WITH_IRRIGATION     the irrigation scheduler (needs WITH_ACTUATORS: it
 //                       drives garden valves). Opt-in everywhere, legacy envs
 //                       included: only the OnOfre Rega (ESP32C6_IRRIGATION and
-//                       its debug env) names it, Bruno, 11 Dec 2026.
+//                       its debug env) and the generic 8 MB ESP32 (ESP32_RELEASE,
+//                       ESP32_TEST, ESP32_DEBUG) name it, Bruno, 11 and 16 Dec 2026.
 //                       Elsewhere the garden valves stay
 //                       plain relays and a stored schedule is kept untouched
 //                       (Irrigation.cpp).
@@ -39,7 +43,7 @@
 //   WITH_PZEM           PZEM-004T v1 and v3 energy meters
 //   WITH_SENSORS_BASIC  DHT, DS18B20, HC-SR04 and the binary inputs (PIR,
 //                       door, window, rain)
-//   WITH_SENSORS_I2C    SHT4x and LTR303
+//   WITH_SENSORS_I2C    LTR303, and the SHT4x except on a HAN image (WITH_SHT4X)
 //   WITH_PRESENCE_LD    LD2420 and LD2412 radars
 //   WITH_LD2410         LD2410 radar (its own library)
 //   WITH_TMF882X        TMF882x time-of-flight (its own library)
@@ -85,8 +89,10 @@
 #ifndef NO_KNX
 #define WITH_KNX
 #endif
-#ifndef NO_HAN
-#define WITH_HAN
+// No default for WITH_HAN: an env that carries the reader says -D WITH_HAN,
+// and NO_HAN no longer means anything. Only the HAN images name it.
+#ifdef NO_HAN
+#error "NO_HAN is gone: the HAN reader is opt-in (-D WITH_HAN)"
 #endif
 // No default for WITH_IRRIGATION: an env that carries the scheduler says
 // -D WITH_IRRIGATION, and NO_IRRIGATION no longer means anything.
@@ -131,6 +137,12 @@
 #endif
 
 #endif // FEATURES_EXPLICIT
+
+// The SHT4x rides with the I2C sensors, except on a HAN image: no HAN board
+// has one anymore (Bruno, 16 Dec 2026). The lux sensor stays with the module.
+#if defined(WITH_SENSORS_I2C) && !defined(WITH_HAN)
+#define WITH_SHT4X
+#endif
 
 // One HAN reading for every image that carries the reader: the line (8N1 or 8N2)
 // and the meter type (single or three-phase) come from the meter's own answers,

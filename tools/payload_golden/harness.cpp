@@ -211,8 +211,6 @@ void fixture()
   config.sensors.push_back(sensor("lt1", "Luz", LTR303X, {2, 13}, ""));
   config.sensors.push_back(sensor("sh1", "Clima", SHT4X, {2, 13}, ""));
   config.sensors.push_back(sensor("hc1", "Nivel", HCSR04, {14, 12}, ""));
-  config.sensors.push_back(sensor("ld2", "Radar 2420", LD2420, {3, 1}, ""));
-  config.sensors.push_back(sensor("ld3", "Radar 2412", LD2412, {3, 1}, ""));
   config.sensors.push_back(sensor("wm1", "Contador", LDC1612, {2, 13}, ""));
   config.sensors.back().waterLiters = 1234.5;
   config.sensors.back().litersPerTurn = 1.0;

@@ -106,8 +106,8 @@ class HanReaderContracts(unittest.TestCase):
         case = _han_case()
         statics = re.findall(r"^\s*static\s+(.+);", case, re.MULTILINE)
         self.assertEqual(sorted(s.split("=")[0].strip() for s in statics),
-                         ["ModbusMaster *modbus", "SensirionI2cSht4x sensor",
-                          "SoftwareSerial softwareSerial", "hanpace::Pacer hanPacer"])
+                         ["ModbusMaster *modbus", "SoftwareSerial softwareSerial",
+                          "hanpace::Pacer hanPacer"])
 
     def test_clock_error_texts_are_in_flash_and_unchanged(self) -> None:
         cpp = _read("src", "Sensors.cpp")
@@ -181,8 +181,11 @@ class HanReaderContracts(unittest.TestCase):
         # After the keys that were already there, outside every per-board #if.
         self.assertLess(finished.index('obj["signal"]'), finished.index('obj[F("meter")]'))
         self.assertLess(finished.index('obj["comm"] = F("SWSERIAL_8N1");'), finished.index('obj[F("meter")]'))
-        for key in ("status", "errorCount", "signal", "comm", "phases", "temperature", "humidity"):
+        for key in ("status", "errorCount", "signal", "comm", "phases"):
             self.assertIn(f'obj["{key}"]', finished)
+        # No HAN board has an SHT4x, so the meter payload has neither.
+        for key in ("temperature", "humidity"):
+            self.assertNotIn(f'obj["{key}"]', finished)
         # Its texts are in flash, like the clock errors.
         cpp = _read("src", "Sensors.cpp")
         names = cpp[cpp.index("String hanMeterName(uint32_t code)"):]

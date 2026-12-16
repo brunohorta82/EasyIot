@@ -12,7 +12,7 @@
       "limit_bytes": 50000
     },
     "ESP8266-PZEM_RELEASE": {
-      "baseline_bytes": 39800,
+      "baseline_bytes": 40236,
       "limit_bytes": 50000
     },
     "ESP8266_DEBUG": {

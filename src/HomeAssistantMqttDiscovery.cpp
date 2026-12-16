@@ -19,6 +19,7 @@ bool homeAssistantOnline(String topic, String payload)
 {
   return (topic.compareTo(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/status"))) == 0 || topic.compareTo(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefixLegacy) + F("/status"))) == 0) && payload.compareTo(constantsMqtt::availablePayload) == 0;
 }
+#ifdef WITH_ACTUATORS
 void createHaSwitch(Actuator &sw)
 {
   if (!mqttConnected() || sw.isVirtual())
@@ -90,6 +91,7 @@ void createHaSwitch(Actuator &sw)
   }
   doc.clear();
 }
+#endif
 
 #ifdef WITH_DEYE_SOLARMAN
 namespace
@@ -244,7 +246,7 @@ void addToHomeAssistant(Sensor &s)
   case DHT_21:
   case DHT_22:
 #endif
-#ifdef WITH_SENSORS_I2C
+#ifdef WITH_SHT4X
   case SHT4X:
 #endif
     object[F("uniq_id")] = "temperature" + uniqueId;
@@ -552,27 +554,8 @@ void addToHomeAssistant(Sensor &s)
 #endif
 #ifdef WITH_HAN
   case HAN:
-#ifndef EASYHAN_B5
-    // The EasyHAN board has no SHT4x: these two would never get a value.
-    object["name"] = "Temperature";
-    object["uniq_id"] = "temperature" + chip;
-    object["unit_of_meas"] = "°C";
-    object["dev_cla"] = "temperature";
-    object["val_tpl"] = "{{value_json.temperature | round(2)}}";
-    objectStr.clear();
-    serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
-
-    object["name"] = "Humidity";
-    object["uniq_id"] = "humidity" + chip;
-    object["unit_of_meas"] = "%";
-    object["dev_cla"] = "humidity";
-    object["val_tpl"] = "{{value_json.humidity | round(2) }}";
-    objectStr.clear();
-    serializeJson(object, objectStr);
-    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
-#endif
-
+    // No HAN board has an SHT4x anymore, so the meter is not announced as a
+    // temperature or humidity sensor.
     object["name"] = "Contract";
     object["uniq_id"] = "demandControlT1" + chip;
     object["dev_cla"] = "power";
@@ -972,6 +955,7 @@ void addToHomeAssistant(Sensor &s)
   }
   doc.clear();
 }
+#ifdef WITH_ACTUATORS
 void addToHomeAssistant(Actuator &sw)
 {
   if (!mqttConnected())
@@ -997,6 +981,7 @@ void addToHomeAssistant(Actuator &sw)
   Log.notice("%s RELOAD HA SWITCH DISCOVERY OK" CR, tags::discovery);
 #endif
 }
+#endif
 
 void removeFromHomeAssistant(String family, String uniqueId)
 {
@@ -1015,11 +1000,13 @@ void initHomeAssistantDiscovery()
 #ifdef DEBUG_ONOFRE
   Log.notice("%s Init HomeAssistant Discovery" CR, tags::homeassistant);
 #endif
+#ifdef WITH_ACTUATORS
   for (auto &sw : config.actuatores)
   {
     publishOnMqtt(sw.readTopic(), String(sw.state).c_str(), true);
     addToHomeAssistant(sw);
   }
+#endif
   for (auto &ss : config.sensors)
   {
     // Config first, then state. The comment below is right and the old order
