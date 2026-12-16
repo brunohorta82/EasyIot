@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.277] - 2026-12-16
+
 ### Changed
 - The generic 8 MB ESP32 (`ESP32_RELEASE`, and the `ESP32_TEST` and `ESP32_DEBUG` envs) carries the irrigation scheduler again (`-D WITH_IRRIGATION`): programs, rain skip, «Regar agora», the Rega screen of the panel and the scheduler's Home Assistant entities, on the garden valves and rain sensor it already had. The 4 MB ESP32 and every other image keep the valves as plain relays and keep a stored schedule untouched. `tools/check_flavor_symbols.py` now requires the scheduler in the generic 8 MB image instead of forbidding it.
 - The HAN reader is compiled only into the HAN images: `ESP8266-HAN_RELEASE` / `ESP8266-HAN_DEBUG`, `ESP32C3_HAN` and `ESP32C6_EASYHAN_RELEASE`. There is no other C6 HAN image. `WITH_HAN` is opt-in in `include/Features.h` (the same way as the irrigation scheduler); `NO_HAN` is no longer read. Every other image leaves the reader out. A stored meter is kept and shown greyed out. OTA variant names are unchanged (`ESP8266-HAN`, `ESP32-C3-HAN`, `ESP32-C6-EASYHAN`, and the images that never had one).
