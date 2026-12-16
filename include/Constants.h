@@ -142,8 +142,19 @@ namespace DefaultPins
     // use, so offering them let a feature be saved on a pin with nothing
     // behind it. Features already stored on them keep loading (pins are only
     // validated when a save changes them).
+#if !defined(ONOFRE_PICO)
     constexpr unsigned int outputInputPins[] = {4, 5, 7, 8, 12, 13, 14, 19, 21, 22, 25, 26, 27};
     constexpr unsigned int intputOnlyPins[] = {34, 35, 36};
+#else
+    // ESP32-PICO (ESP32_PICO_8M_HEAT_RELEASE). GPIO6-11 are the in-package
+    // flash. GPIO16 and GPIO17 are the PSRAM chip-select and clock when the
+    // 2 MB PSRAM is fitted (ESP32-PICO-V3-02, PICO-MINI-02) and are not
+    // offered either way. GPIO20 is bonded out on the PICO-V3, which is why
+    // the WROOM table above leaves it out. GPIO7 stays the HAN UART name
+    // (Sensors.h) and is not offered here: this image has no HAN reader.
+    constexpr unsigned int outputInputPins[] = {4, 5, 12, 13, 14, 19, 20, 21, 22, 25, 26, 27};
+    constexpr unsigned int intputOnlyPins[] = {34, 35, 36};
+#endif
 #endif
 }
 #endif
