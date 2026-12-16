@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- The generic 8 MB ESP32 (`ESP32_RELEASE`, and the `ESP32_TEST` and `ESP32_DEBUG` envs) carries the irrigation scheduler again (`-D WITH_IRRIGATION`): programs, rain skip, «Regar agora», the Rega screen of the panel and the scheduler's Home Assistant entities, on the garden valves and rain sensor it already had. The 4 MB ESP32 and every other image keep the valves as plain relays and keep a stored schedule untouched. `tools/check_flavor_symbols.py` now requires the scheduler in the generic 8 MB image instead of forbidding it.
+
 ## [9.276] - 2026-12-16
 
 ### Changed
