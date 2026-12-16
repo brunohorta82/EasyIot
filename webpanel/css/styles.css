@@ -48,15 +48,17 @@ h3{font-size:18px;font-weight:800;letter-spacing:-.02em;margin-bottom:2px}.lead{
 .kv dt{font-size:12.5px;color:var(--dim);margin:0 0 3px;font-weight:600}.kv dd{margin:0;font-weight:800;overflow-wrap:break-word}.kv dd.mono,.kv dd .mono{font-size:12.5px;letter-spacing:-.03em}.kv dd small{font-weight:500;color:var(--dim)}
 .sig{display:inline-flex;gap:2px;align-items:flex-end;height:14px;vertical-align:-1px}.sig i{width:3px;background:var(--ln);border-radius:1px}.sig i:nth-child(1){height:4px}.sig i:nth-child(2){height:7px}.sig i:nth-child(3){height:10px}.sig i:nth-child(4){height:14px}.sig.n1 i:nth-child(-n+1),.sig.n2 i:nth-child(-n+2),.sig.n3 i:nth-child(-n+3),.sig.n4 i{background:var(--ac)}.sig.n1 i:nth-child(-n+1),.sig.n2 i:nth-child(-n+2){background:var(--warn)}
 /* HERO */
-.hero{position:relative;overflow:hidden;border-radius:28px;padding:22px;border:1px solid var(--acd);background:radial-gradient(90% 120% at 100% 0%,var(--act),transparent 62%),linear-gradient(160deg,var(--s1),var(--bg));box-shadow:var(--shd),0 0 0 1px rgba(151,215,0,.06) inset;display:grid;gap:20px}
-@media(min-width:760px){.hero{grid-template-columns:1.25fr 1fr;padding:30px;align-items:center}}
+.hero{position:relative;overflow:hidden;border-radius:28px;padding:22px;border:1px solid var(--acd);background:radial-gradient(90% 120% at 100% 0%,var(--act),transparent 62%),linear-gradient(160deg,var(--s1),var(--bg));box-shadow:var(--shd),0 0 0 1px rgba(151,215,0,.06) inset;display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
+@media(min-width:760px){.hero{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);padding:30px;align-items:center}}
 .eye{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--dim);flex-wrap:wrap}
 .conn{display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:12.5px;color:var(--ac);text-transform:uppercase;letter-spacing:.1em}.conn.warn{color:var(--warn)}.conn.bad{color:var(--bad)}.conn.n{color:var(--dim)}
 .hero .nm{display:block;font-size:clamp(40px,8vw,68px);font-weight:900;letter-spacing:-.045em;line-height:.95;margin:10px 0 14px}
 .hero .chips{display:flex;flex-wrap:wrap;gap:8px}
 .hero .meta{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:18px;font-size:13px;color:var(--dim)}.hero .meta b{color:var(--tx);font-weight:800}
-.rings{display:flex;gap:14px;justify-content:center}
-.rg{position:relative;width:min(44vw,150px);aspect-ratio:1;display:grid;place-items:center;text-align:center}
+/* The rings shrink with the card (flex 0 1 150px, min-width 0) instead of forcing the card wider:
+   two fixed 150px rings plus the gap need 314px, more than the card has on a phone under ~375px. */
+.rings{display:flex;gap:14px;justify-content:center;min-width:0}
+.rg{position:relative;flex:0 1 150px;min-width:0;aspect-ratio:1;display:grid;place-items:center;text-align:center}
 .rg svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
 .rg circle{fill:none;stroke-width:8}.rg .t{stroke:var(--ln)}.rg .p{stroke:var(--lime);stroke-linecap:round;stroke-dasharray:70 100;transition:stroke-dasharray 1s var(--e);filter:drop-shadow(0 0 6px var(--glow))}
 .rg b{display:block;font-size:30px;font-weight:900;letter-spacing:-.04em;line-height:1}.rg small{display:block;font-size:11.5px;color:var(--dim);font-weight:700;margin-top:3px;line-height:1.15}.rg span{position:relative}

@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- Panel on a phone narrower than about 375 px: the second ring of the Início card («KB livres») and the end of the «Ligado há» line were cut off at the card's right edge. The rings are fixed at 150 px, and two of them plus the gap need 314 px, which the card does not have on a small phone, so the card grew and clipped them. They now shrink with the card.
+
 ## [9.282] - 2026-12-16
 
 ### Added
