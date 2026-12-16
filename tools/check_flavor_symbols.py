@@ -112,13 +112,13 @@ FLAVORS["ESP32_SP803E_RELEASE"] = {
     "required": [BASE_SYMBOL, r"\bledStripSetup\b", r"\baudio::Analyzer::"],
 }
 
-# Onofre Caldeira / Termóstato: the boiler, the room thermostat and the base,
-# without the scheduler, the radars, the time-of-flight sensors, the water
-# meter, the PZEM and its OLED, and the Deye poller (Bruno, 15 Dec 2026).
+# Onofre Caldeira / Termóstato: the boiler, the room thermostat, the Deye poller
+# over Wi-Fi (Bruno, 16 Dec 2026) and the base, without the scheduler, the
+# radars, the time-of-flight sensors, the water meter, the PZEM and its OLED
+# (Bruno, 15 Dec 2026).
 FLAVORS["ESP32_BOILER_RELEASE"] = {
-    "without": {"irrigation", "presence_ld", "ld2410", "tmf882x", "water_meter", "tofsense", "pzem", "oled",
-                "deye_solarman"},
-    "required": [BASE_SYMBOL, r"\bboilerOnEspNowPacket\b"],
+    "without": {"irrigation", "presence_ld", "ld2410", "tmf882x", "water_meter", "tofsense", "pzem", "oled"},
+    "required": [BASE_SYMBOL, r"\bboilerOnEspNowPacket\b", r"\bSensor::deyeSolarmanLoop\b"],
 }
 
 
