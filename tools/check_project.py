@@ -19,7 +19,7 @@ GENERATED_HEADERS = ("IndexHtml.h", "IndexJs.h", "StylesMinCss.h", "PinsJs.h", "
                      "FlavorBaseJs.h", "FlavorLedJs.h", "FlavorHeatJs.h", "FlavorIrrigationJs.h", "FlavorDeyeJs.h",
                      "FlavorMotorJs.h")
 DEBUG_BUILD_SET = ("ESP8266_DEBUG", "ESP8266-HAN_DEBUG", "ESP32_DEBUG")
-RELEASE_BUILD_SET = ("ESP8266_RELEASE", "ESP8266-HAN_RELEASE", "ESP32_RELEASE")
+RELEASE_BUILD_SET = ("ESP8266_RELEASE", "ESP8266-HAN_RELEASE", "ESP8266-PZEM_RELEASE", "ESP32_RELEASE")
 TEXT_SUFFIXES = {
     ".c",
     ".cc",

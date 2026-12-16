@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- The generic ESP8266 image (`ESP8266_RELEASE`, and the same flavor on `ESP8266_TEST` / `ESP8266_DEBUG`) is now called **OnOfre**. The panel and the captive portal show that label (`ONOFRE_FLAVOR_LABEL`). The OTA variant stays `ESP8266`: the update URL is still `https://cloudio.bhonofre.pt/firmware/update/latest` with the `x-ESP8266-version` header, and `/config` still reports `"mcu": "ESP8266"`. The modules that already update on that route keep doing so.
+- PZEM leaves OnOfre. `WITH_PZEM` and the PZEM libraries are gone from `flavor_esp8266`, so the panel no longer offers «Contador PZEM» there. A PZEM stored on a general board is kept and shown greyed out. The drivers 9.277 stopped compiling on this chip stay out: TMF882X, LD2410, LD2420, LD2412 and TOFSENSE.
+- New image `ESP8266-PZEM_RELEASE` (and `ESP8266-PZEM_DEBUG`), label **OnOfre PZEM**, OTA variant `ESP8266-PZEM`. It carries the relays, KNX (the board has relays), the PZEM-004T v1 and v3, and the SSD1306 status display, plus the usual base (Wi-Fi, MQTT, cloud, web panel, OTA). It does not carry the HAN reader, the other sensors or the irrigation scheduler. The release workflow publishes it as `ONOFRE_ESP8266-PZEM_RELEASE_<version>.bin` under `FIRMWARE/ESP8266-PZEM/`. A device asks `https://cloudio.bhonofre.pt/firmware/update/latest?variant=ESP8266-PZEM`. CloudIO has to know that variant before an automatic update is served. A board gets this image by file upload or USB; it does not move by itself. After the next OnOfre update, a general board that was using a PZEM keeps the configuration and stops reading the meter. Built here against 9.277: static RAM 40,236 bytes (.data 1,648 + .rodata 7,532 + .bss 31,056), application `.bin` 814,928 (sketch slot 1,044,464). `ESP8266_RELEASE` static RAM 40,044, `.bin` 804,672. `ESP8266-HAN_RELEASE` static RAM 40,488, `.bin` 778,784 (SHT4x is out, as in 9.277).
+
 ## [9.277] - 2026-12-16
 
 ### Changed

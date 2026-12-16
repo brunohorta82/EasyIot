@@ -208,8 +208,6 @@ void fixture()
   config.sensors.push_back(sensor("rn1", "Chuva", RAIN, {13}, ""));
   config.sensors.push_back(sensor("dr1", "Porta", DOOR, {5}, ""));
   config.sensors.push_back(sensor("wn1", "Janela", WINDOW, {4}, ""));
-  config.sensors.push_back(sensor("pz1", "Energia", PZEM_004T_V03, {3, 1}, "{\"power\":120}"));
-  config.sensors.push_back(sensor("pz2", "Energia Antiga", PZEM_004T_V01, {3, 1}, ""));
   config.sensors.push_back(sensor("lt1", "Luz", LTR303X, {2, 13}, ""));
   config.sensors.push_back(sensor("sh1", "Clima", SHT4X, {2, 13}, ""));
   config.sensors.push_back(sensor("hc1", "Nivel", HCSR04, {14, 12}, ""));
