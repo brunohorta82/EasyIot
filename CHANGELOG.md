@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.280] - 2026-12-16
+
 ### Added
 - New image `ESP32_PICO_8M_PZEM_RELEASE` for an ESP32-PICO with 8 MB of in-package flash (ESP32-PICO-V3-02, PICO-MINI-02), variant `ESP32-PICO-8M-PZEM`, panel label **OnOfre PZEM PICO**. The same functions as the ESP8266 OnOfre PZEM: relays and buttons, KNX, the PZEM v1 and v3 and the OLED; nothing else. It finds the PZEM v3 (Modbus addresses) and the OLED (I2C) by itself at boot (`PZEM_DISCOVERY`).
 
