@@ -1,11 +1,13 @@
 #include "Features.h"
+#include "ProvMode.h"
 #include "CoreWiFi.h"
 #include "DeviceClock.h"
 #include "DeviceLog.h"
 #include "Constants.h"
-#if defined(ESP8266) || defined(LEGACY_PROVISON)
+#if defined(ONOFRE_WIFI_AP)
 #include <JustWifi.h>
-#else
+#endif
+#if defined(ONOFRE_WIFI_BLE)
 #include "nvs_flash.h"
 #include "esp_wifi.h"
 #ifdef ONOFRE_PROV_STARTS_BT_CONTROLLER
@@ -134,7 +136,7 @@ void queuePendingWiFiCredentials(const char *ssid, const char *secret)
   unlockPendingWiFi();
 }
 
-#if defined(ESP32) && !defined(LEGACY_PROVISON)
+#if defined(ONOFRE_WIFI_BLE)
 void queuePendingWiFiSave()
 {
   lockPendingWiFi();
@@ -273,7 +275,7 @@ void logChoice(const apchoice::Choice &choice, const char *ssid)
 }
 } // namespace
 
-#if defined(ESP32) && !defined(LEGACY_PROVISON)
+#if defined(ONOFRE_WIFI_BLE)
 
 // Provisioning callbacks run on the ESP event task. Always stage credentials
 // in CoreWiFi-owned storage; a failed lease acquisition is retried by
@@ -289,14 +291,22 @@ static void drainPendingProvisioningCredentials()
     strlcpy(config.wifiSSID, pending.ssid, sizeof(config.wifiSSID));
     strlcpy(config.wifiSecret, pending.secret, sizeof(config.wifiSecret));
   }
+  bool stored = true;
   if (pending.savePending && !config.persist())
   {
     // Keep retrying from the main loop. The atomic writer left the previous
     // file intact, and provisioning credentials must not be acknowledged only
     // in RAM and then disappear on the next power loss.
     queuePendingWiFiSave();
+    stored = false;
   }
   config.endFeatureAccess();
+#if defined(ONOFRE_PROV_BOTH)
+  // JustWifi owns the station on this image. A network learned over Bluetooth
+  // is only joined once JustWifi reloads the configuration that was just stored.
+  if (stored && pending.savePending)
+    config.requestReloadWifi();
+#endif
 }
 
 void SysProvEvent(arduino_event_t *sys_event)
@@ -427,7 +437,7 @@ void scanNewWifiNetworks()
   WiFi.scanDelete();
 }
 
-#if defined(ESP8266) || defined(LEGACY_PROVISON)
+#if defined(ONOFRE_WIFI_AP)
 static void drainPendingLegacyCredentials()
 {
   if (!hasPendingWiFiWork() || !config.tryBeginFeatureAccess("wifiProvisioning"))
@@ -861,7 +871,7 @@ void refreshMDNS()
   }
 }
 
-#if defined(ESP32) && !defined(LEGACY_PROVISON)
+#if defined(ONOFRE_WIFI_BLE)
 #if !(defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3)
 // WiFiGeneric.cpp; Arduino 2.x WiFiProv.cpp declares it the same way.
 bool wifiLowLevelInit(bool persistent);
@@ -1126,22 +1136,27 @@ void beginBleProvison()
 #endif
 void setupWiFi()
 {
-#if defined(ESP8266) || defined(LEGACY_PROVISON)
+#if defined(ONOFRE_WIFI_BLE)
+  // On the Bridge this runs first, so the controller is up before JustWifi
+  // takes the station and raises the access point. An image with only one of
+  // the two never compiles the other call.
+  beginBleProvison();
+#endif
+#if defined(ONOFRE_WIFI_AP)
   // Bring the radio up before touching it. setSleep() was the first WiFi call in
   // this function, so the driver did not exist yet and it did nothing — modem
   // sleep stayed on, which is what a weak, slowly-improving signal looks like.
   // The boot log said so out loud a few lines later: reloadWiFiConfig() calls
   // jw.disconnect(), and that came back ESP_ERR_WIFI_NOT_INIT at 75 ms.
   // jw.enableSTA() only sets a flag of its own, so it cannot be relied on here.
+  // On the Bridge, beginBleProvison() already started the radio; this still
+  // turns modem sleep off and subscribes JustWifi before the access point.
   WiFi.enableSTA(true);
   WiFi.setSleep(false);
   jw.subscribe(infoCallback);
   jw.subscribe(mdnsCallback);
 #endif
-#if defined(ESP32) && !defined(LEGACY_PROVISON)
-  beginBleProvison();
-#endif
-#if defined(ESP8266) || defined(LEGACY_PROVISON)
+#if defined(ONOFRE_WIFI_AP)
 #if JUSTWIFI_ENABLE_SMARTCONFIG
   WiFiConfigSnapshot snapshot;
   if (takeWiFiConfigSnapshot(snapshot) && snapshot.wifiSSID[0] == '\0')
@@ -1157,14 +1172,18 @@ void setupWiFi()
 void loopWiFi()
 {
 
-#if defined(ESP32) && !defined(LEGACY_PROVISON)
+#if defined(ONOFRE_WIFI_BLE)
   // Complete any provisioning write/save that could not acquire from the ESP
   // event callback. This path is fail-fast too and simply retries next loop.
   drainPendingProvisioningCredentials();
+  // The Bridge's station and access point belong to JustWifi. WiFiProv still
+  // advertises, and a credential it receives is reloaded onto JustWifi below.
+#if !defined(ONOFRE_PROV_BOTH)
   loopStationJoin();
 #endif
+#endif
 
-#if defined(ESP8266) || defined(LEGACY_PROVISON)
+#if defined(ONOFRE_WIFI_AP)
   // The setup API keeps the AP up after its own join until the app has read
   // the result; the board restarts then, so it never needs this teardown.
   if ((WiFi.getMode() & WIFI_AP) && WiFi.isConnected() && connectedOn + 60000 < millis() &&

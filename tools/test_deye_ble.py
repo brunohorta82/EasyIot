@@ -156,11 +156,27 @@ class DeyeBleDriverContracts(unittest.TestCase):
         apps = [row for row in rows if row[1] == "app"]
         self.assertEqual([row[2] for row in apps], ["ota_0", "ota_1"])
         self.assertEqual(int(apps[0][4], 16), int(apps[1][4], 16))
-        # Contiguous and ending exactly at 8 MB: nothing overlaps, nothing is lost.
+        self.assertGreaterEqual(int(apps[0][4], 16), 3 * 1024 * 1024)
+        # Contiguous. The tail of the 16 MB flash is left unused, as on the Unit C6L.
         for previous, following in zip(rows, rows[1:]):
             self.assertEqual(int(previous[3], 16) + int(previous[4], 16), int(following[3], 16))
-        self.assertEqual(int(rows[-1][3], 16) + int(rows[-1][4], 16), 8 * 1024 * 1024)
+        end = int(rows[-1][3], 16) + int(rows[-1][4], 16)
+        self.assertLessEqual(end, 16 * 1024 * 1024)
+        self.assertGreater(end, 8 * 1024 * 1024)
+        self.assertIn("board_upload.flash_size", env)
+        self.assertIn("16MB", env["board_upload.flash_size"])
         self.assertIn("ONOFRE_OTA_VARIANT='\"ESP32-C6-DEYE-8M\"'", env["build_flags"])
+        self.assertNotIn("NO_KNX", env["build_flags"])
+        # Access point (LEGACY_PROVISON stays) and Bluetooth provisioning.
+        self.assertIn("-D ONOFRE_PROV_BOTH", env["build_flags"])
+        for flag in ("ONOFRE_PROV_STARTS_BT_CONTROLLER", "ONOFRE_PROTOCOMM_NIMBLE_LOCAL",
+                     "ONOFRE_PROV_STATIC_RANDOM_ADDR", "MYNEWT_VAL_BLE_SM_LEGACY=1",
+                     "MYNEWT_VAL_BLE_SM_SC=1"):
+            self.assertIn(flag, env["build_flags"])
+        unflags = env.get("build_unflags", "")
+        self.assertNotIn("LEGACY_PROVISON", unflags)
+        self.assertIn("CONFIG_BT_NIMBLE_ROLE_PERIPHERAL_DISABLED", unflags)
+        self.assertIn("CONFIG_BT_NIMBLE_ROLE_BROADCASTER_DISABLED", unflags)
         # A bridge with a different partition table must only ever get its own image.
         workflow = (ROOT / ".github/workflows/firmware-ota.yml").read_text(encoding="utf-8")
         self.assertRegex(workflow, r"env:\s*ESP32C6_DEYE_8M\s*,\s*mcu:\s*ESP32-C6-DEYE-8M\s*,")

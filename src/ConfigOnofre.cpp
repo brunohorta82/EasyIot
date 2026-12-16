@@ -741,8 +741,13 @@ bool supportedActuatorDriver(ActuatorDriver driver)
   case ActuatorDriver::LIGHT_PUSH:
   case ActuatorDriver::LIGHT_LATCH:
   case ActuatorDriver::GARAGE_PUSH:
-  case ActuatorDriver::GARDEN_VALVE:
     return true;
+  case ActuatorDriver::GARDEN_VALVE:
+#ifdef WITH_GARDEN_VALVES
+    return true;
+#else
+    return false;
+#endif
   case ActuatorDriver::INVALID:
   default:
     return false;
@@ -3170,6 +3175,10 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
     JsonArray modules = root[F("modules")].to<JsonArray>();
 #ifdef WITH_ACTUATORS
     modules.add(F("actuators"));
+#endif
+#ifdef WITH_GARDEN_VALVES
+    // Separate from "actuators": relays stay where the valves do not.
+    modules.add(F("valves"));
 #endif
 #ifdef WITH_KNX
     modules.add(F("knx"));

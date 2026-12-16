@@ -29,7 +29,7 @@ jobs:
           # carries the meter, and must keep publishing as mcu ESP8266.
           - { env: ESP8266-PZEM_RELEASE,     mcu: ESP8266-PZEM,    chip: esp8266, flash_size: 4MB }
           - { env: ESP32_RELEASE,            mcu: ESP32,           chip: esp32,   flash_size: 8MB }
-          - { env: ESP32C6_IRRIGATION,       mcu: ESP32-C6,        chip: esp32c6, flash_size: 4MB }
+          - { env: ESP32C6_IRRIGATION,       mcu: ESP32-C6,        chip: esp32c6, flash_size: 16MB }
           # Without this the C3 had nowhere to update from, so it fell back to
           # asking as a plain ESP32 and got an image for another architecture.
           - { env: ESP32C3_LED_RELEASE,      mcu: ESP32-C3,        chip: esp32c3, flash_size: 4MB }
@@ -46,13 +46,23 @@ jobs:
           # its own variant: it carries the boiler's panel screens, the 4 MB image does not.
           - { env: ESP32_BOILER_RELEASE,     mcu: ESP32-BOILER,    chip: esp32,   flash_size: 4MB }
           - { env: ESP32C3_HAN,              mcu: ESP32-C3-HAN,    chip: esp32c3, flash_size: 4MB }
-          # The Deye bridge (Bluetooth to the inverter's stick) on an 8 MB C6, set up from
-          # the app over Bluetooth. Its own partition table, so it may only ever be handed
-          # its own image.
-          - { env: ESP32C6_DEYE_8M,          mcu: ESP32-C6-DEYE-8M, chip: esp32c6, flash_size: 8MB }
-          # EasyHAN B5 (nikito7): HAN meter reader, C6 with 8 MB; the meter UART,
-          # the RS-485 enable and the LED are fixed by the board.
+          # OnOfre Bridge: Deye on a 16 MB C6, KNX and the access point. The variant
+          # name stays ESP32-C6-DEYE-8M so a board already on this image keeps asking
+          # for it. Its own partition table, so it may only ever be handed its own image.
+          - { env: ESP32C6_DEYE_8M,          mcu: ESP32-C6-DEYE-8M, chip: esp32c6, flash_size: 16MB }
+          # EasyHAN B5 (nikito7): HAN meter reader and Bluetooth Wi-Fi setup only.
+          # C6 with 8 MB; the meter UART, the RS-485 enable and the LED are fixed
+          # by the board. The only C6 product image that is not 16 MB.
           - { env: ESP32C6_EASYHAN_RELEASE,  mcu: ESP32-C6-EASYHAN, chip: esp32c6, flash_size: 8MB }
+          # OnOfre Han on a 16 MB C6: HAN reader and Bluetooth setup, no access point.
+          # Not EasyHAN (different pins, no status LED, 16 MB).
+          - { env: ESP32C6_HAN_RELEASE,      mcu: ESP32-C6-HAN,    chip: esp32c6, flash_size: 16MB }
+          # OnOfre Climate on a 16 MB C6: the boiler and room thermostat, same modules
+          # as ESP32_BOILER_RELEASE. Its own variant: never the ESP32-BOILER image.
+          - { env: ESP32C6_CLIMATE_RELEASE,  mcu: ESP32-C6-CLIMATE, chip: esp32c6, flash_size: 16MB }
+          # OnOfre LED on a 16 MB C6: relays, KNX, access point and the strip.
+          # Its own variant: never the ESP32-C3 LED image.
+          - { env: ESP32C6_LED_RELEASE,      mcu: ESP32-C6-LED,    chip: esp32c6, flash_size: 16MB }
           # M5Stack Unit C6L as a water meter: Grove on 5/4, the LoRa radio parked,
           # 16 MB of flash with its own partition table.
           - { env: ESP32C6_UNITC6L_WATER,    mcu: ESP32-C6-UNITC6L, chip: esp32c6, flash_size: 16MB }

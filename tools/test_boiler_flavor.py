@@ -28,13 +28,29 @@ class BoilerFlavor(unittest.TestCase):
         self.assertIn("-D LED_STRIP", unflags)
         self.assertNotIn("BOILER_SUPPORT", unflags)
         self.assertNotIn("NO_PANEL_HEAT", body)
-        # The Deye poller over Wi-Fi stays in (Bruno, 16 Dec 2026); the Bluetooth
-        # reader does not.
-        self.assertNotIn("NO_DEYE_SOLARMAN", body)
+        # OnOfre Climate has no energy and no irrigation valves (Bruno, 16 Dec 2026).
+        # The Bluetooth reader was never in this image.
+        self.assertIn("-D NO_DEYE_SOLARMAN", body)
+        self.assertIn("-D NO_GARDEN_VALVES", body)
         self.assertNotIn("DEYE_BLE_SUPPORT", body)
         ini = configparser.ConfigParser(interpolation=None, strict=False)
         ini.read(ROOT / "platformio.ini")
         self.assertEqual(ini["ESP32_4M"]["board_build.partitions"], "partitions_custom_4m.csv")
+
+    def test_the_c6_image_matches_and_does_not_share_the_update(self) -> None:
+        body = env_body("ESP32C6_CLIMATE_RELEASE")
+        self.assertIn("""-D ONOFRE_FLAVOR_LABEL='"OnOfre Climate"'""", body)
+        self.assertIn("""-D ONOFRE_OTA_VARIANT='"ESP32-C6-CLIMATE"'""", body)
+        self.assertIn("-D BOILER_SUPPORT", body)
+        self.assertIn("-D NO_DEYE_SOLARMAN", body)
+        self.assertIn("-D NO_GARDEN_VALVES", body)
+        self.assertIn("partitions_custom_c6_16m.csv", body)
+        self.assertIn("16MB", body)
+        wf = (ROOT / ".github/workflows/firmware-ota.yml").read_text(encoding="utf-8")
+        self.assertRegex(
+            wf,
+            r"env: ESP32C6_CLIMATE_RELEASE,\s+mcu: ESP32-C6-CLIMATE,\s+chip: esp32c6,\s+flash_size: 16MB",
+        )
 
     def test_release_matrix_builds_it(self) -> None:
         wf = (ROOT / ".github/workflows/firmware-ota.yml").read_text(encoding="utf-8")
@@ -67,14 +83,13 @@ class BoilerFlavor(unittest.TestCase):
 
     def test_symbol_check_knows_the_image(self) -> None:
         text = (ROOT / "tools/check_flavor_symbols.py").read_text(encoding="utf-8")
-        entry = text[text.index('FLAVORS["ESP32_BOILER_RELEASE"]'):]
+        entry = text[text.index("_CLIMATE = {"):]
         entry = entry[:entry.index("}\n")]
-        for module in ("irrigation", "pzem"):
+        for module in ("irrigation", "pzem", "deye_solarman"):
             self.assertIn('"' + module + '"', entry)
         self.assertNotIn('"boiler"', entry)
-        self.assertNotIn('"deye_solarman"', entry)
         self.assertIn("boilerOnEspNowPacket", entry)
-        self.assertIn("Sensor::deyeSolarmanLoop", entry)
+        self.assertNotIn("deyeSolarmanLoop", entry)
 
     def test_panel_degrades_without_a_flavor_ui_entry(self) -> None:
         # A boiler without its screen is not named in flavorUi: the panel shows the generic Início.

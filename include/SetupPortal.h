@@ -17,7 +17,8 @@
  *
  * Only builds that configure Wi-Fi through the access point (JustWifi) have it.
  */
-#if defined(ESP8266) || defined(LEGACY_PROVISON)
+#include "ProvMode.h"
+#if defined(ONOFRE_WIFI_AP)
 #define ONOFRE_SETUP_PORTAL_API 1
 
 #include <stddef.h>

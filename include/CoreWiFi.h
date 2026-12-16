@@ -1,11 +1,12 @@
 #pragma once
+#include "ProvMode.h"
 #include <Arduino.h>
 #ifdef ESP32
 #include "WiFi.h"
 #include <AsyncTCP.h>
 #include <ESPmDNS.h>
 #include <HTTPClient.h>
-#if defined(ESP32) && !defined(LEGACY_PROVISON)
+#if defined(ONOFRE_WIFI_BLE)
 #include "WiFiProv.h"
 #endif
 #elif defined(ESP8266)
@@ -25,11 +26,12 @@ void loopWiFi();
 void setStationScanStrongest(bool strongest);
 #endif
 bool wifiConnected();
-#if defined(ESP8266) || defined(LEGACY_PROVISON)
+#if defined(ONOFRE_WIFI_AP)
 void reloadWiFiConfig();
 /** True from JustWifi's MESSAGE_CONNECTING until it connects or gives up. */
 bool justWifiJoinInProgress();
-#else
+#endif
+#if defined(ONOFRE_WIFI_BLE)
 void beginBleProvison();
 #endif
 void scanNewWifiNetworks();

@@ -272,7 +272,7 @@ void checkInternalRoutines()
     }
     else
     {
-#if defined(ESP32) && !defined(LEGACY_PROVISON)
+#if defined(ONOFRE_WIFI_BLE)
       ESP_ERROR_CHECK(nvs_flash_erase());
       esp_err_t ret = nvs_flash_init();
       if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND)
@@ -398,7 +398,7 @@ void checkInternalRoutines()
 #ifdef DEBUG_ONOFRE
     Log.notice("%s Loading wifi configuration..." CR, tags::system);
 #endif
-#if defined(ESP8266) || defined(LEGACY_PROVISON)
+#if defined(ONOFRE_WIFI_AP)
     reloadWiFiConfig();
 #endif
   }

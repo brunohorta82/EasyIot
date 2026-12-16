@@ -13,9 +13,8 @@
 //   Arduino 3.x (IDF 5.x: ESP32-C6): RMT through the new driver (rmt_tx.h), NeoEsp32RmtX*,
 //     from the library's CORE3 branch. The legacy driver would abort at boot next to
 //     the core's own RMT use, and the 2.8.x release has no RMT method on the C6 at all.
-//     No C6 env carries the strip today (the Rega dropped it); a C6 env that adds
-//     -D LED_STRIP needs NeoPixelBus=https://github.com/Makuna/NeoPixelBus.git#76afe83
-//     (CORE3 branch, builds on Arduino 3.3 / IDF 5.5).
+//     ESP32C6_LED_RELEASE pins NeoPixelBus to 76afe832f74b0738a3fa1bba0caf389ade9e7693
+//     (CORE3, builds on Arduino 3.3 / IDF 5.5). The Rega does not carry the strip.
 //
 // Clocked strips (APA102/SK9822, WS2801, LPD8806, LPD6803, P9813) go out on the SPI
 // peripheral, routed to any two pins through the GPIO matrix, at the selected clock

@@ -141,7 +141,8 @@ class FeatureOutputsWiringTest(unittest.TestCase):
     def test_the_form_offers_relay_outputs_for_every_actuator(self) -> None:
         drivers = self.panel[self.panel.index("const DRIVERS = ["):self.panel.index("const DEYE_DRIVER")]
         actuators = re.findall(r'\{[^{}]*m: "actuators"[^{}]*\}', drivers)
-        self.assertGreaterEqual(len(actuators), 9)
+        self.assertGreaterEqual(len(actuators), 8)
+        self.assertIn('m: "valves", t: "GARDEN_VALVE"', drivers)
         for entry in actuators:
             expected = "o: 2" if "COVER" in entry else "o: 1"
             self.assertIn(expected, entry, entry)

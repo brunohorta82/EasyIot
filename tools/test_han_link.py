@@ -85,9 +85,12 @@ class EasyHanBuildContracts(unittest.TestCase):
                      "-D HAN_METER_AUTODETECT", """-D ONOFRE_OTA_VARIANT='"ESP32-C6-EASYHAN"'""",
                      "-fno-exceptions"):
             self.assertIn(flag, flags)
-        # Flavor plan: base + HAN only.
-        for flag in ("-D NO_KNX", "-D NO_OLED_DISPLAY", "-D NO_TMF882X", "-D NO_LD2410"):
-            self.assertIn(flag, flags)
+        # The same functions as the other HAN images: the reader, nothing else.
+        self.assertIn("-D FEATURES_EXPLICIT", flags)
+        self.assertIn("-D NO_DEYE_SOLARMAN", flags)
+        for flag in ("-D NO_KNX", "-D NO_OLED_DISPLAY", "-D NO_TMF882X", "-D NO_LD2410",
+                     "-D WITH_ACTUATORS", "-D WITH_PZEM", "-D WITH_SENSORS_BASIC"):
+            self.assertNotIn(flag, flags)
         self.assertNotIn("LED_STRIP", flags)
         self.assertNotIn("deye_ble", flags)
         self.assertNotIn("NO_HAN", flags)
@@ -106,6 +109,17 @@ class EasyHanBuildContracts(unittest.TestCase):
             if name == ENV:
                 continue
             flags = ini[name].get("build_flags", "")
+            # The 16 MB C6 OnOfre Han names its own UART. It is not the EasyHAN
+            # pinout, and it does not repeat HAN_METER_AUTODETECT (Features.h
+            # turns that on for every image that carries the reader).
+            if name == "env:ESP32C6_HAN_RELEASE":
+                self.assertIn("-D ONOFRE_HAN_RX=21", flags)
+                self.assertIn("-D ONOFRE_HAN_TX=7", flags)
+                self.assertNotIn("ONOFRE_HAN_DIR", flags)
+                self.assertNotIn("ONOFRE_HAN_LED", flags)
+                self.assertNotIn("EASYHAN_B5", flags)
+                self.assertNotIn("HAN_METER_AUTODETECT", flags)
+                continue
             for flag in ("ONOFRE_HAN_", "EASYHAN_B5", "HAN_METER_AUTODETECT"):
                 self.assertNotIn(flag, flags, name)
 
