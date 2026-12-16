@@ -13,6 +13,16 @@ All notable changes to this project are documented in this file.
 - SHT4x is out of every HAN image. No HAN board has one. The ESP8266 HAN reader no longer measures a sensor on the board, and that image no longer links the Sensirion library. EasyHAN ignores it too. Where the I2C module stays, the LTR303 stays with it (`WITH_SHT4X` is the SHT4x, and it is off when the image has the HAN reader).
 - The generic ESP8266 (`flavor_esp8266`: `ESP8266_RELEASE`, `ESP8266_TEST`, `ESP8266_DEBUG`) no longer compiles the drivers `Sensor::isSupportedOnCurrentTarget` refuses on that chip: TMF882X, LD2410, LD2420, LD2412 and TOFSENSE. They were not supported. KNX and the PZEM stay, and the flavor is not renamed.
 
+### Para testers
+
+- ESP32 de 8 MB: volta a ter a rega programada (programas, saltar o ciclo quando chove, «Regar agora», ecrã Rega e entidades do programador no Home Assistant), nas válvulas e no sensor de chuva que a placa já tinha.
+- Na ESP32 de 4 MB e nas outras imagens as válvulas continuam relés simples; os programas de rega já gravados ficam na configuração e não passam a correr.
+- O contador HAN fica só no ESP8266-HAN, no ESP32-C3-HAN e no EasyHAN C6.
+- Nas outras imagens, um contador já configurado continua guardado e aparece a cinzento no painel («não suportado»), sem arrancar.
+- O ESP32-C3-HAN fica só com o contador e a configuração do Wi-Fi por Bluetooth, e deixa de trazer a fita LED; a fita continua na imagem C3 · Fita LED.
+- As imagens HAN deixam de trazer o SHT4x (nenhuma placa HAN o tem), e o ESP8266-HAN deixa de medir a temperatura e a humidade da própria placa; o sensor de luminosidade fica como estava.
+- A ESP8266 genérica deixa de trazer distância (TMF882x), presença (LD2410, LD2420 e LD2412) e distância laser (TOFSense), que esta placa nunca suportou; o KNX e o PZEM ficam.
+
 ## [9.276] - 2026-12-16
 
 ### Changed

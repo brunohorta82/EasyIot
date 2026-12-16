@@ -4,6 +4,10 @@ Cross-platform release metadata validator.
 
 Matches the existing validate_release.sh behavior while avoiding shell/awk
 dependencies so it works on Windows/macOS/Linux.
+
+The version named by platformio.ini must have a non-empty ``### Para testers``
+subsection in CHANGELOG.md. The Telegram announcement sends that subsection
+and otherwise posts the English notes.
 """
 
 from __future__ import annotations
@@ -118,6 +122,75 @@ def _find_constant_url(text: str, name: str) -> str:
     return m.group(1) if m else ""
 
 
+# Same heading .github/scripts/notify_telegram.py publishes. A release whose
+# section lacks it is announced from the English developer notes.
+TESTERS_HEADING = "### Para testers"
+
+
+def _changelog_version_section(changelog_text: str, version: str) -> List[str] | None:
+    """Lines under ``## [version]``, up to the next version heading.
+
+    None when that heading is absent. A trailing date (``## [9.277] - 2026-12-16``)
+    still matches; a longer token such as ``## [9.277-dev]`` does not.
+    """
+    prefix = f"## [{version}]"
+    lines = changelog_text.splitlines()
+    start = None
+    for index, raw in enumerate(lines):
+        stripped = raw.strip()
+        if not stripped.startswith(prefix):
+            continue
+        if len(stripped) == len(prefix) or stripped[len(prefix)].isspace():
+            start = index + 1
+            break
+    if start is None:
+        return None
+    block: List[str] = []
+    for raw in lines[start:]:
+        if raw.strip().startswith("## "):
+            break
+        block.append(raw)
+    return block
+
+
+def _testers_subsection_lines(block: Iterable[str]) -> List[str] | None:
+    """Lines under ``### Para testers``, or None when the heading is absent.
+
+    The next ``###`` heading ends the subsection, as the announcement script does.
+    """
+    body: List[str] = []
+    inside = False
+    found = False
+    for raw in block:
+        stripped = raw.strip()
+        if stripped.startswith("### "):
+            inside = stripped == TESTERS_HEADING
+            found = found or inside
+            continue
+        if inside:
+            body.append(raw)
+    if not found:
+        return None
+    return body
+
+
+def _subsection_has_text(body: Iterable[str]) -> bool:
+    """True when a tester would actually read something.
+
+    A heading, a blank line, or a bullet with no words is not an announcement.
+    """
+    for raw in body:
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped == "-":
+            continue
+        if stripped.startswith("- ") and not stripped[2:].strip():
+            continue
+        return True
+    return False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Validate release/version metadata before publishing firmware.",
@@ -174,6 +247,21 @@ def main() -> int:
                 ok(f"CHANGELOG.md contains entry for version {version}.")
             else:
                 fail(f"CHANGELOG.md is missing section header: ## [{version}]")
+
+            # The version in platformio.ini is the one a release would announce.
+            # Older sections are left alone, and [Unreleased] is not announced.
+            version_section = _changelog_version_section(changelog_text, version)
+            if version_section is not None:
+                testers = _testers_subsection_lines(version_section)
+                if testers is not None and _subsection_has_text(testers):
+                    ok(f"CHANGELOG.md section ## [{version}] has a non-empty "
+                       "### Para testers section.")
+                elif testers is not None:
+                    fail(f"CHANGELOG.md section ## [{version}] has an empty "
+                         "### Para testers section.")
+                else:
+                    fail(f"CHANGELOG.md section ## [{version}] is missing a "
+                         "non-empty ### Para testers section.")
 
             headings = [line.strip() for line in changelog_text.splitlines()
                         if line.strip().startswith("## ")]

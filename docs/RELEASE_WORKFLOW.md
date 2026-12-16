@@ -82,9 +82,13 @@ push, when an explicitly authorized rebase requires updating a published branch.
    A successful build does not exercise BearSSL after all services are connected.
 7. Keep validated pending work in the single top `## [Unreleased]` section of
    `CHANGELOG.md`. When the release version is assigned, rename that section to
-   the exact version and date. Debug/development validation accepts one top
-   `Unreleased` section; strict release builds reject it so pending notes cannot
-   silently ship.
+   the exact version and date, and add a non-empty `### Para testers` subsection
+   in European Portuguese for what is new for testers. Debug/development
+   validation accepts one top `Unreleased` section; strict release builds reject
+   it so pending notes cannot silently ship. `tools/validate_release.py` fails
+   when the version being checked has no tester subsection, or only an empty
+   one: the Telegram announcement sends that text and otherwise posts the
+   English notes.
 8. Push `development` and prepare required CP PR(s).
 9. Keep open CP PRs minimal and grouped by scope.
 
