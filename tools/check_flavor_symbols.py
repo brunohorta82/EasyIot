@@ -4,8 +4,7 @@
 An env built with FEATURES_EXPLICIT (include/Features.h) names the modules it
 carries; everything else must be absent from the image, not merely unused.
 An env still on the legacy NO_<MODULE> flags lists only the modules it must
-leave out (the irrigation scheduler, which only the OnOfre Rega, the generic
-8 MB ESP32 and OnOfre C6 carry). This reads the ELF's symbol table with nm and fails when a
+leave out (the irrigation scheduler, which only the OnOfre Rega carries). This reads the ELF's symbol table with nm and fails when a
 symbol of a module the image leaves out is linked in, or when a symbol the
 image must have is missing (which also catches an nm that printed nothing).
 
@@ -93,8 +92,7 @@ FLAVORS: dict[str, dict[str, object]] = {
         "without": {"sht4x"},
         "required": [r"\bActuator::", r"ESPKNXIP::", r"PZEM004T", r"Adafruit_SSD1306"],
     },
-    # OnOfre Garden runs the scheduler (as the generic 8 MB ESP32 and OnOfre C6
-    # do) and leaves energy out: the PZEM, its OLED, and both Deye readers. The
+    # OnOfre Garden is the only image with the scheduler and leaves energy out: the PZEM, its OLED, and both Deye readers. The
     # Bluetooth reader was never in this image (Bruno, 16 Dec 2026).
     "ESP32C6_IRRIGATION": {
         "without": {"han", "pzem", "oled", "deye_solarman", "deye_ble"},
@@ -125,17 +123,17 @@ FLAVORS["ESP8266-PZEM_DEBUG"] = FLAVORS["ESP8266-PZEM_RELEASE"]
 FLAVORS["ESP32C6_IRRIGATION_DEBUG"] = FLAVORS["ESP32C6_IRRIGATION"]
 # The generic 8 MB ESP32 carries the scheduler and, as before, no motor.
 FLAVORS["ESP32_RELEASE"] = {
-    "without": {"motor", "han"},
-    "required": [BASE_SYMBOL, IRRIGATION_SCHEDULER],
+    "without": {"irrigation", "motor", "han"},
+    "required": [BASE_SYMBOL],
 }
 FLAVORS["ESP32_TEST"] = FLAVORS["ESP32_RELEASE"]
 FLAVORS["ESP32_DEBUG"] = FLAVORS["ESP32_RELEASE"]
-# OnOfre C6: the same modules as the generic 8 MB image, on a 16 MB C6, plus
+# OnOfre C6: the same modules as the generic 8 MB image (no scheduler), on a 16 MB C6, plus
 # Bluetooth provisioning (not a symbol of its own). The strip, the boiler and
 # the Deye Bluetooth reader are opt-in flags, so the required symbols demand them.
 FLAVORS["ESP32C6_RELEASE"] = {
-    "without": {"motor", "han"},
-    "required": [BASE_SYMBOL, IRRIGATION_SCHEDULER, r"\bdeyeBleLoop\b|deyeble::",
+    "without": {"irrigation", "motor", "han"},
+    "required": [BASE_SYMBOL, r"\bdeyeBleLoop\b|deyeble::",
                  r"\bledStripSetup\b", r"\bboilerOnEspNowPacket\b"],
 }
 
@@ -195,6 +193,15 @@ FLAVORS["ESP32_BOILER_RELEASE"] = _CLIMATE
 FLAVORS["ESP32C6_CLIMATE_RELEASE"] = _CLIMATE
 # Same modules on an ESP32-PICO with 8 MB (ESP32-PICO-8M-HEAT).
 FLAVORS["ESP32_PICO_8M_HEAT_RELEASE"] = _CLIMATE
+
+# OnOfre PZEM on an ESP32-PICO with 8 MB: the functions of the ESP8266 OnOfre PZEM
+# (relays, KNX, the PZEM and its OLED) and nothing else (Bruno, 16 Dec 2026).
+FLAVORS["ESP32_PICO_8M_PZEM_RELEASE"] = {
+    "without": {"irrigation", "motor", "han", "led", "boiler", "deye_solarman", "deye_ble",
+                "sensors_basic", "sensors_i2c", "presence_ld", "ld2410", "tmf882x", "water_meter",
+                "tofsense", "sht4x"},
+    "required": [BASE_SYMBOL, r"\bActuator::", r"ESPKNXIP::", r"PZEM004T", r"Adafruit_SSD1306"],
+}
 
 # Onofre Motor: the motor, KNX, relays and buttons. No energy, sensors, climate,
 # LED strip or irrigation scheduler (Bruno, 16 Dec 2026).

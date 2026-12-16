@@ -270,7 +270,7 @@ class Sp803eDiet(unittest.TestCase):
             "ESP32C6_CLIMATE_RELEASE", "ESP32C6_LED_RELEASE", "ESP32C6_UNITC6L_WATER",
             "ESP32C6_NANO_WATER", "ESP32_4M_RELEASE",
             "ESP32_MOTOR_RELEASE", "ESP32_BOILER_RELEASE", "ESP32_PICO_8M_HEAT_RELEASE",
-            "ESP32_SP803E_RELEASE",
+            "ESP32_PICO_8M_PZEM_RELEASE", "ESP32_SP803E_RELEASE",
         ])
         # The strip, its audio effects and the board's wiring stay.
         for kept in ("-D LED_STRIP_PIN=16", "-D LED_STRIP_BUTTON_PIN=0", "-D AUDIO_REACTIVE", "-D LED_STRIP_MODE"):

@@ -577,8 +577,7 @@ class FlavorSymbolCheck(unittest.TestCase):
         # an explicit flavor that does not name the scheduler.
         ini = _ini()
         envs = {s[4:] for s in ini.sections() if s.startswith("env:ESP32")}
-        envs -= {"ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG", "ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG",
-                 "ESP32C6_RELEASE"}
+        envs -= {"ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG"}
         explicit = {env for env, flavor in check_flavor_symbols.FLAVORS.items()
                     if "irrigation" not in flavor.get("modules", {"irrigation"})
                     or "irrigation" in flavor.get("without", ())}
@@ -588,12 +587,9 @@ class FlavorSymbolCheck(unittest.TestCase):
             self.assertTrue(any("module 'irrigation'" in p for p in problems), env)
 
     def test_the_rega_must_carry_the_scheduler(self) -> None:
-        for env in ("ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG", "ESP32_RELEASE", "ESP32_TEST", "ESP32_DEBUG",
-                    "ESP32C6_RELEASE"):
+        for env in ("ESP32C6_IRRIGATION", "ESP32C6_IRRIGATION_DEBUG"):
             present = ["ConfigOnofre::loop()", "Irrigation::startPendingZones()",
                        "Actuator::changeState()", "ESPKNXIP::__loop_knx()"]
-            if env == "ESP32C6_RELEASE":
-                present += ["deyeBleLoop()", "ledStripSetup()", "boilerOnEspNowPacket()"]
             self.assertEqual(check_flavor_symbols.check(env, present), [], env)
             self.assertTrue(check_flavor_symbols.check(env, ["ConfigOnofre::loop()"]), env)
 
@@ -667,9 +663,10 @@ class FlavorSymbolCheck(unittest.TestCase):
                                  ("Sensor::deyeBleLoop()", "deye_ble")):
                 problems = check_flavor_symbols.check(env, garden + [leak])
                 self.assertTrue(any(f"module '{module}'" in problem for problem in problems), (env, leak, problems))
-        # The generic 8 MB image still carries energy. This trim is Garden only.
+        # The generic 8 MB image still carries energy (but not the scheduler). This trim is Garden only.
+        generic = [name for name in garden if "Irrigation::" not in name]
         self.assertEqual(
-            check_flavor_symbols.check("ESP32_RELEASE", garden + ["PZEM004Tv30::voltage()", "Sensor::deyeSolarmanLoop()"]),
+            check_flavor_symbols.check("ESP32_RELEASE", generic + ["PZEM004Tv30::voltage()", "Sensor::deyeSolarmanLoop()"]),
             [])
 
         bridge = ["ConfigOnofre::loop()", "ESPKNXIP::__loop_knx()",

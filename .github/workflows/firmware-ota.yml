@@ -49,6 +49,7 @@ jobs:
           # Same modules as ESP32_BOILER_RELEASE. Its own variant: never the 4 MB
           # ESP32-BOILER image, and never the generic 8 MB image.
           - { env: ESP32_PICO_8M_HEAT_RELEASE, mcu: ESP32-PICO-8M-HEAT, chip: esp32, flash_size: 8MB }
+          - { env: ESP32_PICO_8M_PZEM_RELEASE, mcu: ESP32-PICO-8M-PZEM, chip: esp32, flash_size: 8MB }
           - { env: ESP32C3_HAN,              mcu: ESP32-C3-HAN,    chip: esp32c3, flash_size: 4MB }
           # OnOfre Bridge: Deye on a 16 MB C6, KNX and the access point. The variant
           # name stays ESP32-C6-DEYE-8M so a board already on this image keeps asking
