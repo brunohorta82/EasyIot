@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- New image `ESP32C3_ONOFRE_RELEASE` for a XIAO ESP32-C3 (4 MB), variant `ESP32-C3-ONOFRE`, panel label **OnOfre C3**: the same functions as the OnOfre 32 (4 MB) on a C3, which could not take that image (another architecture). Relays and buttons, KNX, the board's access point for the Wi-Fi, every sensor, the water meter, the garden valves as plain relays, the LED strip and the boiler logic without its panel screens. No PZEM, OLED or Deye. The plain `ESP32-C3` variant stays the OnOfre LED image.
+
+### Fixed
+- The full-flash step of the release workflow now takes the esptool that has `merge_bin`. The cache can hold an older one, and the 9.281 ESP32-4M build failed on it.
+
 ## [9.281] - 2026-12-16
 
 ### Fixed

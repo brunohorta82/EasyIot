@@ -33,6 +33,9 @@ jobs:
           # Without this the C3 had nowhere to update from, so it fell back to
           # asking as a plain ESP32 and got an image for another architecture.
           - { env: ESP32C3_LED_RELEASE,      mcu: ESP32-C3,        chip: esp32c3, flash_size: 4MB }
+          # OnOfre C3: the OnOfre 32 (4 MB) functions on a XIAO ESP32-C3. Its own variant, so the
+          # OnOfre LED image (plain ESP32-C3) never replaces it on an update.
+          - { env: ESP32C3_ONOFRE_RELEASE,   mcu: ESP32-C3-ONOFRE, chip: esp32c3, flash_size: 4MB }
           # One build per OTA variant: the variant decides the image a device is
           # handed later, so boards with other pins must not share one.
           - { env: ESP32_4M_RELEASE,         mcu: ESP32-4M,        chip: esp32,   flash_size: 4MB }
@@ -254,7 +257,14 @@ jobs:
             # esptool 5 renamed the merge subcommand anyway.
             cp "$(find "$BUILD_DIR" -maxdepth 1 -name '*.factory.bin' -print -quit)" "webflash/$NAME"
           else
-            ESPTOOL=$(find "$HOME/.platformio/packages" -name esptool.py -path '*tool-esptoolpy*' -print -quit)
+            # More than one tool-esptoolpy can sit in the restored cache (the ESP8266 platform
+            # keeps an old one without merge_bin), and `find -quit` took whichever the
+            # filesystem listed first: the 9.281 ESP32-4M build failed on it, the 9.280 one
+            # did not. Take the first one that actually has the subcommand.
+            ESPTOOL=""
+            for cand in $(find "$HOME/.platformio/packages" -name esptool.py -path '*tool-esptoolpy*' | sort -r); do
+              if python3 "$cand" --help 2>&1 | grep -q merge_bin; then ESPTOOL="$cand"; break; fi
+            done
             BOOT_APP0=$(find "$HOME/.platformio/packages" -name boot_app0.bin -print -quit)
             for f in "$ESPTOOL" "$BOOT_APP0" "$BUILD_DIR/bootloader.bin" "$BUILD_DIR/partitions.bin"; do
               [ -n "$f" ] && [ -f "$f" ] || { echo "missing input for merge: '$f'"; exit 1; }

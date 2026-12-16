@@ -265,7 +265,7 @@ class Sp803eDiet(unittest.TestCase):
         owners = [m.group(1) for m in re.finditer(r"^\[env:([^\]]+)\]", ini, re.M)
                   if re.search(r"^\s*-D NO_DEYE_SOLARMAN\b", resolved(m.group(1)), re.M)]
         self.assertEqual(owners, [
-            "ESP32C3_HAN", "ESP32C3_LED_DEBUG", "ESP32C3_LED_RELEASE",
+            "ESP32C3_HAN", "ESP32C3_LED_DEBUG", "ESP32C3_LED_RELEASE", "ESP32C3_ONOFRE_RELEASE",
             "ESP32C6_IRRIGATION", "ESP32C6_EASYHAN_RELEASE", "ESP32C6_HAN_RELEASE",
             "ESP32C6_CLIMATE_RELEASE", "ESP32C6_LED_RELEASE", "ESP32C6_UNITC6L_WATER",
             "ESP32C6_NANO_WATER", "ESP32_4M_RELEASE",
