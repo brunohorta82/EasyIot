@@ -4,8 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.288] - 2026-12-17
+
 ### Fixed
 - Inversor Deye, local panel: «N falhas seguidas» counted every failed poll since boot, so an inverter read 31 s ago could say «66 falhas seguidas». The state now carries `failStreak` (failures in a row, 0 after a good reading) and the panel says that; one or two missed polls after a good reading show «A tentar outra vez» in amber, not the red «Sem resposta do inversor».
+
+### Para testers
+- Inversor Deye, no painel da placa: o aviso «N falhas seguidas» contava todas as falhas desde que a placa arrancou, por isso podia dizer «66 falhas seguidas» com uma leitura boa de há 31 segundos. Agora conta só as falhas de seguida e volta a zero quando o inversor responde. Uma ou duas leituras falhadas depois de uma boa passam a mostrar «A tentar outra vez» a amarelo; o aviso vermelho «Sem resposta do inversor» só aparece à terceira falha seguida. Para testar: com o inversor a funcionar, o ecrã deve ficar em «Normal»; se desligarem o logger, deve passar a amarelo e, ao fim de três tentativas, a vermelho.
 
 ## [9.287] - 2026-12-17
 
