@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- Local panel: a board with a flavor screen (the Deye inverter, the irrigation valves) and other accessories keeps Início in the menu, beside the flavor. The flavor screen used to take Início's place, so a gate board that also read an inverter had no «Abrir / fechar» button anywhere. Início has its own address (`#/inicio`) there; `#/` still opens the flavor. A board with nothing but the flavor's own equipment is unchanged.
+
 ## [9.284] - 2026-12-17
 
 ### Fixed
