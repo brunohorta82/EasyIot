@@ -34,11 +34,18 @@ function dyScreen(f) {
   const where = ble ? "Bluetooth" + (o.logger ? " · " + esc(o.logger) : "") : "logger " + esc(f.deyeHost || "—");
   const run = o.runState == null ? "" : (DEYE_RUN_STATES[o.runState] || "estado " + o.runState);
   const stopped = o.runState != null && o.runState !== 2;
-  let chip = bad ? fxChip("bad", "Sem resposta") : !now.status ? fxChip("n", "A aguardar") : stopped ? fxChip("warn", esc(run)) : fxChip("ok", "Normal");
+  // A logger misses a request now and then: one or two failed polls after a good reading are a
+  // retry, not an outage. failStreak is the failures in a row (firmware before it only sent
+  // errorCount, every failure since boot, which is not said to be «seguidas»).
+  const streak = now.failStreak != null ? Number(now.failStreak) : null;
+  const blip = bad && !!g && streak != null && streak < 3;
+  let chip = blip ? fxChip("warn", "A tentar outra vez") : bad ? fxChip("bad", "Sem resposta") : !now.status ? fxChip("n", "A aguardar") : stopped ? fxChip("warn", esc(run)) : fxChip("ok", "Normal");
   let h = fxHead(f.name || "Inversor Deye", (o.model ? "Deye " + esc(o.model) + " · " : "") + (phases === 3 ? "trifásico" : "monofásico") + " · " + where, chip);
   if (!g && !bad) return h + fxNote("info", "Sem dados ainda", "A primeira leitura do inversor demora até " + Math.round((Number(f.delayRead) || 30000) / 1000) + " s. As potências e os contadores aparecem a seguir.");
-  if (bad) h += fxNote("bad", "Sem resposta do inversor", (g ? "O painel mostra a última leitura boa, de há " + dyAgo(g.at) + ". " : "") +
-    "O equipamento volta a tentar sozinho (" + esc(now.errorCount || 0) + " falhas seguidas): " + esc(now.status) + ". Confirma " + (ble ? "que o logger está ao alcance do Bluetooth." : "o IP e o número de série do logger e se o inversor está ligado."),
+  if (blip) h += fxNote("warn", "Uma leitura falhou", "O logger não respondeu ao último pedido (" + esc(now.status) + "). O painel mostra a última leitura boa, de há " + dyAgo(g.at) +
+    ", e o equipamento volta a tentar sozinho. Acontece de vez em quando com os loggers.");
+  else if (bad) h += fxNote("bad", "Sem resposta do inversor", (g ? "O painel mostra a última leitura boa, de há " + dyAgo(g.at) + ". " : "") +
+    "O equipamento volta a tentar sozinho (" + (streak != null ? esc(streak) + (streak === 1 ? " falha seguida" : " falhas seguidas") : esc(now.errorCount || 0) + " falhas desde o arranque") + "): " + esc(now.status) + ". Confirma " + (ble ? "que o logger está ao alcance do Bluetooth." : "o IP e o número de série do logger e se o inversor está ligado."),
     fxLink("Editar a ligação", "#/funcoes", "", "i-edit"));
   if (!g) return h;
   if (o.gridStop) h += fxNote("warn", "Inversor fora da rede", "O inversor desligou-se da rede (por exemplo por sobretensão). Lê carga 0 W; costuma voltar sozinho ao fim de alguns minutos.",

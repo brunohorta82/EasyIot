@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- Inversor Deye, local panel: «N falhas seguidas» counted every failed poll since boot, so an inverter read 31 s ago could say «66 falhas seguidas». The state now carries `failStreak` (failures in a row, 0 after a good reading) and the panel says that; one or two missed polls after a good reading show «A tentar outra vez» in amber, not the red «Sem resposta do inversor».
+
 ## [9.287] - 2026-12-17
 
 ### Fixed

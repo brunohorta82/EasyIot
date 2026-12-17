@@ -492,10 +492,14 @@ void Sensor::publishDeyeState(const deye::PollResult &result)
     if (!deyeLastFailed)
       deviceLog("deye %s: %s", uniqueId, result.status);
     setError();
+    if (deyeFailStreak < UINT16_MAX)
+      deyeFailStreak++;
   }
-  else if (deyeLastFailed)
+  else
   {
-    deviceLog("deye %s: leitura recuperada", uniqueId);
+    if (deyeLastFailed)
+      deviceLog("deye %s: leitura recuperada", uniqueId);
+    deyeFailStreak = 0;
   }
   deyeLastFailed = !result.ok;
 
@@ -560,6 +564,8 @@ void Sensor::publishDeyeState(const deye::PollResult &result)
 #endif
   obj["status"] = result.status;
   obj["errorCount"] = errorCounter;
+  // errorCount is every failure since boot; failStreak is the ones in a row.
+  obj["failStreak"] = deyeFailStreak;
   state.clear();
   serializeJson(obj, state);
   // A failed poll carries no figures. Sent to Home Assistant it turned every
