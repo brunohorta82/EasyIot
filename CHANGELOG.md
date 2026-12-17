@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- Panel: the glow around the two Início rings was cut into a square by the SVG box (the ring leaves 4 units of margin and the glow needs more). It now spills past the box and stays round.
+
 ## [9.285] - 2026-12-17
 
 ### Fixed

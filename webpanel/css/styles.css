@@ -62,7 +62,8 @@ h3{font-size:18px;font-weight:800;letter-spacing:-.02em;margin-bottom:2px}.lead{
    two fixed 150px rings plus the gap need 314px, more than the card has on a phone under ~375px. */
 .rings{display:flex;gap:14px;justify-content:center;min-width:0}
 .rg{position:relative;flex:0 1 150px;min-width:0;aspect-ratio:1;display:grid;place-items:center;text-align:center}
-.rg svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
+/* overflow:visible: the ring's glow (drop-shadow on .p) reaches past the SVG box, which would cut it into a square. */
+.rg svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);overflow:visible}
 .rg circle{fill:none;stroke-width:8}.rg .t{stroke:var(--ln)}.rg .p{stroke:var(--lime);stroke-linecap:round;stroke-dasharray:70 100;transition:stroke-dasharray 1s var(--e);filter:drop-shadow(0 0 6px var(--glow))}
 .rg b{display:block;font-size:30px;font-weight:900;letter-spacing:-.04em;line-height:1}.rg small{display:block;font-size:11.5px;color:var(--dim);font-weight:700;margin-top:3px;line-height:1.15}.rg span{position:relative}
 .rg.w .p{stroke:var(--warn);filter:none}
