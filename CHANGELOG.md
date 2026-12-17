@@ -4,11 +4,17 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
-## [9.286] - 2026-12-17
+## [9.287] - 2026-12-17
 
 ### Fixed
 - Setup portal: «Procurar redes» sometimes found nothing. An empty or failed sweep (JustWifi taking the results, or a sweep failing while the soft AP is busy) was reported at once as an empty list, and the page gave up after 18 s. The firmware now sweeps twice more before saying there is nothing, and the page waits up to 45 s.
 - Panel and setup portal: a field filled by the browser's autofill (the MQTT user and password, the Wi-Fi password) showed the browser's pale background with the theme's white text, so what was typed could not be seen. The fields keep their own colours.
+
+### Para testers
+- Portal de configuração (a rede «OnOfre-…» de uma placa por configurar): «Procurar redes» encontra as redes mais vezes. Antes, quando uma pesquisa vinha vazia ou falhava, a página dizia logo que não havia redes; agora a placa repete a pesquisa até duas vezes e a página espera até 45 segundos. Para testar: numa placa por configurar, liguem-se à rede dela e carreguem em procurar redes várias vezes seguidas.
+- Painel da placa e portal: os campos preenchidos pelo telemóvel ou pelo browser (o utilizador e a palavra-passe do MQTT, a palavra-passe do Wi-Fi) voltam a mostrar o que lá está escrito. Antes o browser pintava o campo de claro e o texto branco deixava de se ver. Para testar: com o utilizador e a palavra-passe do MQTT guardados no telemóvel, abram o ecrã MQTT e confirmem que se lê o que foi preenchido.
+
+## [9.286] - 2026-12-17
 
 ### Fixed
 - Panel: the glow around the two Início rings was cut into a square by the SVG box (the ring leaves 4 units of margin and the glow needs more). It now spills past the box and stays round.
