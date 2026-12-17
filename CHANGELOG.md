@@ -4,8 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.285] - 2026-12-17
+
 ### Fixed
 - Local panel: a board with a flavor screen (the Deye inverter, the irrigation valves) and other accessories keeps Início in the menu, beside the flavor. The flavor screen used to take Início's place, so a gate board that also read an inverter had no «Abrir / fechar» button anywhere. Início has its own address (`#/inicio`) there; `#/` still opens the flavor. A board with nothing but the flavor's own equipment is unchanged.
+
+### Para testers
+- Corrigido no painel da placa: uma placa com um ecrã próprio (o Inversor Deye ou a Rega) e também relés, estores ou um portão volta a ter o «Início» no menu, ao lado desse ecrã. Antes o ecrã do inversor tomava o lugar do Início, e num portão que também lia um inversor o botão «Abrir / fechar» desaparecia. A placa continua a abrir no ecrã do inversor; o portão e os outros acessórios estão em «Início». Uma placa só com o inversor (a Bridge) fica igual. Para testar: numa placa com um portão ou relé e um inversor Deye configurado, confirmem que o menu mostra «Inversor» e «Início» e que o botão do portão está no Início.
 
 ## [9.284] - 2026-12-17
 
