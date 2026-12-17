@@ -100,7 +100,7 @@ try{var t=localStorage.getItem("onofre-theme");if(t)document.documentElement.set
 
 <!-- ===== FUNÇÕES ===== -->
 <section id="s-features" aria-labelledby="h-feat">
-  <div class="hd"><div class="sp"><h1 id="h-feat">Funções</h1><p class="dim">O que este equipamento faz: luzes, estores, sensores. <span id="feat-count"></span></p></div><button class="btn p keep" type="button" data-act="add"><svg class="i"><use href="#i-plus"/></svg><span>Adicionar</span></button></div>
+  <div class="hd hd-act"><div class="sp"><h1 id="h-feat">Funções</h1><p class="dim">O que este equipamento faz: luzes, estores, sensores. <span id="feat-count"></span></p></div><button class="btn p keep" type="button" data-act="add"><svg class="i"><use href="#i-plus"/></svg><span>Adicionar</span></button></div>
   <div class="note bad formerr" id="feat-err" hidden><svg class="i"><use href="#i-alert"/></svg><span></span></div>
   <div class="chips2" id="chips" role="group" aria-label="Filtrar"></div>
   <div class="fl" id="fl"></div>
@@ -135,8 +135,8 @@ try{var t=localStorage.getItem("onofre-theme");if(t)document.documentElement.set
   </div>
   <div class="card">
     <h3>Servidor</h3>
-    <div class="r2 n" style="grid-template-columns:2fr 1fr;margin-top:12px"><label class="f"><span>Endereço</span><input type="text" id="s-mqttHost" maxlength="63" autocomplete="off" data-dirty="mqtt"></label><label class="f"><span>Porta</span><input type="number" id="s-mqttPort" min="1" max="65535" inputmode="numeric" data-dirty="mqtt"></label></div>
-    <div class="r2"><label class="f"><span>Utilizador</span><input type="text" id="s-mqttUser" maxlength="31" autocomplete="off" data-dirty="mqtt"></label><label class="f"><span>Palavra-passe</span><span class="pw-w"><input type="password" id="s-mqttPw" maxlength="63" placeholder="•••••••• (mantida)" autocomplete="new-password" data-dirty="mqtt"><button type="button" data-eye aria-label="Mostrar palavra-passe"><svg class="i"><use href="#i-eye"/></svg></button></span></label></div>
+    <div class="r2 n mq-hp"><label class="f"><span>Endereço</span><input type="text" id="s-mqttHost" maxlength="63" autocomplete="off" data-dirty="mqtt"></label><label class="f"><span>Porta</span><input type="number" id="s-mqttPort" min="1" max="65535" inputmode="numeric" data-dirty="mqtt"></label></div>
+    <div class="r2 mq-up"><label class="f"><span>Utilizador</span><input type="text" id="s-mqttUser" maxlength="31" autocomplete="off" data-dirty="mqtt"></label><label class="f"><span>Palavra-passe</span><span class="pw-w"><input type="password" id="s-mqttPw" maxlength="63" placeholder="•••••••• (mantida)" autocomplete="new-password" data-dirty="mqtt"><button type="button" data-eye aria-label="Mostrar palavra-passe"><svg class="i"><use href="#i-eye"/></svg></button></span></label></div>
     <div class="btns"><button class="btn keep" type="button" id="s-mqttFind"><svg class="i"><use href="#i-search"/></svg>Procurar servidores</button></div>
     <div id="s-mqttFound" hidden></div>
   </div>

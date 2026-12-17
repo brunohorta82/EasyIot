@@ -45,6 +45,9 @@ h3{font-size:18px;font-weight:800;letter-spacing:-.02em;margin-bottom:2px}.lead{
 .grid{display:grid;gap:16px}.g2{grid-template-columns:1fr}@media(min-width:760px){.g2{grid-template-columns:1fr 1fr}}
 .kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:16px 0 0}
 @media(min-width:760px){.kv.c3{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* A cell marked .w is wide: a long value (the MQTT server) gets the whole row on a phone, two columns of three on a wide screen. */
+.kv .w{grid-column:1/-1}
+@media(min-width:760px){.kv.c3 .w{grid-column:span 2}}
 .kv dt{font-size:12.5px;color:var(--dim);margin:0 0 3px;font-weight:600}.kv dd{margin:0;font-weight:800;overflow-wrap:break-word}.kv dd.mono,.kv dd .mono{font-size:12.5px;letter-spacing:-.03em}.kv dd small{font-weight:500;color:var(--dim)}
 .sig{display:inline-flex;gap:2px;align-items:flex-end;height:14px;vertical-align:-1px}.sig i{width:3px;background:var(--ln);border-radius:1px}.sig i:nth-child(1){height:4px}.sig i:nth-child(2){height:7px}.sig i:nth-child(3){height:10px}.sig i:nth-child(4){height:14px}.sig.n1 i:nth-child(-n+1),.sig.n2 i:nth-child(-n+2),.sig.n3 i:nth-child(-n+3),.sig.n4 i{background:var(--ac)}.sig.n1 i:nth-child(-n+1),.sig.n2 i:nth-child(-n+2){background:var(--warn)}
 /* HERO */
@@ -93,6 +96,13 @@ input[type=text],input[type=password],input[type=number],select{width:100%;min-h
 input:focus,select:focus{outline:none;border-color:var(--lime);box-shadow:0 0 0 4px color-mix(in srgb,var(--lime) 22%,transparent)}
 .f.err input{border-color:var(--bad)}.f .em{display:none;color:var(--bad);font-size:12.5px;margin-top:7px;font-style:normal;font-weight:700}.f.err .em{display:block}
 .r2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.r2>.f{margin-top:16px}.r2.n>.f{margin-top:0}
+/* MQTT: the address and the port share a row (2fr 1fr) on a wide screen; on a phone the address would be cut
+   at ~120px, so every field takes its own row. */
+.mq-hp{grid-template-columns:2fr 1fr;margin-top:12px}
+@media(max-width:480px){.mq-hp{grid-template-columns:1fr;gap:0}.mq-hp>.f+.f{margin-top:16px}.mq-up{grid-template-columns:1fr;gap:0}}
+/* The Funções header puts the button beside the text; on a narrow phone the text would be squeezed to a few words per line. */
+@media(max-width:420px){.hd-act{flex-wrap:wrap}.hd-act>.sp{flex:1 1 100%}.hd-act>.btn{width:100%;justify-content:center}}
+.idc h3{text-wrap:balance}
 .pw-w{position:relative;display:block}.pw-w button{position:absolute;right:3px;top:3px;width:42px;height:42px;border:0;background:none;color:var(--dim);display:grid;place-items:center}.pw-w input{padding-right:48px}
 .sw-row{display:flex;align-items:center;gap:12px;min-height:50px;margin-top:12px;padding:2px 0;width:100%;background:none;border:0;text-align:left}.sw-row div{flex:1;font-weight:800}.sw-row small{display:block;color:var(--dim);font-size:12.5px;font-weight:500}
 .sw-row[aria-checked=true] .swt{background:var(--lime)}.sw-row[aria-checked=true] .swt:after{transform:translateX(22px);background:var(--ink)}
