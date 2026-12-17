@@ -94,6 +94,10 @@ svg.sk{position:absolute;right:0;bottom:0;width:62%;height:70%;opacity:.95;point
 /* forms */
 .f{display:block;margin-top:16px}.f:first-child{margin-top:0}.f>span{display:block;font-size:13px;font-weight:800;margin-bottom:7px;letter-spacing:.01em}.f>small,.hint{display:block;font-size:12.5px;color:var(--dim);margin-top:7px}
 input[type=text],input[type=password],input[type=number],select{width:100%;min-height:48px;padding:0 14px;border-radius:14px;border:1.5px solid var(--ln);background:var(--s2);font-size:16px;font-weight:600;transition:.2s}
+/* Browser autofill paints its own pale background but keeps the theme's text colour, so on the dark
+   theme what was typed vanished (Nuno Barradas, MQTT user and password). Keep the field's colours. */
+input:-webkit-autofill,input:-webkit-autofill:hover,input:-webkit-autofill:focus{-webkit-text-fill-color:var(--tx);caret-color:var(--tx);-webkit-box-shadow:0 0 0 1000px var(--s2) inset;box-shadow:0 0 0 1000px var(--s2) inset;transition:background-color 9999s}
+input:-webkit-autofill:focus{border-color:var(--lime);box-shadow:0 0 0 1000px var(--s2) inset,0 0 0 4px color-mix(in srgb,var(--lime) 22%,transparent)}
 input:focus,select:focus{outline:none;border-color:var(--lime);box-shadow:0 0 0 4px color-mix(in srgb,var(--lime) 22%,transparent)}
 .f.err input{border-color:var(--bad)}.f .em{display:none;color:var(--bad);font-size:12.5px;margin-top:7px;font-style:normal;font-weight:700}.f.err .em{display:block}
 .r2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.r2>.f{margin-top:16px}.r2.n>.f{margin-top:0}
