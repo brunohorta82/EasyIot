@@ -4,8 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.286] - 2026-12-17
+
 ### Fixed
 - Panel: the glow around the two Início rings was cut into a square by the SVG box (the ring leaves 4 units of margin and the glow needs more). It now spills past the box and stays round.
+
+### Para testers
+- Corrigido no painel da placa: o brilho à volta dos dois mostradores do Início (sinal e memória livre) aparecia cortado em quadrado, com os lados direitos. Agora fica redondo. É só o aspeto; não muda nada no que a placa faz. Para testar: abram o painel da placa no telemóvel e no computador e confirmem que o brilho verde dos dois círculos não tem cantos.
 
 ## [9.285] - 2026-12-17
 
