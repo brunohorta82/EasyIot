@@ -1273,6 +1273,7 @@ function paintSavebar() {
    (BRIEF §13.12). Mobile tab bar: up to 3 flavors, then Funções, Pinos and
    Wi-Fi; whatever does not fit in 6 goes to «Mais». */
 const ROUTES = { dashboard: "", features: "funcoes", pins: "pinos", wifi: "wifi", mqtt: "mqtt", sistema: "sistema" };
+const HOME_ROUTE = "inicio";   // Início's own address while a flavor screen owns "#/"
 const NAV = [["dashboard", "Início", "i-home"], ["features", "Funções", "i-grid"], ["pins", "Pinos", "i-pin"],
   ["wifi", "Wi-Fi", "i-wifi"], ["mqtt", "MQTT", "i-link"], ["sistema", "Sistema", "i-cpu"]];
 const FLAVORS = {
@@ -1306,12 +1307,26 @@ function deviceFlavors() {
   if (feats.some((f) => isDeye(f))) list.push("deye");
   return list;
 }
+/* A flavor screen shows its own equipment (the inverter, the valves). Whatever else the board
+   drives (a gate, a relay, another sensor) only has a tile on Início. A gate board that also
+   reads a Deye inverter lost its «Abrir / fechar» button when the Inversor screen took Início's
+   place (Nuno Barradas, 9.281). */
+function flavorOwns(f, fl) {
+  return (fl.indexOf("deye") >= 0 && isDeye(f)) || (fl.indexOf("irrigation") >= 0 && f.driver === "GARDEN_VALVE");
+}
+function inicioBesideFlavors(fl) {
+  // Accessories only (relays, covers, gates): a board that is all flavor plus its own probes keeps the flavor as its home.
+  return (config.features || []).some((f) => isDashboardAccessory(f) && !flavorOwns(f, fl));
+}
 function navItems() {
   const fl = deviceFlavors();
+  const keepHome = fl.length > 0 && inicioBesideFlavors(fl);
   const items = fl.map((f) => ({ key: "f:" + f, label: FLAVORS[f][0], icon: FLAVORS[f][1], href: "#/f/" + f, flavor: f }));
   NAV.forEach((n) => {
-    if (n[0] === "dashboard" && fl.length) return;    // the flavor replaces Início
-    items.push({ key: n[0], label: n[1], icon: n[2], href: "#/" + ROUTES[n[0]] });
+    // The flavor replaces Início, unless the board has accessories the flavor screen does not show.
+    if (n[0] === "dashboard" && fl.length && !keepHome) return;
+    // With a flavor "#/" opens the flavor, so Início needs an address of its own.
+    items.push({ key: n[0], label: n[1], icon: n[2], href: "#/" + (n[0] === "dashboard" && fl.length ? HOME_ROUTE : ROUTES[n[0]]) });
   });
   return items;
 }
@@ -1354,6 +1369,7 @@ function parseRoute() {
   }
   for (const k in ROUTES) if (ROUTES[k] === h && h) return [k, ""];
   const fl = deviceFlavors();
+  if (h === HOME_ROUTE && (!fl.length || inicioBesideFlavors(fl))) return ["dashboard", ""];
   return fl.length ? ["flavor", fl[0]] : ["dashboard", ""];
 }
 function show() {
