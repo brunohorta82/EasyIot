@@ -53,6 +53,10 @@ constexpr size_t kMaxNetworks = 20;
 constexpr uint32_t kScanFreshMs = 30000;
 // An async scan that never reports back is abandoned (and reported empty).
 constexpr uint32_t kScanTimeoutMs = 15000;
+// An empty or failed sweep is swept again this many times before the page is told there is
+// nothing: JustWifi's own scans can take the results first, and a sweep started while the
+// soft AP is busy sometimes fails outright (Nuno Barradas: «nem sempre encontra»).
+constexpr uint8_t kScanEmptyRetries = 2;
 // Channel/BSSID from a scan older than this are not trusted to steer a join.
 constexpr uint32_t kJoinHintMaxAgeMs = 120000;
 // Waiting for JustWifi's own join or a running scan before ours may start.
@@ -96,6 +100,7 @@ struct Context
   bool scanValid = false;
   bool scanRequested = false;
   bool scanRunning = false;
+  uint8_t scanRetries = 0;
   uint32_t scanAt = 0;
   uint32_t scanStartedAt = 0;
   // Join
@@ -541,18 +546,32 @@ void serviceScan(Context *context, uint32_t now)
   if (!running)
     return;
 
-  const int16_t found = WiFi.scanComplete();
+  int16_t found = WiFi.scanComplete();
   if (found == WIFI_SCAN_RUNNING)
   {
-    if (now - startedAt > kScanTimeoutMs)
-    {
-      WiFi.scanDelete();
-      harvestScan(context, 0);
-    }
-    return;
+    if (now - startedAt <= kScanTimeoutMs)
+      return;
+    WiFi.scanDelete();
+    found = 0;
   }
-  // WIFI_SCAN_FAILED (or results taken by the HTML portal's ?sc): report an
-  // empty list rather than spinning; the app can ask again.
+  if (found <= 0)
+  {
+    // WIFI_SCAN_FAILED, results taken by another owner, or a sweep that saw nothing:
+    // sweep again before telling the page the list is empty.
+    Lock lock(context);
+    if (context->scanRetries < kScanEmptyRetries)
+    {
+      context->scanRetries++;
+      context->scanRunning = false;
+      context->scanRequested = true;
+      WiFi.scanDelete();
+      return;
+    }
+  }
+  {
+    Lock lock(context);
+    context->scanRetries = 0;
+  }
   harvestScan(context, found > 0 ? found : 0);
   WiFi.scanDelete();
 }
