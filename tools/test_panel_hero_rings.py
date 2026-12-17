@@ -36,6 +36,10 @@ class HeroRings(unittest.TestCase):
         # No fixed width: min(44vw,150px) was 150px on every phone and never shrank.
         self.assertNotIn("width:min(", ring)
 
+    def test_the_glow_is_not_cut_by_the_svg_box(self) -> None:
+        # r=52 with an 8px stroke leaves 4 of 60 units; the 6px drop-shadow needs more.
+        self.assertIn("overflow:visible", rule(".rg svg"))
+
 
 if __name__ == "__main__":
     unittest.main()
