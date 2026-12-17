@@ -566,6 +566,8 @@ public:
   uint8_t deyeSlaveId = 1;
   /** The previous poll failed; the device log records transitions only. */
   bool deyeLastFailed = false;
+  // Failed polls in a row; 0 after a good one. errorCounter only ever grows.
+  uint16_t deyeFailStreak = 0;
   /** The inverter's serial number, read once (DEYE_SOLARMAN and DEYE_BLE),
    *  so the cloud can attach this board to the inverter it already knows. */
   char deyeInverterSerial[11] = {0};
