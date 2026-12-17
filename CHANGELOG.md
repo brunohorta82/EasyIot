@@ -4,8 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.283] - 2026-12-17
+
 ### Fixed
 - Panel on a phone narrower than about 375 px: the second ring of the Início card («KB livres») and the end of the «Ligado há» line were cut off at the card's right edge. The rings are fixed at 150 px, and two of them plus the gap need 314 px, which the card does not have on a small phone, so the card grew and clipped them. They now shrink with the card.
+
+### Para testers
+- Corrigido no painel da placa, no telemóvel: nos ecrãs estreitos (menos de uns 375 px de largura) o segundo mostrador do cartão do Início («KB livres») saía do cartão e ficava cortado, e o fim da linha «Ligado há…» também. Os dois mostradores passam a encolher com o cartão e cabem em qualquer largura. Não muda nada no que a placa faz nem na configuração; é só o aspeto do painel no telemóvel. Se ainda vires algo cortado, mandem uma captura de ecrã com o modelo do telemóvel.
 
 ## [9.282] - 2026-12-16
 
