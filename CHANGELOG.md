@@ -4,8 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.284] - 2026-12-17
+
 ### Fixed
 - Local panel on a phone (a Galaxy S24 reports 360 CSS px): on the MQTT screen the server address and the password were cut off in their fields, and the server in the «Estado» card broke in the middle of its name because its `.w` (wide cell) class had no rule. The address, port, user and password now take a row each on a narrow screen, and the server takes the whole row. On the Funções screen the «Adicionar» button goes under the text instead of squeezing it, and the Sistema title breaks in balanced lines («OnOfre 32 / (8 MB)»).
+
+### Para testers
+- Corrigido no painel da placa, no telemóvel (testado a 360 px, a largura de um Samsung S24): no ecrã MQTT o endereço do servidor e a palavra-passe apareciam cortados nos campos e o servidor partia-se a meio do nome no cartão «Estado»; agora cada campo (endereço, porta, utilizador, palavra-passe) ocupa uma linha e o servidor aparece inteiro. Na página Funções o botão «Adicionar» passa para baixo do texto em vez de o espremer, e o título do ecrã Sistema («OnOfre 32 (8 MB)») já não se parte dentro do «(8 MB)». Não muda nada no que a placa faz nem na configuração. Se ainda virem algo mal no telemóvel, mandem uma captura do ecrã e o modelo do telemóvel.
 
 ## [9.283] - 2026-12-17
 
