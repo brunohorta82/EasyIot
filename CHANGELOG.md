@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- Setup portal (ESP32): «Procurar redes» still came back empty. With the setup AP up a full sweep takes longer than the 6 s the ESP32 core allows (20 x 300 ms per channel), so the core reported WIFI_SCAN_FAILED while the driver was still sweeping; the retries then failed at once and the page was told there was nothing, while the first sweep finished a moment later with the networks. The portal now waits up to 15 s for that sweep, and a sweep started with the AP that nobody has read yet is used instead of being thrown away. An optional `PORTAL_SCAN_TRACE` build flag prints the scan steps on the serial port.
+
+### Para testers
+- Portal de configuração numa placa ESP32 (a rede «OnOfre-…» de uma placa por configurar): «Procurar redes» volta a mostrar as redes. Antes a lista podia vir vazia com «Nenhuma rede encontrada», mesmo com redes por perto. Na primeira vez que abres a lista as redes devem aparecer logo; «Procurar de novo» pode demorar uns segundos.
+
 ## [9.288] - 2026-12-17
 
 ### Fixed
