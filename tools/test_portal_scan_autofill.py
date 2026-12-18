@@ -39,6 +39,27 @@ class ScanRetries(unittest.TestCase):
         self.assertGreaterEqual(polls * 1.5, 40)
 
 
+    def test_esp32_waits_for_a_sweep_the_core_gave_up_on(self) -> None:
+        # The ESP32 core reports WIFI_SCAN_FAILED after 20 x the time per channel while the
+        # driver is still sweeping with the AP up; another scan then fails at once (seen on a
+        # board: three empty lists in 13 ms, then the first sweep finishing with 8 networks).
+        body = PORTAL_CPP[PORTAL_CPP.index("void serviceScan(Context *context, uint32_t now)"):]
+        body = body[:body.index("\n}\n")]
+        self.assertIn("found == WIFI_SCAN_RUNNING || found == WIFI_SCAN_FAILED", body)
+        wait = body[body.index("if (stillSweeping)"):]
+        self.assertLess(wait.index("now - startedAt <= kScanTimeoutMs"), wait.index("WiFi.scanDelete();"))
+        # Only on the ESP32: on the ESP8266 a failed scan is just failed.
+        self.assertIn("#ifndef ESP8266", body[:body.index("if (stillSweeping)")])
+
+    def test_the_sweep_started_with_the_ap_is_used_when_nobody_read_it(self) -> None:
+        body = PORTAL_CPP[PORTAL_CPP.index("void serviceScan(Context *context, uint32_t now)"):]
+        start = body[:body.index("if (!running)")]
+        self.assertIn("if (current >= 0 && unread)", start)
+        self.assertIn("unread = !context->scanValid;", start)
+        adopt = start[start.index("if (current >= 0 && unread)"):start.index("else if (current != WIFI_SCAN_RUNNING)")]
+        self.assertNotIn("scanNetworks", adopt)
+        self.assertNotIn("scanDelete", adopt)
+
 class AutofillStaysReadable(unittest.TestCase):
     def test_the_panel_keeps_its_field_colours(self) -> None:
         self.assertIn("input:-webkit-autofill", CSS)

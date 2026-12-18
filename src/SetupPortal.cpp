@@ -512,8 +512,24 @@ void harvestScan(Context *context, int16_t found)
   context->scanAt = millis();
 }
 
+#ifdef PORTAL_SCAN_TRACE
+#define SCAN_TRACE(...) Serial.printf(__VA_ARGS__)
+#else
+#define SCAN_TRACE(...)
+#endif
 void serviceScan(Context *context, uint32_t now)
 {
+#ifdef PORTAL_SCAN_TRACE
+  static uint32_t lastTrace = 0;
+  if (now - lastTrace > 2000)
+  {
+    lastTrace = now;
+    Serial.printf("[scan] t=%lu req=%d run=%d phase=%d jwJoin=%d complete=%d mode=%d sta=%d retries=%d valid=%d n=%d\n",
+                  (unsigned long)now, context->scanRequested, context->scanRunning, (int)context->phase,
+                  justWifiJoinInProgress(), (int)WiFi.scanComplete(), (int)WiFi.getMode(), (int)WiFi.status(),
+                  context->scanRetries, context->scanValid, context->networkCount);
+  }
+#endif
   bool start = false;
   bool running = false;
   uint32_t startedAt = 0;
@@ -536,10 +552,27 @@ void serviceScan(Context *context, uint32_t now)
     // setupCaptivePortal() starts a scan when the AP comes up: adopt it rather
     // than restarting it. Otherwise drop stale results and scan afresh (async,
     // hidden networks excluded: they have no SSID to show).
-    if (WiFi.scanComplete() != WIFI_SCAN_RUNNING)
+    const int16_t current = WiFi.scanComplete();
+    bool unread = false;
+    {
+      Lock lock(context);
+      unread = !context->scanValid;
+    }
+    if (current >= 0 && unread)
+    {
+      // The sweep started with the AP is done and nobody has read it yet: use it
+      // instead of throwing it away and making the page wait for another one.
+      SCAN_TRACE("[scan] START adopted finished results (%d)\n", (int)current);
+    }
+    else if (current != WIFI_SCAN_RUNNING)
     {
       WiFi.scanDelete();
-      WiFi.scanNetworks(true, false);
+      const int16_t started = WiFi.scanNetworks(true, false);
+      SCAN_TRACE("[scan] START scanNetworks -> %d (mode=%d)\n", (int)started, (int)WiFi.getMode());
+    }
+    else
+    {
+      SCAN_TRACE("[scan] START adopted a running scan\n");
     }
     return;
   }
@@ -547,10 +580,23 @@ void serviceScan(Context *context, uint32_t now)
     return;
 
   int16_t found = WiFi.scanComplete();
-  if (found == WIFI_SCAN_RUNNING)
+  if (found != WIFI_SCAN_RUNNING)
+    SCAN_TRACE("[scan] DONE scanComplete -> %d after %lu ms\n", (int)found, (unsigned long)(now - startedAt));
+#ifndef ESP8266
+  // The ESP32 core gives up on a scan after 20 x its time per channel (6 s at the
+  // default 300 ms) and reports WIFI_SCAN_FAILED, but with the setup AP up the
+  // radio keeps going back to the AP's channel and a full sweep takes longer: the
+  // driver still finishes and its results arrive a moment later. Starting another
+  // scan meanwhile fails at once and leaves an empty list, so wait for it.
+  const bool stillSweeping = found == WIFI_SCAN_RUNNING || found == WIFI_SCAN_FAILED;
+#else
+  const bool stillSweeping = found == WIFI_SCAN_RUNNING;
+#endif
+  if (stillSweeping)
   {
     if (now - startedAt <= kScanTimeoutMs)
       return;
+    SCAN_TRACE("[scan] TIMEOUT\n");
     WiFi.scanDelete();
     found = 0;
   }
