@@ -558,7 +558,9 @@ void addToHomeAssistant(Sensor &s)
     // temperature or humidity sensor.
     object["name"] = "Contract";
     object["uniq_id"] = "demandControlT1" + chip;
-    object["dev_cla"] = "power";
+    // The contracted power is apparent power: Home Assistant rejects kVA with
+    // the "power" class and drops the whole entity.
+    object["dev_cla"] = "apparent_power";
     object["unit_of_meas"] = "kVA";
     object["val_tpl"] = "{{value_json.demandControlT1}}";
     objectStr.clear();
