@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.290] - 2026-12-18
+
+### Fixed
+- Home Assistant (HAN): the «Contract» sensor was announced as `device_class: power` in kVA, which Home Assistant rejects ("The unit of measurement kVA is not valid together with device class power"), so the entity was never created. It is now announced as `apparent_power`, which takes kVA; value and unit are unchanged. On the ESP8266 HAN the discovery literals moved to flash, so static RAM does not grow.
+
 ## [9.289] - 2026-12-18
 
 ### Fixed
