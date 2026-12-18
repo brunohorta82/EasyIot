@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.290] - 2026-12-18
+
+### Fixed
+- Home Assistant (HAN): the «Contract» sensor was announced as `device_class: power` in kVA, which Home Assistant rejects ("The unit of measurement kVA is not valid together with device class power"), so the entity was never created. It is now announced as `apparent_power`, which takes kVA; value and unit are unchanged. On the ESP8266 HAN the discovery literals moved to flash, so static RAM does not grow.
+
+### Para testers
+- Leitor HAN com Home Assistant: o sensor «Contract» (potência contratada, em kVA) passa a aparecer no Home Assistant. Antes o Home Assistant recusava-o com «The unit of measurement kVA is not valid together with device class power» e a entidade não era criada. Para testar: depois de atualizar, com o MQTT ligado, confirmem que o dispositivo da HAN no Home Assistant mostra «Contract» com o valor do contrato em kVA e que o erro deixou de aparecer nos registos.
+
 ## [9.289] - 2026-12-18
 
 ### Fixed
