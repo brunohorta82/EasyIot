@@ -556,13 +556,14 @@ void addToHomeAssistant(Sensor &s)
   case HAN:
     // No HAN board has an SHT4x anymore, so the meter is not announced as a
     // temperature or humidity sensor.
-    object["name"] = "Contract";
+    object[F("name")] = F("Contract");
     object["uniq_id"] = "demandControlT1" + chip;
     // The contracted power is apparent power: Home Assistant rejects kVA with
-    // the "power" class and drops the whole entity.
-    object["dev_cla"] = "apparent_power";
-    object["unit_of_meas"] = "kVA";
-    object["val_tpl"] = "{{value_json.demandControlT1}}";
+    // the "power" class and drops the whole entity. Literals stay in flash so
+    // the ESP8266 HAN does not grow its static RAM.
+    object[F("dev_cla")] = F("apparent_power");
+    object[F("unit_of_meas")] = F("kVA");
+    object[F("val_tpl")] = F("{{value_json.demandControlT1}}");
     objectStr.clear();
     serializeJson(object, objectStr);
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/sensor/" + (object["uniq_id"] | "") + "/config").c_str(), objectStr.c_str(), false);
