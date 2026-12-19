@@ -36,7 +36,7 @@ class CaptivePortalTests(unittest.TestCase):
         The v2 page hides the choice whenever a template is recorded.
         """
         server = WEB_SERVER.read_text(encoding="utf-8")
-        self.assertIn('page->set("TH", config.templateId == Template::NO_TEMPLATE ? String() : String(F(" hid")));', server)
+        self.assertIn('page->set("TH", config.templateId == Template::NO_TEMPLATE && setupAsksTemplate() ? String() : String(F(" hid")));', server)
         html = PORTAL_HTML.read_text(encoding="utf-8")
         self.assertIn('class="f{TH}" id="ft"', html)
         # Never required: a hidden required select blocks the submit.
@@ -95,7 +95,7 @@ class CaptivePortalTests(unittest.TestCase):
         source = WEB_SERVER.read_text(encoding="utf-8")
 
         self.assertIn(
-            "if (config.templateId == Template::NO_TEMPLATE)",
+            "if (config.templateId == Template::NO_TEMPLATE && setupAsksTemplate())",
             source,
         )
         self.assertIn("invalidTemplate = templateParam == nullptr;", source)
@@ -123,6 +123,30 @@ class CaptivePortalTests(unittest.TestCase):
             self.assertIn(f"case Template::{template}:", body)
         self.assertNotIn("case Template::HAN_MODULE:", body)
 
+
+class TemplatesByImage(unittest.TestCase):
+    """Setup offers a template only where templateSelect() can build it, and an
+    image that can build none (OnOfre AC) does not ask for one: offered anyway,
+    the board joined the Wi-Fi, refused the template and rolled setup back."""
+
+    def test_each_template_behind_the_module_that_builds_it(self) -> None:
+        source = WEB_SERVER.read_text(encoding="utf-8")
+        helper = source.split("bool isCaptiveTemplateAllowed(int templateId)", 1)[1].split("\n}\n", 1)[0]
+        for guard, cases in (
+            ("#ifdef WITH_ACTUATORS", ("DUAL_LIGHT", "DUAL_SWITCH", "COVER", "GARAGE")),
+            ("#if defined(WITH_ACTUATORS) && defined(WITH_GARDEN_VALVES)", ("GARDEN",)),
+            ("#ifdef WITH_WATER_METER", ("WATER_METER",)),
+            ("#ifdef WITH_TOFSENSE", ("TOF_DISTANCE",)),
+        ):
+            block = helper.split(guard, 1)[1].split("#endif", 1)[0]
+            for case in cases:
+                self.assertIn(f"case Template::{case}:", block, case)
+
+    def test_no_template_asked_where_none_can_be_built(self) -> None:
+        source = WEB_SERVER.read_text(encoding="utf-8")
+        self.assertIn("bool setupAsksTemplate()", source)
+        portal = (WEB_SERVER.parent / "SetupPortal.cpp").read_text(encoding="utf-8")
+        self.assertEqual(portal.count("Template::NO_TEMPLATE && setupAsksTemplate()"), 2)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

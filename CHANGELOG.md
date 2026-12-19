@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- Wi-Fi setup (access point, app and captive form): it offered every template, also on images that cannot build it. The board joined the home network, refused the template and rolled the whole setup back, so the app ended in «Algo correu mal». Setup now offers only the templates whose modules are in the image, and an image that can build none (OnOfre AC: base and the Samsung bus listener) does not ask for one (`setupAsksTemplate()`).
+
 ## [9.291] - 2026-12-19
 
 ### Added

@@ -296,18 +296,33 @@ bool isCaptiveTemplateAllowed(int templateId)
 {
   // Keep this list aligned with the choices rendered by the non-HAN captive
   // form. A contiguous enum range would also admit HAN_MODULE, which is not a
-  // valid user-selectable template on a general-purpose build.
+  // valid user-selectable template on a general-purpose build. Each template
+  // only where templateSelect() can build it (the same module guards): offered
+  // anywhere else, setup joined the Wi-Fi, the template was refused and the
+  // whole setup rolled back.
   switch (static_cast<Template>(templateId))
   {
   case Template::NO_TEMPLATE:
+    return true;
+#ifdef WITH_ACTUATORS
   case Template::DUAL_LIGHT:
   case Template::DUAL_SWITCH:
   case Template::COVER:
   case Template::GARAGE:
+    return true;
+#endif
+#if defined(WITH_ACTUATORS) && defined(WITH_GARDEN_VALVES)
   case Template::GARDEN:
+    return true;
+#endif
+#ifdef WITH_WATER_METER
   case Template::WATER_METER:
+    return true;
+#endif
+#ifdef WITH_TOFSENSE
   case Template::TOF_DISTANCE:
     return true;
+#endif
 #if defined(ESP32) && defined(ONOFRE_MOTOR)
   case Template::MOTOR:
     return true;
@@ -315,6 +330,14 @@ bool isCaptiveTemplateAllowed(int templateId)
   default:
     return false;
   }
+}
+
+bool setupAsksTemplate()
+{
+  for (int id = Template::NO_TEMPLATE + 1; id <= Template::MOTOR; id++)
+    if (isCaptiveTemplateAllowed(id))
+      return true;
+  return false;
 }
 
 AutoUpdateResult performUpdate()
@@ -600,7 +623,7 @@ public:
       // hidden field. Preserve the installed feature graph in that recovery
       // flow; templates are selectable only during first setup.
       bool invalidTemplate = false;
-      if (config.templateId == Template::NO_TEMPLATE)
+      if (config.templateId == Template::NO_TEMPLATE && setupAsksTemplate())
       {
         // A first-time setup must explicitly submit one of the choices shown by
         // the form. Configured devices skip this block and preserve their
@@ -666,7 +689,7 @@ public:
     page->set("MA", WiFi.macAddress());
     // The template choice exists only on first setup; a configured device (or
     // the HAN image, which records its only template) never shows it.
-    page->set("TH", config.templateId == Template::NO_TEMPLATE ? String() : String(F(" hid")));
+    page->set("TH", config.templateId == Template::NO_TEMPLATE && setupAsksTemplate() ? String() : String(F(" hid")));
 
     if (!isSubmission && request->hasArg("sc"))
     {

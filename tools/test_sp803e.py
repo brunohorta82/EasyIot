@@ -104,8 +104,8 @@ class Sp803eContracts(unittest.TestCase):
         self.assertLess(init.index("#ifdef LED_STRIP_MODE"), init.index("persist()"))
         self.assertIn("this->templateId = templateId;", cfg.split("bool ConfigOnofre::loadTemplate", 1)[1][:300])
         portal = (ROOT / "src/SetupPortal.cpp").read_text(encoding="utf-8")
-        self.assertIn('doc[JSON_KEY("needsTemplate")] = templateId == Template::NO_TEMPLATE;', portal)
-        self.assertIn("const bool needsTemplate = config.templateId == Template::NO_TEMPLATE;", portal)
+        self.assertIn('doc[JSON_KEY("needsTemplate")] = templateId == Template::NO_TEMPLATE && setupAsksTemplate();', portal)
+        self.assertIn("const bool needsTemplate = config.templateId == Template::NO_TEMPLATE && setupAsksTemplate();", portal)
         # A board set up before this version, with nothing configured, takes its strip on load.
         migration = cfg.split("A strip controller saved before LED_STRIP_MODE", 1)[1].split("#endif", 1)[0]
         self.assertIn("templateId == Template::NO_TEMPLATE && actuatores.empty() && sensors.empty() && !keptFeatures", migration)
