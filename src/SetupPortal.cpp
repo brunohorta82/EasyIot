@@ -268,7 +268,7 @@ void handleInfo(AsyncWebServerRequest *request)
   doc[JSON_KEY("model")] = JSON_PGM(templateName(templateId));
   doc[JSON_KEY("mac")] = WiFi.macAddress();
   doc[JSON_KEY("name")] = nodeId;
-  doc[JSON_KEY("needsTemplate")] = templateId == Template::NO_TEMPLATE;
+  doc[JSON_KEY("needsTemplate")] = templateId == Template::NO_TEMPLATE && setupAsksTemplate();
   JsonArray templates = doc[JSON_KEY("templates")].to<JsonArray>();
   // Exactly the ids the HTML portal accepts on first setup, so the app can
   // never offer one that POST /api/wifi would then refuse.
@@ -393,7 +393,7 @@ void handleWifi(AsyncWebServerRequest *request)
     sendBusy(request);
     return;
   }
-  const bool needsTemplate = config.templateId == Template::NO_TEMPLATE;
+  const bool needsTemplate = config.templateId == Template::NO_TEMPLATE && setupAsksTemplate();
   config.endFeatureAccess();
 
   const RequestError error = setupportal::validateRequest(

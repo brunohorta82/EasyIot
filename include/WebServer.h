@@ -18,6 +18,9 @@ void stopWebserver();
 void setupCaptivePortal();
 /** Template ids a first setup may choose (HTML portal and setup JSON API). */
 bool isCaptiveTemplateAllowed(int templateId);
+/** Whether first setup asks for a template: false on an image that can build
+ *  none (e.g. OnOfre AC, base and the Samsung bus listener only). */
+bool setupAsksTemplate();
 void stopCaptivePortal();
 void setupCors();
 void webserverServicesLoop();
