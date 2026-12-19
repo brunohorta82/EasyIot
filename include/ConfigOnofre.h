@@ -7,6 +7,9 @@
 #if defined(ESP32) && defined(ONOFRE_MOTOR)
 #include "OnofreMotor.h"
 #endif
+#if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
+#include "SamsungNasaBus.h"
+#endif
 #include "Constants.h"
 #include "Utils.hpp"
 #include <ArduinoJson.h>
@@ -337,6 +340,10 @@ public:
 #endif
 #if defined(ESP32) && defined(ONOFRE_MOTOR)
     if (onofreMotorUsesPin(pin))
+      return true;
+#endif
+#if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
+    if (samsungNasaUsesPin(pin))
       return true;
 #endif
     return false;
