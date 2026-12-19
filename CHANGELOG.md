@@ -4,8 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.291] - 2026-12-19
+
 ### Added
 - OnOfre Bridge: Samsung air conditioner bus (F1/F2, NASA protocol) listener, off until configured. It only reads, through an RS485 transceiver (no TX pin, no writes; an optional pin held high keeps an auto-direction transceiver in receive), and shows the units, their latest message values and the last packets at `/nasa/state`. First step to confirm the protocol on the house's AR60F units before any control is built. See docs/SAMSUNG_NASA_BUS.md.
+
+### Para testers
+- OnOfre Bridge: nada muda para quem já o tem. A escuta do barramento dos ar condicionados Samsung vem desligada. Para testar (só quem tiver um AC Samsung e um transceptor RS485): com o disjuntor do AC desligado, ligar o A ao F1 e o B ao F2 de uma unidade interior, a saída RX do transceptor a um GPIO livre do Bridge e a entrada TX a outro; depois ativar com POST /nasa/config {"enabled":true,"rx":<pino>,"idle":<pino>} e abrir /nasa/state. Devem aparecer unidades, pacotes a contar e quase nenhum erro de crc; ao mudar o comando, os valores 0x4000 (ligado), 0x4001 (modo) e 0x4201 (temperatura pretendida) devem mudar. A placa nunca envia nada para o barramento.
 
 ## [9.290] - 2026-12-18
 
