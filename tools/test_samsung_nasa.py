@@ -4,7 +4,8 @@ contracts of src/SamsungNasaBus.cpp.
 
 The listener exists to confirm the protocol on a given air conditioner before
 anything is built on it, so it must never put a byte on the units' bus: no TX
-pin on the UART, no write, and only the OnOfre Bridge build carries it.
+pin on the UART, no write, and only the OnOfre Bridge and the OnOfre AC (ATOM)
+builds carry it.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BRIDGE = "env:ESP32C6_DEYE_8M"
+ATOM = "env:ESP32_ATOM_AC_RELEASE"
 
 
 def _read(*parts: str) -> str:
@@ -59,8 +61,11 @@ class ListenOnlyContracts(unittest.TestCase):
         self.assertEqual(len(begins), 1, begins)
         self.assertTrue(begins[0].replace(" ", "").endswith(",-1"), begins[0])
         self.assertIn("SERIAL_8E1", begins[0])
-        # If the core attached a TX pin anyway, it gives the UART back.
-        self.assertIn("uart_get_TxPin(kUart) >= 0", self.src)
+        # If the core attached a TX pin anyway, it gives the UART back; on core
+        # 2.x (the ATOM) that is read from the GPIO matrix.
+        self.assertRegex(self.src, r"if \(uartTxAttached\(\)\)\n  \{\n    Serial1\.end\(\);")
+        self.assertIn("uart_get_TxPin(1) >= 0", self.src)
+        self.assertIn("== U1TXD_OUT_IDX", self.src)
 
     def test_nothing_is_written_to_the_bus(self) -> None:
         for forbidden in ("Serial1.write", "Serial1.print", "uart_write_bytes", "Serial1.setPins"):
@@ -78,11 +83,21 @@ class ListenOnlyContracts(unittest.TestCase):
 
 
 class BuildContracts(unittest.TestCase):
-    def test_only_the_bridge_build_carries_it(self) -> None:
+    def test_atom_image(self) -> None:
+        ini = _read("platformio.ini")
+        body = ini.split("[env:ESP32_ATOM_AC_RELEASE]", 1)[1].split("\n[", 1)[0]
+        self.assertIn("extends = ESP32_4M", body)
+        self.assertIn("""-D ONOFRE_OTA_VARIANT='"ESP32-ATOM-AC"'""", body)
+        self.assertIn("-D FEATURES_EXPLICIT", body)
+        self.assertIn("-DBOARD_HAS_PSRAM", body)  # unflagged: the PICO-D4 has none
+        ota = _read(".github", "workflows", "firmware-ota.yml")
+        self.assertRegex(ota, r"env: ESP32_ATOM_AC_RELEASE,\s+mcu: ESP32-ATOM-AC,\s+chip: esp32,\s+flash_size: 4MB")
+
+    def test_only_the_bridge_and_atom_builds_carry_it(self) -> None:
         ini = configparser.ConfigParser(interpolation=None, strict=False)
         ini.read(ROOT / "platformio.ini")
         carriers = [s for s in ini.sections() if "SAMSUNG_NASA_BUS" in ini[s].get("build_flags", "")]
-        self.assertEqual(carriers, [BRIDGE])
+        self.assertEqual(sorted(carriers), sorted([BRIDGE, ATOM]))
 
     def test_hooks_are_guarded(self) -> None:
         main = _read("src", "main.cpp")

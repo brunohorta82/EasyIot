@@ -333,7 +333,8 @@ class HanFlavorEnvs(unittest.TestCase):
                     "flavor_esp8266", "flavor_esp8266_pzem", "env:ESP8266-PZEM_RELEASE",
                     "env:ESP8266-PZEM_DEBUG", "flavor_unitc6l_water", "env:ESP32C6_UNITC6L_WATER",
                     "env:ESP32C6_UNITC6L_WATER_DEBUG", "env:ESP32C6_NANO_WATER", "env:ESP32C3_HAN",
-                    "env:ESP32C6_EASYHAN_RELEASE", "env:ESP32C6_HAN_RELEASE") + GENERIC_ESP8266_ENVS
+                    "env:ESP32C6_EASYHAN_RELEASE", "env:ESP32C6_HAN_RELEASE",
+                    "env:ESP32_ATOM_AC_RELEASE") + GENERIC_ESP8266_ENVS
         for section in ini.sections():
             if section in explicit:
                 continue

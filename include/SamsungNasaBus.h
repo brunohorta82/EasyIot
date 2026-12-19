@@ -1,6 +1,7 @@
 #pragma once
 /*
- * Samsung NASA bus listener (build flag SAMSUNG_NASA_BUS, the OnOfre Bridge).
+ * Samsung NASA bus listener (build flag SAMSUNG_NASA_BUS: the OnOfre Bridge and
+ * the OnOfre AC image for an M5Stack ATOM Lite + Tail485).
  *
  * Listens to a Samsung air conditioner's indoor/outdoor bus (F1/F2) through an
  * RS485 transceiver and records what the units say, so the protocol can be

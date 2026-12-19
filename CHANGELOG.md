@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- New image **OnOfre AC** (`ESP32_ATOM_AC_RELEASE`, OTA variant `ESP32-ATOM-AC`) for an M5Stack ATOM Lite (ESP32-PICO-D4, 4 MB) on an ATOM Tail485: the base and the Samsung NASA bus listener only (no relays, KNX, sensors, energy, strip or boiler), same layout as `ESP32_4M`. Listener pins on this pair: rx GPIO32, idle GPIO26. The listener's UART checks now also work on the classic ESP32's core 2.x, where they read the GPIO matrix (UART1 TX routed to a pin, RX taken from one) instead of the core's pin record. Image 1,355,281 B of a 1,835,008 B slot; static RAM 66,476 B.
+
 ## [9.291] - 2026-12-19
 
 ### Added

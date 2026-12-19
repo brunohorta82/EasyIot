@@ -4,6 +4,15 @@ First step towards controlling Samsung air conditioners from OnOfre: listen to
 the indoor/outdoor bus (F1/F2) and confirm, on a given model, that it speaks
 NASA and which addresses and messages the units use. **It only reads.**
 
+## Boards
+
+- **OnOfre Bridge** (ESP32-C6): the listener is in its image, off until configured.
+- **OnOfre AC** (`ESP32_ATOM_AC_RELEASE`, OTA variant `ESP32-ATOM-AC`): an
+  M5Stack ATOM Lite on an ATOM Tail485. The image has only the base and the
+  listener. On this pair use `{"enabled": true, "rx": 32, "idle": 26}`: the
+  Tail485's RXD is GPIO32 and its TXD GPIO26 (held high). The Tail485 takes
+  9-24 V on its `12V`/`GND` terminals and powers the ATOM, or use USB-C.
+
 ## Wiring
 
 - An RS485 transceiver between the bus and the Bridge, e.g. M5Stack ATOM Tail485
