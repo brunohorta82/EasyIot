@@ -7,6 +7,11 @@
 #include <LittleFS.h>
 #include <mutex>
 #include "esp32-hal-uart.h"
+#include "esp_arduino_version.h"
+#if ESP_ARDUINO_VERSION_MAJOR < 3
+#include "soc/gpio_reg.h"
+#include "soc/gpio_sig_map.h"
+#endif
 
 extern ConfigOnofre config;
 
@@ -80,6 +85,32 @@ size_t recentCount = 0;
 
 // ESP32-C6 GPIOs free for an input or a plain output: 8/9 strap the boot,
 // 12/13 are the USB, 16/17 the console UART, 24-30 the flash.
+// Whether UART1 has a TX or an RX pin attached. Core 3.x keeps the pins it
+// attached; core 2.x (the classic ESP32 builds, e.g. the ATOM) does not say,
+// so read the GPIO matrix: a pin whose output is UART1's TX signal, or UART1's
+// RX input taken from a pin.
+bool uartTxAttached()
+{
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  return uart_get_TxPin(1) >= 0;
+#else
+  for (int p = 0; p < 34; p++) // 34-39 are input only
+    if ((REG_READ(GPIO_FUNC0_OUT_SEL_CFG_REG + 4 * p) & 0x1FF) == U1TXD_OUT_IDX)
+      return true;
+  return false;
+#endif
+}
+
+bool uartRxAttached()
+{
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  return uart_get_RxPin(1) >= 0;
+#else
+  const uint32_t r = REG_READ(GPIO_FUNC0_IN_SEL_CFG_REG + 4 * U1RXD_IN_IDX);
+  return (r & GPIO_SIG0_IN_SEL) && (r & 0x3F) < 40;
+#endif
+}
+
 bool pinOk(int p)
 {
 #if defined(ESP32C6) || defined(CONFIG_IDF_TARGET_ESP32C6)
@@ -161,7 +192,7 @@ void start()
   }
   // Serial1 is also the UART of the HAN, PZEM and radar drivers. If one of them
   // already holds it, do not take it over.
-  if (uart_get_RxPin(kUart) >= 0 || uart_get_TxPin(kUart) >= 0)
+  if (uartRxAttached() || uartTxAttached())
   {
     stopReason = "UART1 ocupada por outra funcao";
     deviceLog("nasa: UART1 ja em uso, nao comeca");
@@ -175,7 +206,7 @@ void start()
   Serial1.setRxBufferSize(2048);
   Serial1.begin(kBaud, SERIAL_8E1, cfg.rx, -1);
   // Listen only: if the core attached a TX pin anyway, give the UART back.
-  if (uart_get_TxPin(kUart) >= 0)
+  if (uartTxAttached())
   {
     Serial1.end();
     stopReason = "UART com TX: recusado";

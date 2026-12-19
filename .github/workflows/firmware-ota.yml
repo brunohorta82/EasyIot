@@ -48,6 +48,9 @@ jobs:
           # Onofre Caldeira / Termóstato: ESP32-WROOM 4 MB, same layout as ESP32_4M, but
           # its own variant: it carries the boiler's panel screens, the 4 MB image does not.
           - { env: ESP32_BOILER_RELEASE,     mcu: ESP32-BOILER,    chip: esp32,   flash_size: 4MB }
+          # OnOfre AC: M5Stack ATOM Lite + Tail485 on a Samsung AC's F1/F2 bus
+          # (listens only). Same layout as ESP32_4M, its own variant.
+          - { env: ESP32_ATOM_AC_RELEASE,    mcu: ESP32-ATOM-AC,   chip: esp32,   flash_size: 4MB }
           # OnOfre Climate on an ESP32-PICO with 8 MB (PICO-V3-02, PICO-MINI-02).
           # Same modules as ESP32_BOILER_RELEASE. Its own variant: never the 4 MB
           # ESP32-BOILER image, and never the generic 8 MB image.

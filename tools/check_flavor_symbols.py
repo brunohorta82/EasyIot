@@ -218,6 +218,14 @@ FLAVORS["ESP32_MOTOR_RELEASE"] = {
     "required": [BASE_SYMBOL, r"\bonofreMotorLoop\b", r"\bActuator::", r"ESPKNXIP::"],
 }
 
+# OnOfre AC (M5Stack ATOM Lite + Tail485): the base and the Samsung bus
+# listener only. No relays, KNX, sensors, energy, strip or boiler.
+FLAVORS["ESP32_ATOM_AC_RELEASE"] = {
+    "modules": set(),
+    "without": {"led", "boiler", "deye_solarman", "sht4x", "motor"},
+    "required": [BASE_SYMBOL, r"\bsamsungNasaLoop\b"],
+}
+
 # OnOfre LED (C3 and C6): relays, KNX and the strip. No energy, sensors or HAN.
 # Valves have no symbol of their own; the scheduler, which needs them, is out.
 # "led" stays out of "without": the required symbol is what demands the strip.
