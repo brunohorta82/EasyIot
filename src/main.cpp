@@ -25,6 +25,7 @@
 #if defined(ESP32) && defined(ONOFRE_MOTOR)
 #include "OnofreMotor.h"
 #endif
+#include "SamsungNasaBus.h"
 #ifdef ESP32
 #include "OtaWatchdog.h"
 #ifdef WITH_DEYE_SOLARMAN
@@ -507,6 +508,9 @@ void setup()
 #if defined(ESP32) && defined(ONOFRE_MOTOR)
   onofreMotorSetup();
 #endif
+#if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
+  samsungNasaSetup();
+#endif
 #ifdef ESP32
 // Priority 100 is above configMAX_PRIORITIES, so FreeRTOS clamped it to the top of
 // the range — putting sensor polling above the WiFi and TCP/IP tasks, which then
@@ -564,6 +568,9 @@ void loop()
 #endif
 #if defined(ESP32) && defined(ONOFRE_MOTOR)
     onofreMotorLoop();
+#endif
+#if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
+    samsungNasaLoop();
 #endif
 #ifdef ESP8266
     restartreport::enterPhase(restartreport::PHASE_SENSORS);

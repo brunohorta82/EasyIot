@@ -1,0 +1,177 @@
+// Host test for include/SamsungNasa.h: CRC, packet parsing and the framer that
+// cuts the bus's byte stream into packets.
+#include "SamsungNasa.h"
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+namespace
+{
+int failures = 0;
+
+void expect(bool condition, const char *what)
+{
+  if (!condition)
+  {
+    std::printf("FAIL: %s\n", what);
+    failures++;
+  }
+}
+
+struct Msg
+{
+  uint16_t number;
+  std::vector<uint8_t> value;
+};
+
+// Builds a packet the way a unit on the bus sends one.
+std::vector<uint8_t> packet(uint8_t srcCls, uint8_t srcAddr, uint8_t dstCls, uint8_t dstAddr,
+                            const std::vector<Msg> &msgs)
+{
+  std::vector<uint8_t> body; // from the source address to the last message byte
+  body.push_back(srcCls);
+  body.push_back(0x00);
+  body.push_back(srcAddr);
+  body.push_back(dstCls);
+  body.push_back(0x00);
+  body.push_back(dstAddr);
+  body.push_back(0xC0); // info
+  body.push_back(0x14); // packet type 1, data type 4
+  body.push_back(0x2A); // packet number
+  body.push_back(static_cast<uint8_t>(msgs.size()));
+  for (const Msg &m : msgs)
+  {
+    body.push_back(static_cast<uint8_t>(m.number >> 8));
+    body.push_back(static_cast<uint8_t>(m.number & 0xFF));
+    body.insert(body.end(), m.value.begin(), m.value.end());
+  }
+  const uint16_t crc = nasa::crc16(body.data(), body.size());
+  std::vector<uint8_t> out;
+  const size_t size = body.size() + 2 /* size */ + 2 /* crc */;
+  out.push_back(nasa::kStart);
+  out.push_back(static_cast<uint8_t>(size >> 8));
+  out.push_back(static_cast<uint8_t>(size & 0xFF));
+  out.insert(out.end(), body.begin(), body.end());
+  out.push_back(static_cast<uint8_t>(crc >> 8));
+  out.push_back(static_cast<uint8_t>(crc & 0xFF));
+  out.push_back(nasa::kEnd);
+  return out;
+}
+
+std::vector<uint8_t> sample()
+{
+  // An indoor unit (0x20, address 0) telling everyone it is on, heating, at
+  // 21.5 C set and 19.8 C in the room.
+  return packet(0x20, 0x00, 0xB0, 0xFF,
+                {{0x4000, {0x01}}, {0x4001, {0x04}}, {0x4201, {0x00, 0xD7}}, {0x4203, {0x00, 0xC6}}});
+}
+} // namespace
+
+int main()
+{
+  // CRC-16/XMODEM check value.
+  const char *check = "123456789";
+  expect(nasa::crc16(reinterpret_cast<const uint8_t *>(check), 9) == 0x31C3, "crc16 xmodem check value");
+
+  // Message sizes come from the number.
+  expect(nasa::kindOf(0x4000) == nasa::MessageKind::ENUM, "0x4000 is an enum");
+  expect(nasa::kindOf(0x4201) == nasa::MessageKind::VARIABLE, "0x4201 is a variable");
+  expect(nasa::kindOf(0x8413) == nasa::MessageKind::LONG_VARIABLE, "0x8413 is a long variable");
+  expect(nasa::kindOf(0x4600) == nasa::MessageKind::STRUCTURE, "0x46xx is a structure");
+
+  // A whole packet.
+  {
+    const std::vector<uint8_t> p = sample();
+    nasa::Packet out;
+    expect(nasa::parse(p.data(), p.size(), out) == nasa::Parse::OK, "sample packet parses");
+    expect(out.source.cls == 0x20 && out.destination.cls == 0xB0, "addresses");
+    expect(out.packetType == 1 && out.dataType == 4 && out.packetNumber == 0x2A, "type and number");
+    expect(out.count == 4 && out.declaredCount == 4, "four messages");
+    expect(out.messages[0].number == 0x4000 && out.messages[0].value == 1, "power on");
+    expect(out.messages[1].value == 4, "mode heat");
+    expect(out.messages[2].value == 215 && out.messages[2].size == 2, "setpoint 21.5");
+    expect(out.messages[3].value == 198, "room 19.8");
+  }
+
+  // Negative values and a long variable.
+  {
+    const std::vector<uint8_t> p = packet(0x10, 0x00, 0xB0, 0xFF,
+                                          {{0x8204, {0xFF, 0xCE}}, {0x8413, {0x00, 0x01, 0x86, 0xA0}}});
+    nasa::Packet out;
+    expect(nasa::parse(p.data(), p.size(), out) == nasa::Parse::OK, "outdoor packet parses");
+    expect(out.messages[0].value == -50, "outdoor -5.0 C");
+    expect(out.messages[1].value == 100000 && out.messages[1].size == 4, "long variable");
+  }
+
+  // A structure fills the rest of the packet, alone.
+  {
+    const std::vector<uint8_t> p = packet(0x20, 0x00, 0x62, 0x00, {{0x4612, {1, 2, 3, 4, 5, 6, 7}}});
+    nasa::Packet out;
+    expect(nasa::parse(p.data(), p.size(), out) == nasa::Parse::OK, "structure parses");
+    expect(out.messages[0].size == 7 && out.messages[0].value == 0, "structure size");
+  }
+
+  // Damage is reported, not guessed at.
+  {
+    std::vector<uint8_t> p = sample();
+    p[20] ^= 0x01;
+    nasa::Packet out;
+    expect(nasa::parse(p.data(), p.size(), out) == nasa::Parse::BAD_CRC, "flipped bit fails the crc");
+    p = sample();
+    p.back() = 0x00;
+    expect(nasa::parse(p.data(), p.size(), out) == nasa::Parse::BAD_END, "missing end marker");
+    p = sample();
+    expect(nasa::parse(p.data(), p.size() - 1, out) == nasa::Parse::BAD_SIZE, "short packet");
+    // The count says five messages, the bytes hold four.
+    std::vector<uint8_t> body(p.begin() + 3, p.end() - 3);
+    body[9] = 5;
+    const uint16_t crc = nasa::crc16(body.data(), body.size());
+    p[12] = 5;
+    p[p.size() - 3] = static_cast<uint8_t>(crc >> 8);
+    p[p.size() - 2] = static_cast<uint8_t>(crc & 0xFF);
+    expect(nasa::parse(p.data(), p.size(), out) == nasa::Parse::BAD_MESSAGES, "count beyond the bytes");
+  }
+
+  // The framer finds packets in a stream with noise between and around them.
+  {
+    std::vector<uint8_t> stream = {0x00, 0xFF, 0x32, 0x00};      // noise, including a lone start marker
+    const std::vector<uint8_t> a = sample();
+    const std::vector<uint8_t> b = packet(0x10, 0x00, 0x20, 0x00, {{0x8204, {0x00, 0x64}}});
+    stream.insert(stream.end(), a.begin(), a.end());
+    stream.push_back(0x55);
+    stream.insert(stream.end(), b.begin(), b.end());
+    stream.insert(stream.end(), a.begin(), a.end()); // back to back
+
+    nasa::Framer framer;
+    int ok = 0, bad = 0;
+    for (uint8_t byte : stream)
+    {
+      bool ready = framer.push(byte);
+      while (ready)
+      {
+        nasa::Packet out;
+        if (nasa::parse(framer.packet(), framer.packetLength(), out) == nasa::Parse::OK)
+        {
+          ok++;
+          ready = framer.accept();
+        }
+        else
+        {
+          bad++;
+          ready = framer.reject();
+        }
+      }
+    }
+    expect(ok == 3, "three packets found in the stream");
+    std::printf("framer: %d ok, %d rejected, %u bytes dropped\n", ok, bad, framer.droppedBytes());
+  }
+
+  // Names are hints for the log.
+  expect(std::strcmp(nasa::addressClassName(0x20), "interior") == 0, "indoor class name");
+  expect(nasa::addressClassName(0x7E) == nullptr, "unknown class has no name");
+  expect(nasa::messageName(0x4203) != nullptr && nasa::messageName(0x1234) == nullptr, "message hints");
+
+  if (failures == 0)
+    std::printf("OK\n");
+  return failures == 0 ? 0 : 1;
+}

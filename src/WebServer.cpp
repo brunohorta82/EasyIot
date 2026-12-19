@@ -27,6 +27,7 @@
 #if defined(ESP32) && defined(ONOFRE_MOTOR)
 #include "OnofreMotor.h"
 #endif
+#include "SamsungNasaBus.h"
 #include <LittleFS.h>
 // STATIC WEBPANEL
 #include "CaptivePortal.h"
@@ -2111,6 +2112,38 @@ void loadAPI()
     response->getRoot()["removed"] = true;
     response->setLength();
     request->send(response); });
+#endif
+
+#if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
+  // Samsung NASA bus listener (SamsungNasaBus.cpp): what the air conditioner's
+  // units say on F1/F2. Read-only; the config is applied in the loop.
+  server.on(ROUTE("/nasa/state"), HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    AsyncJsonResponse *response = new AsyncJsonResponse();
+    samsungNasaStateJson(response->getRoot());
+    response->setLength();
+    request->send(response); });
+
+  server.addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/nasa/config"), [](AsyncWebServerRequest *request, JsonVariant json)
+                                                    {
+    if (!authorizeRequest(request))
+      return;
+    if (!config.waitBeginFeatureAccess("web", kRequestLeaseWaitMs))
+    {
+      sendFeatureBusy(request);
+      return;
+    }
+    const int err = samsungNasaQueueConfig(json);
+    config.endFeatureAccess();
+    AsyncJsonResponse *response = new AsyncJsonResponse();
+    JsonVariant &root = response->getRoot();
+    root["result"] = err;
+    if (err != 0)
+      response->setCode(400);
+    response->setLength();
+    request->send(response); }));
 #endif
 
   server.on(ROUTE("/reboot"), HTTP_POST, rebootHandler);
