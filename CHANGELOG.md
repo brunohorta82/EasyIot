@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.294] - 2026-12-21
+
+### Fixed
+- Local panel on a phone, water meter editor: the hint under the fields broke into narrow columns, because `.note` is a flex box and every `<b>` in a plain-text hint became its own column. Plain `<p class="note">` hints in the editor are now blocks; notes with an icon are unchanged. The m³ / litres pair aligns its inputs to the bottom, so the longer litres label wrapping no longer pushes its field down.
+
+### Para testers
+- Contador de água, no painel local pelo telemóvel: abram Funções › Contador de água. A explicação por baixo dos campos deve ler-se como texto normal (antes partia-se em colunas estreitas), e os campos dos m³ e dos litros devem ficar à mesma altura.
+
 ## [9.293] - 2026-12-21
 
 ### Fixed
