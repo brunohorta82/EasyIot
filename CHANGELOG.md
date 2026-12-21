@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.296] - 2026-12-21
+
+### Added
+- Cloud sync: the device now sends its uptime (seconds since boot, from the 64-bit timers so it does not wrap after 49.7 days). CloudIO keeps the boot moment, and the apps show «Ligado há…» from the boot instead of from the last cloud connection, so a Wi-Fi drop no longer looks like a restart.
+
+### Para testers
+- Depois de atualizar, abram o dispositivo na app (ou no painel da CloudIO): deve dizer «Ligado há…» desde o último arranque, com o motivo (falta de energia, reinício pedido, erro). Se o Wi-Fi cair sem a placa reiniciar, o «Ligado há» continua a contar e aparece «na cloud há…».
+
 ## [9.295] - 2026-12-21
 
 ### Fixed
