@@ -164,6 +164,8 @@ body[data-state=offline] .tile,body[data-state=offline] .hero .rings,body[data-s
 
 /* ===== componentes herdados do painel v1 (editor de funções, energia, clima), em .lg ===== */
 .lg .note { color: var(--dim); font-size: 11.5px; margin: 8px 2px 0; line-height: 1.6; }
+/* A plain-text hint is a paragraph: as a flex box every <b> in it became its own column on a phone. */
+.lg p.note{display:block}
 .lg .note.err { color: var(--red); } .lg .note.ok { color: var(--grn2); }
 .lg .kv { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); }
 .lg .kv:last-child { border-bottom: 0; }
@@ -289,7 +291,7 @@ body[data-screen=pins] #s-pins,body[data-screen=flavor] #s-flavor{display:block}
 .fr .bd .field{margin:14px 0 0}.fr .bd .field label{display:block;font-size:12.5px;color:var(--dim);margin:0 0 6px;font-weight:700;letter-spacing:0}
 .fr .bd .field input:not([type=checkbox]),.fr .bd .field select{width:100%;min-height:46px;padding:0 14px;border-radius:14px;border:1.5px solid var(--ln);background:var(--s2);font-weight:600}
 .fr .bd .field input:focus,.fr .bd .field select:focus{outline:none;border-color:var(--acbd)}
-.fr .bd .row2{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
+.fr .bd .row2{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;align-items:end}
 .fr .bd .note{font-size:12.5px}
 .fr.unsup{opacity:.7}.fr .st2{font-size:12px;font-weight:800;color:var(--ac)}
 .empty{padding:28px 16px;text-align:center;color:var(--dim)}

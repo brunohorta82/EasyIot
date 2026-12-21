@@ -42,6 +42,13 @@ class PhoneLayout(unittest.TestCase):
     def test_the_system_title_breaks_in_balanced_lines(self) -> None:
         self.assertIn(".idc h3{text-wrap:balance}", CSS)
 
+    def test_a_plain_hint_in_the_editor_flows_as_text(self) -> None:
+        # The water meter hint has <b> inside; a flex .note split it into columns.
+        self.assertIn(".lg p.note{display:block}", CSS)
+
+    def test_paired_fields_line_up_when_one_label_wraps(self) -> None:
+        self.assertRegex(CSS, r"\.fr \.bd \.row2\{[^}]*align-items:end")
+
 
 if __name__ == "__main__":
     unittest.main()
