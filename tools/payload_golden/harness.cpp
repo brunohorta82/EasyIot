@@ -35,6 +35,7 @@ ESPKNXIP knx;
 unsigned long millis() { return 3723000ul; }
 unsigned long micros() { return 0ul; }
 void delay(unsigned long) {}
+void delayMicroseconds(unsigned int) {}
 void yield() {}
 void pinMode(uint8_t, uint8_t) {}
 void digitalWrite(uint8_t, uint8_t) {}

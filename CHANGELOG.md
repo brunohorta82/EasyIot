@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.293] - 2026-12-21
+
+### Fixed
+- I2C discovery at boot («Smart Bus»): a sensor that comes up holding the bus after a power cut no longer keeps the board off the network. The scan probed all 126 addresses with the core's long timeout (about 0.8 s each on the ESP32), so a cold boot could sit there for one and a half to two minutes before the Wi-Fi started, and the board looked dead (no ping, no panel, no adoption) until it was reset. The bus is now freed first (nine SCL pulses and a STOP when SDA or SCL is low), each probe waits at most 20 ms on the ESP32, and the scan stops after three bus errors in a row. On the ESP8266 static RAM is unchanged.
+
+### Para testers
+- Placas com sensores I2C (luz, temperatura/humidade, ecrã): depois de uma falha de luz, a placa podia ficar um a dois minutos sem Wi-Fi a procurar os sensores, e parecia morta (sem painel, sem adoção). Agora liga-se ao Wi-Fi em poucos segundos. Para testar: com os sensores ligados, desliguem a placa da corrente, voltem a ligar, e confirmem que o painel abre em menos de 15 s e que os sensores continuam a aparecer.
+
 ## [9.292] - 2026-12-21
 
 ### Added

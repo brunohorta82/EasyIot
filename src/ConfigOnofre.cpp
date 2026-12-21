@@ -428,6 +428,45 @@ void ConfigOnofre::pzemDiscovery()
   }
 }
 #endif
+// The ESP32 core's per-transaction I2C timeout is long; probing 126 addresses on a
+// held bus with it kept a cold boot in discovery for about two minutes.
+static constexpr uint16_t I2C_DISCOVERY_PROBE_TIMEOUT_MS = 20;
+static constexpr uint8_t I2C_DISCOVERY_MAX_BUS_ERRORS = 3;
+
+// Free an I2C bus that a device holds after a cold power-up.
+//
+// A sensor powered up together with the board can come up mid-transfer and keep
+// SDA low until it is clocked out. Up to nine SCL pulses let it finish the byte it
+// thinks it is sending, then a STOP returns the bus to idle. Harmless on a free
+// bus: it only toggles the lines before Wire takes them.
+static void i2cRecoverBus(uint8_t sda, uint8_t scl)
+{
+  pinMode(sda, INPUT_PULLUP);
+  pinMode(scl, INPUT_PULLUP);
+  delayMicroseconds(10);
+  if (digitalRead(sda) == HIGH && digitalRead(scl) == HIGH)
+    return;
+  pinMode(scl, OUTPUT_OPEN_DRAIN);
+  for (uint8_t pulse = 0; pulse < 9 && digitalRead(sda) == LOW; pulse++)
+  {
+    digitalWrite(scl, LOW);
+    delayMicroseconds(5);
+    digitalWrite(scl, HIGH);
+    delayMicroseconds(5);
+  }
+  // STOP: SDA rises while SCL is high.
+  pinMode(sda, OUTPUT_OPEN_DRAIN);
+  digitalWrite(sda, LOW);
+  delayMicroseconds(5);
+  digitalWrite(scl, HIGH);
+  delayMicroseconds(5);
+  digitalWrite(sda, HIGH);
+  delayMicroseconds(5);
+  pinMode(sda, INPUT_PULLUP);
+  pinMode(scl, INPUT_PULLUP);
+  deviceLogP(PSTR("i2c barramento recuperado (sda=%d scl=%d)"), digitalRead(sda), digitalRead(scl));
+}
+
 void ConfigOnofre::i2cDiscovery()
 {
 #if defined(ESP32) && defined(ONOFRE_MOTOR)
@@ -438,14 +477,36 @@ void ConfigOnofre::i2cDiscovery()
 #ifdef DEBUG_ONOFRE
   Log.notice("%s Smart Bus Started." CR, tags::config);
 #endif
+  i2cRecoverBus(DefaultPins::SDA, DefaultPins::SCL);
   Wire.begin(DefaultPins::SDA, DefaultPins::SCL);
+#ifdef ESP32
+  // A probe that gets no answer must not hold the boot: the core's default is
+  // long enough that a stuck bus made this scan take about two minutes, with
+  // the Wi-Fi only starting afterwards.
+  const uint16_t previousTimeout = Wire.getTimeOut();
+  Wire.setTimeOut(I2C_DISCOVERY_PROBE_TIMEOUT_MS);
+#endif
 
   bool needsSave = false;
   byte error, address;
+  uint8_t busErrors = 0;
   for (address = 1; address < 127; address++)
   {
     Wire.beginTransmission(address);
     error = Wire.endTransmission();
+    // 4 is a bus error (line busy on the ESP8266), 5 a timeout on the ESP32. A NACK
+    // (2) is the normal "nobody at this address". Several bus errors in a row mean
+    // the bus is still held: stop rather than wait on every address.
+    if (error == 4 || error == 5)
+    {
+      if (++busErrors >= I2C_DISCOVERY_MAX_BUS_ERRORS)
+      {
+        deviceLogP(PSTR("i2c barramento preso: descoberta interrompida em 0x%x"), address);
+        break;
+      }
+      continue;
+    }
+    busErrors = 0;
     if (error == 0)
     {
 #ifdef DEBUG_ONOFRE
@@ -524,6 +585,9 @@ void ConfigOnofre::i2cDiscovery()
     if (!persist())
       deviceLog("descoberta I2C nao guardada");
   }
+#ifdef ESP32
+  Wire.setTimeOut(previousTimeout);
+#endif
 #ifdef DEBUG_ONOFRE
   Log.notice("%s Smart Bus Done." CR, tags::config);
 #endif

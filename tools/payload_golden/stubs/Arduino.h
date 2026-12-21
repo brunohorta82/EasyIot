@@ -54,6 +54,7 @@ class __FlashStringHelper;
 #define INPUT 0
 #define OUTPUT 1
 #define INPUT_PULLUP 2
+#define OUTPUT_OPEN_DRAIN 3
 #define CHANGE 3
 #define RISING 1
 #define FALLING 2
@@ -92,6 +93,7 @@ inline size_t strlcpy(char *dst, const char *src, size_t size)
 unsigned long millis();
 unsigned long micros();
 void delay(unsigned long);
+void delayMicroseconds(unsigned int);
 void yield();
 inline void noInterrupts() {}
 inline void interrupts() {}
