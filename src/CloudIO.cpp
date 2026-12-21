@@ -7,6 +7,9 @@
 #include "ConfigOnofre.h"
 #include "CoreWiFi.h"
 #include <Ticker.h>
+#ifndef ESP8266
+#include <esp_timer.h>
+#endif
 #include <AsyncMqttClient.h>
 #include "Constants.h"
 #include "Actuatores.h"
@@ -1006,6 +1009,14 @@ void connectToCloudIO()
     // without a cable: the chip's reset reason always, and the device's own
     // account (reason and last log lines) when the restart was one it asked for.
     root[F("resetReason")] = deviceResetReason();
+    // Seconds since this boot, so the apps can say «Ligado há…» from the boot and
+    // not from the last cloud connection (a Wi-Fi drop is not a restart).
+    // 64-bit timers: millis() wraps after 49.7 days, which the cloud would take for a reboot.
+#ifdef ESP8266
+    root[F("uptime")] = (uint32_t)(micros64() / 1000000ULL);
+#else
+    root[F("uptime")] = (uint32_t)(esp_timer_get_time() / 1000000LL);
+#endif
     // The link quality and the board model, so the panel can show them without
     // the device being asked: only while connected (RSSI is meaningless offline),
     // and the model only for boards whose build names it (BOARD_MODEL).
