@@ -49,6 +49,13 @@ class PhoneLayout(unittest.TestCase):
     def test_paired_fields_line_up_when_one_label_wraps(self) -> None:
         self.assertRegex(CSS, r"\.fr \.bd \.row2\{[^}]*align-items:end")
 
+    def test_the_restart_ring_rotates_only_its_own_svg(self) -> None:
+        # «.pr svg» also caught the power icon in the middle, which drew as a black disc.
+        self.assertIn(".pr>svg{position:absolute", CSS)
+        self.assertNotIn(".pr svg{", CSS)
+        self.assertIn('<span class="pr-core"><svg class="i"><use href="#i-power"/></svg></span>', HTML)
+        self.assertIn(".pr-core{", CSS)
+
 
 if __name__ == "__main__":
     unittest.main()

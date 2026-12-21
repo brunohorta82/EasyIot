@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.295] - 2026-12-21
+
+### Fixed
+- Local panel, restart / factory reset screen («A reiniciar…»): a large black shape covered the middle of the progress ring. The ring's rule (`.pr svg`: absolute, full size, rotated) also caught the power icon inside, which had no styles of its own. The rule now targets only the ring's svg (`.pr>svg`) and the icon sits in its own round badge.
+
+### Para testers
+- Painel local: em Sistema, carreguem em Reiniciar. No ecrã «A reiniciar…» o anel deve ter um ícone verde de ligar ao centro, sem o disco preto que aparecia antes.
+
 ## [9.294] - 2026-12-21
 
 ### Fixed
