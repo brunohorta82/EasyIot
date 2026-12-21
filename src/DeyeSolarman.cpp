@@ -43,6 +43,24 @@ constexpr uint32_t kAbandonedResultMs = 10000;
 // scratch of the best-effort reads), on top of the frame buffer.
 constexpr uint32_t kWorkerStackBytes = 8192;
 
+// Resilience against a slow or busy logger. A poll is 9+ requests on one
+// connection and used to be thrown away whole at the first lost reply.
+// - kBlockAttempts: tries per register block for a reply that is merely late,
+//   garbled or empty (never for a Modbus exception or a closed socket).
+// - kRetryBudgetMs: no further retries once the poll has run this long, so a
+//   dead logger cannot hold the worker for minutes.
+// - kConnectAttempts: tries to open the TCP connection.
+// - kQuickRetryMs / kQuickRetries: after a failed poll the next one comes this
+//   soon instead of after the full read interval, for the first few failures
+//   in a row only (a logger that stays down is polled at the normal pace).
+constexpr uint8_t kBlockAttempts = 3;
+constexpr uint32_t kRetryPauseMs = 300;
+constexpr uint32_t kRetryBudgetMs = 15000;
+constexpr uint8_t kConnectAttempts = 2;
+constexpr uint32_t kConnectPauseMs = 500;
+constexpr uint32_t kQuickRetryMs = 5000;
+constexpr uint16_t kQuickRetries = 3;
+
 void setStatus(PollResult &out, const char *text)
 {
   strlcpy(out.status, text, sizeof(out.status));
@@ -81,10 +99,14 @@ void describeFailure(const solarman::ParseResult &r, PollResult &out)
 // Sends one read request and waits for its reply on the open connection.
 // Heartbeats, stale replies and line noise are dropped; anything malformed
 // that does claim to be our reply ends the poll.
+// `retryable` (optional) is set when a failure is worth repeating on the same
+// connection: no reply in time, an empty reply, or a damaged one.
 bool readBlock(WiFiClient &client, const PollRequest &job,
                const solarman::RegisterBlock &block, uint16_t *registers,
-               PollResult &out)
+               PollResult &out, bool *retryable = nullptr)
 {
+  if (retryable != nullptr)
+    *retryable = false;
   uint8_t request[solarman::kRequestFrameSize];
   const uint8_t seq = ++sequence;
   const size_t requestLength = solarman::buildReadRequest(
@@ -152,6 +174,12 @@ bool readBlock(WiFiClient &client, const PollRequest &job,
       if (solarman::isFatal(r.status))
       {
         describeFailure(r, out);
+        if (retryable != nullptr)
+          *retryable = r.status == FrameStatus::BAD_LENGTH ||
+                       r.status == FrameStatus::BAD_CHECKSUM ||
+                       r.status == FrameStatus::NO_MODBUS ||
+                       r.status == FrameStatus::BAD_MODBUS_CRC ||
+                       r.status == FrameStatus::BAD_MODBUS_FRAME;
         return false;
       }
       // SKIPPED / RESYNC / STALE_SEQUENCE: drop it and look again.
@@ -170,7 +198,28 @@ bool readBlock(WiFiClient &client, const PollRequest &job,
       buffered = 0;
   }
   setStatus(out, "sem resposta do logger");
+  if (retryable != nullptr)
+    *retryable = true;
   return false;
+}
+
+// readBlock with a few more tries for a late, empty or damaged reply. A late
+// reply to an earlier try is told apart by its sequence number and dropped.
+bool readBlockRetry(WiFiClient &client, const PollRequest &job,
+                    const solarman::RegisterBlock &block, uint16_t *registers,
+                    PollResult &out, uint32_t pollStarted)
+{
+  for (uint8_t attempt = 1;; attempt++)
+  {
+    out.status[0] = 0;
+    bool retryable = false;
+    if (readBlock(client, job, block, registers, out, &retryable))
+      return true;
+    if (!retryable || attempt >= kBlockAttempts ||
+        millis() - pollStarted >= kRetryBudgetMs || !client.connected())
+      return false;
+    vTaskDelay(pdMS_TO_TICKS(kRetryPauseMs));
+  }
 }
 
 // Reads the best-effort blocks that follow the figures on the same connection:
@@ -206,7 +255,15 @@ void runPoll(const PollRequest &job, PollResult &out)
 {
   memset(&out, 0, sizeof(out));
   WiFiClient client;
-  if (!client.connect(job.host, solarman::kLoggerPort, kConnectTimeoutMs))
+  const uint32_t pollStarted = millis();
+  bool connected = false;
+  for (uint8_t attempt = 0; attempt < kConnectAttempts && !connected; attempt++)
+  {
+    if (attempt > 0)
+      vTaskDelay(pdMS_TO_TICKS(kConnectPauseMs));
+    connected = client.connect(job.host, solarman::kLoggerPort, kConnectTimeoutMs);
+  }
+  if (!connected)
   {
     setStatus(out, "logger inacessível");
     return;
@@ -222,7 +279,7 @@ void runPoll(const PollRequest &job, PollResult &out)
   for (size_t i = 0; i < blockCount; i++)
   {
     if (offset + blocks[i].count > solarman::kMaxDeyeRegisters ||
-        !readBlock(client, job, blocks[i], registers + offset, out))
+        !readBlockRetry(client, job, blocks[i], registers + offset, out, pollStarted))
     {
       if (out.status[0] == 0)
         setStatus(out, "mapa de registos inválido");
@@ -494,6 +551,11 @@ void Sensor::publishDeyeState(const deye::PollResult &result)
     setError();
     if (deyeFailStreak < UINT16_MAX)
       deyeFailStreak++;
+    // The first few failures in a row are retried soon rather than after the
+    // whole read interval; a logger that stays down is polled at the normal pace.
+    // (Unsigned arithmetic: lastRead + delayRead then lands kQuickRetryMs ahead.)
+    if (deyeFailStreak <= deye::kQuickRetries && delayRead > deye::kQuickRetryMs)
+      lastRead = millis() + deye::kQuickRetryMs - delayRead;
   }
   else
   {
