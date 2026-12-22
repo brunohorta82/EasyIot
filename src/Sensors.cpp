@@ -2042,7 +2042,7 @@ void Sensor::loop()
       {
         obj["distance"] = distanceMm / 10.0;
 #ifdef WITH_TANK_LEVEL
-        if (levelCalibrated())
+        if (levelShown())
           obj["level"] = levelmeter::percent(distanceMm / 10.0f, levelEmptyCm, levelFullCm);
 #endif
       }
@@ -2139,8 +2139,8 @@ void Sensor::loop()
         {
           obj["distance"] = value / 10.0;
 #ifdef WITH_TANK_LEVEL
-          // The tank's fill in percent, when the panel has both distances.
-          if (levelCalibrated())
+          // The tank's fill in percent, for a TANK with both distances set.
+          if (levelShown())
             obj["level"] = levelmeter::percent(value / 10.0f, levelEmptyCm, levelFullCm);
 #endif
         }

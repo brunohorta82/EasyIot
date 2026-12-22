@@ -1,3 +1,4 @@
+#include "Features.h"
 #include "RestartReport.h"
 #include "CloudIO.h"
 #include "LedStrip.h"
@@ -790,6 +791,16 @@ void drainCloudIOCommands()
           ConfigUpdateResult::PERSISTENCE_FAILED)
         config.reportControlPersistenceFailure(StateOrigin::CLOUDIO, command.payload);
     }
+#ifdef WITH_TANK_LEVEL
+    else if (strncmp(command.payload, "LEVEL_CONFIG:", 13) == 0)
+    {
+      // LEVEL_CONFIG:<uniqueId>:<TANK|DISTANCE>:<emptyCm>:<fullCm>, sent by
+      // the apps through the cloud. Builds without level meters ignore it.
+      if (config.setLevelConfig(command.payload + 13) ==
+          ConfigUpdateResult::PERSISTENCE_FAILED)
+        config.reportControlPersistenceFailure(StateOrigin::CLOUDIO, command.payload);
+    }
+#endif
   }
   else if (strcmp(command.topic, config.cloudIOIrrigationWriteTopic()) == 0)
   {

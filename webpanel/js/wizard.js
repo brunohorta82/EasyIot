@@ -333,9 +333,20 @@ const KNX_FULL_NOTE = '<p class="note err" style="margin:6px 2px 0">' +
 
 /* The tank behind a level meter (TOFSense, SEN0676): two distances, each from
    the sensor to the surface, turn the reading into a percentage. Empty clears
-   one, and with it the percentage. */
+   one, and with it the percentage. Only for a «Tanque»: a «Distância» keeps
+   them stored but shows the distance alone. */
 function tankEditor(f, i) {
   const v = (x) => (x > 0 ? x : "");
+  const tank = levelModeOf(f) === "TANK";
+  return '<div class="field"><label>TIPO DE SENSOR</label>' +
+    '<select data-f="levelMode" data-i="' + i + '">' +
+    '<option value="TANK"' + (tank ? " selected" : "") + ">Tanque</option>" +
+    '<option value="DISTANCE"' + (tank ? "" : " selected") + ">Distância</option></select></div>" +
+    (tank ? tankDistances(f, i, v) :
+      '<p class="note" style="margin:0 2px 10px">Mostra só a distância medida, em cm.</p>');
+}
+
+function tankDistances(f, i, v) {
   return '<div class="row2"><div class="field"><label>DISTÂNCIA COM O TANQUE VAZIO (cm)</label>' +
     '<input type="number" step="0.1" min="0" max="5000" placeholder="ex.: 200" data-f="levelEmptyCm" data-i="' + i + '"' +
     ' value="' + v(f.levelEmptyCm) + '"></div>' +
@@ -736,6 +747,15 @@ document.addEventListener("change", (ev) => {
     }
     if (f.type === "checkbox") {
       if (config.features[i]) { config.features[i][key] = f.checked; markDirty(); }
+      return;
+    }
+    if (key === "levelMode") {
+      // The distances only make sense for a tank: redraw to show or hide them.
+      if (config.features[i] && (f.value === "TANK" || f.value === "DISTANCE")) {
+        config.features[i].levelMode = f.value;
+        markDirty();
+        renderFeatures();
+      }
       return;
     }
     if (key === "levelEmptyCm" || key === "levelFullCm") {

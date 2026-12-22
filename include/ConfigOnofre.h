@@ -356,6 +356,11 @@ public:
   ConfigUpdateResult controlFeature(StateOrigin origin, String uniqueId, int state);
   /** "<uniqueId>:<0|1>" from the cloud: read a gate's sensor the other way round. */
   ConfigUpdateResult setGarageSensorInverted(const char *argument);
+#ifdef WITH_TANK_LEVEL
+  /** "<uniqueId>:<TANK|DISTANCE>:<emptyCm>:<fullCm>" from the cloud: a level
+   *  meter's mode and tank distances (0 = not set). */
+  ConfigUpdateResult setLevelConfig(const char *argument);
+#endif
   void reportControlPersistenceFailure(StateOrigin origin, const char *featureId);
 
 private:
