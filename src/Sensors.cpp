@@ -2039,7 +2039,13 @@ void Sensor::loop()
       // the one the panel prints. One decimal keeps the millimetre the sensor
       // actually resolves instead of rounding it away.
       if (distanceMm >= 0)
+      {
         obj["distance"] = distanceMm / 10.0;
+#ifdef WITH_TANK_LEVEL
+        if (levelCalibrated())
+          obj["level"] = levelmeter::percent(distanceMm / 10.0f, levelEmptyCm, levelFullCm);
+#endif
+      }
       // Published for the same reason the water meter publishes its amplitude:
       // a reading is worth no more than the signal behind it, and a status
       // other than zero says why there is no distance this time.
@@ -2130,7 +2136,14 @@ void Sensor::loop()
         // value outside the sensor's range (65535 is its "no value") is left
         // out rather than published as a distance.
         if (sen0676::validDistance(value))
+        {
           obj["distance"] = value / 10.0;
+#ifdef WITH_TANK_LEVEL
+          // The tank's fill in percent, when the panel has both distances.
+          if (levelCalibrated())
+            obj["level"] = levelmeter::percent(value / 10.0f, levelEmptyCm, levelFullCm);
+#endif
+        }
         serializeJson(doc, state);
         doc.clear();
         notifyState();

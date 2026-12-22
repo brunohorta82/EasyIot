@@ -150,6 +150,13 @@
 #define WITH_SEN0676
 #endif
 
+// Tank percentage on the level meters (TOFSense, SEN0676): two distances the
+// user types (empty, full) and a "level" published beside "distance". ESP32
+// only, as the drivers themselves; the ESP8266 image does not change.
+#if defined(ESP32) && defined(WITH_TOFSENSE)
+#define WITH_TANK_LEVEL
+#endif
+
 // The SHT4x rides with the I2C sensors, except on a HAN image: no HAN board
 // has one anymore (Bruno, 16 Dec 2026). The lux sensor stays with the module.
 #if defined(WITH_SENSORS_I2C) && !defined(WITH_HAN)

@@ -1031,6 +1031,11 @@ ConfigOnofre &ConfigOnofre::load()
       sensor.litersPerTurn = d[F("litersPerTurn")] | 1.0;
       if (sensor.litersPerTurn <= 0.0)
         sensor.litersPerTurn = 1.0;
+#ifdef WITH_TANK_LEVEL
+      // Absent on every configuration saved before 9.297: "not set".
+      sensor.levelEmptyCm = levelmeter::sanitize(d[F("levelEmptyCm")] | 0.0f);
+      sensor.levelFullCm = levelmeter::sanitize(d[F("levelFullCm")] | 0.0f);
+#endif
       if (sensor.isPresenceDriver())
       {
         readMotionOutputs(d[F("motionOutputs")], sensor);
@@ -1299,6 +1304,13 @@ bool ConfigOnofre::persist(const std::vector<String> *forget)
       a[F("waterLiters")] = ss.waterLiters;
       a[F("litersPerTurn")] = ss.litersPerTurn;
     }
+#ifdef WITH_TANK_LEVEL
+    if (ss.isLevelMeter())
+    {
+      a[F("levelEmptyCm")] = ss.levelEmptyCm;
+      a[F("levelFullCm")] = ss.levelFullCm;
+    }
+#endif
     writeMotionOutputs(ss, a);
 #ifdef ESP32
     writeRadarSettings(ss, a);
@@ -1439,6 +1451,13 @@ bool ConfigOnofre::backup(JsonVariant &root)
       item[F("waterLiters")] = sensor.waterLiters;
       item[F("litersPerTurn")] = sensor.litersPerTurn;
     }
+#ifdef WITH_TANK_LEVEL
+    if (sensor.isLevelMeter())
+    {
+      item[F("levelEmptyCm")] = sensor.levelEmptyCm;
+      item[F("levelFullCm")] = sensor.levelFullCm;
+    }
+#endif
     writeMotionOutputs(sensor, item);
 #ifdef ESP32
     writeRadarSettings(sensor, item);
@@ -2884,6 +2903,10 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
       {
         removeFromHomeAssistant("binary_sensor", id.c_str());
         removeFromHomeAssistant("sensor", id.c_str());
+#ifdef WITH_TANK_LEVEL
+        if (match->isLevelMeter())
+          removeFromHomeAssistant("sensor", String(F("level")) + id);
+#endif
 #ifdef WITH_DEYE_SOLARMAN
         if (match->driver == SensorDriver::DEYE_SOLARMAN
 #ifdef DEYE_BLE_SUPPORT
@@ -3073,6 +3096,29 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
                 sensor.litersPerTurn = value;
             }
           }
+
+#ifdef WITH_TANK_LEVEL
+          // The tank's two distances. Absent leaves them alone (an app that does
+          // not know them must not wipe them); 0 or anything out of range clears
+          // one, which takes the percentage away.
+          if (sensor.isLevelMeter())
+          {
+            const bool wasCalibrated = sensor.levelCalibrated();
+            const float emptyBefore = sensor.levelEmptyCm;
+            const float fullBefore = sensor.levelFullCm;
+            JsonVariantConst emptyCm = feature[F("levelEmptyCm")];
+            if (emptyCm.is<float>() || emptyCm.is<int>())
+              sensor.levelEmptyCm = levelmeter::sanitize(emptyCm.as<float>());
+            JsonVariantConst fullCm = feature[F("levelFullCm")];
+            if (fullCm.is<float>() || fullCm.is<int>())
+              sensor.levelFullCm = levelmeter::sanitize(fullCm.as<float>());
+            // Home Assistant gets the percentage entity when the tank is set up
+            // and loses it when it no longer is.
+            if (wasCalibrated != sensor.levelCalibrated() ||
+                emptyBefore != sensor.levelEmptyCm || fullBefore != sensor.levelFullCm)
+              addToHomeAssistant(sensor);
+          }
+#endif
 
 #ifdef WITH_DEYE_SOLARMAN
           if (sensor.driver == SensorDriver::DEYE_SOLARMAN)
@@ -3430,6 +3476,14 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
       a[F("waterLiters")] = s.waterLiters;
       a[F("litersPerTurn")] = s.litersPerTurn;
     }
+#ifdef WITH_TANK_LEVEL
+    // For the panel, which edits them; the cloud sync is not sent them.
+    if (allFields && s.isLevelMeter())
+    {
+      a[F("levelEmptyCm")] = s.levelEmptyCm;
+      a[F("levelFullCm")] = s.levelFullCm;
+    }
+#endif
     // For the panel, which edits it. The cloud has no use for it and its sync
     // is not sent a field it does not know.
     if (allFields)

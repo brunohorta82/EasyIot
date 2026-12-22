@@ -331,6 +331,22 @@ const KNX_FULL_NOTE = '<p class="note err" style="margin:6px 2px 0">' +
   'O KNX desta função não ficou ativo: a placa já ouve o máximo de endereços KNX. ' +
   'Põe as funções na mesma área e linha, ou tira o KNX a uma delas, e reinicia.</p>';
 
+/* The tank behind a level meter (TOFSense, SEN0676): two distances, each from
+   the sensor to the surface, turn the reading into a percentage. Empty clears
+   one, and with it the percentage. */
+function tankEditor(f, i) {
+  const v = (x) => (x > 0 ? x : "");
+  return '<div class="row2"><div class="field"><label>DISTÂNCIA COM O TANQUE VAZIO (cm)</label>' +
+    '<input type="number" step="0.1" min="0" max="5000" placeholder="ex.: 200" data-f="levelEmptyCm" data-i="' + i + '"' +
+    ' value="' + v(f.levelEmptyCm) + '"></div>' +
+    '<div class="field"><label>DISTÂNCIA COM O TANQUE CHEIO (cm)</label>' +
+    '<input type="number" step="0.1" min="0" max="5000" placeholder="ex.: 20" data-f="levelFullCm" data-i="' + i + '"' +
+    ' value="' + v(f.levelFullCm) + '"></div></div>' +
+    '<p class="note" style="margin:0 2px 10px">Mede do sensor até à superfície. Com as duas ' +
+    'distâncias preenchidas a função mostra também o <b>nível do tanque em %</b> ' +
+    '(0 % vazio, 100 % cheio). Deixa em branco para ver só a distância.</p>';
+}
+
 /* ---------------- the function editor (opened from a row in Funções) ---------------- */
 EIOT.editor = function (f, i) {
   const cover = isCover(f);
@@ -364,6 +380,7 @@ EIOT.editor = function (f, i) {
         'mostrador: os <b>pretos</b> são metros cúbicos, os <b>vermelhos</b> são litros. ' +
         'Os litros por volta estão marcados na face do contador — no Itron Aquadis+ é ' +
         '<b>HF 1L</b>.</p>' : "") +
+      (f.driver === "TOFSENSE" || f.driver === "SEN0676" ? tankEditor(f, i) : "") +
       (PRESENCE_DRIVERS.indexOf(f.driver) >= 0 ? motionEditor(f, i) : "") +
       (RADAR_DRIVERS.indexOf(f.driver) >= 0 ? radarEditor(f, i) : "") +
       (f.driver === "DEYE_SOLARMAN" ? deyeEditor(f, i) : "") +
@@ -719,6 +736,15 @@ document.addEventListener("change", (ev) => {
     }
     if (f.type === "checkbox") {
       if (config.features[i]) { config.features[i][key] = f.checked; markDirty(); }
+      return;
+    }
+    if (key === "levelEmptyCm" || key === "levelFullCm") {
+      // Blank (or nonsense) is «not set», sent as 0.
+      if (config.features[i]) {
+        const cm = parseFloat(f.value);
+        config.features[i][key] = cm > 0 && cm <= 5000 ? Math.round(cm * 10) / 10 : 0;
+        markDirty();
+      }
       return;
     }
     if (key === "litersPerTurn") {

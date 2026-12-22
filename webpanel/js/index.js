@@ -611,6 +611,8 @@ function sensorText(state, driver) {
   if (o.temperature != null) bits.push(Number(o.temperature).toFixed(1) + "°C");
   if (o.humidity != null) bits.push(Math.round(o.humidity) + "%");
   if (o.power != null) bits.push(Math.round(o.power) + "W");
+  // A level meter with its tank set up: the fill first, it is the answer.
+  if (o.level != null && isFinite(Number(o.level))) bits.push(Math.round(Number(o.level)) + "%");
   if (o.distance != null) bits.push(Math.round(o.distance) + " cm");
   const luxVal = o.illuminance != null ? o.illuminance : o.lux;
   if (luxVal != null && isFinite(Number(luxVal))) bits.push((Math.round(Number(luxVal) * 100) / 100) + " lx");

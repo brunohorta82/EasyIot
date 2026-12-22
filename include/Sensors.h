@@ -1,6 +1,7 @@
 #pragma once
 #include "Features.h"
 #include "MotionOutputs.h"
+#include "LevelMeter.h"
 #ifdef ESP32
 #include "Ld24Config.h"
 #endif
@@ -355,6 +356,16 @@ public:
    */
   double waterLiters = 0.0;
   double litersPerTurn = 1.0;
+#ifdef WITH_TANK_LEVEL
+  /** Tank calibration of a level meter (TOFSense, SEN0676), in cm from the
+   *  sensor to the surface: with the tank empty and with it full. 0 is "not
+   *  set"; with both set (levelmeter::calibrated) the reading also carries the
+   *  tank's "level" in percent. */
+  float levelEmptyCm = 0.0f;
+  float levelFullCm = 0.0f;
+  bool isLevelMeter() const { return driver == TOFSENSE || driver == SEN0676; }
+  bool levelCalibrated() const { return isLevelMeter() && levelmeter::calibrated(levelEmptyCm, levelFullCm); }
+#endif
   /** Litres per minute, from the interval between the last turns. */
   double waterFlow = 0.0;
   /** Slow average subtracted from every sample so the thermal drift, which is
