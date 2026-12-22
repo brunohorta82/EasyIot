@@ -8,6 +8,7 @@ bool templateSelect(enum Template _template);
  *  through (panel, restore, templateSelect); NO_TEMPLATE is not a template. */
 bool templateAvailable(int templateId);
 void prepareTofSense();
+void prepareTofSense(String name, unsigned int rx, unsigned int tx);
 void prepareSen0676(String name, unsigned int rx, unsigned int tx);
 void preparePzem(String name, unsigned int tx, unsigned int rx, int hwAddress, SensorDriver driver);
 /** Creates a feature from POST /features. An actuator with no output is
