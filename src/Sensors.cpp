@@ -1,5 +1,6 @@
 #include "Features.h"
 #include "Sensors.h"
+#include "EspNowLevelLink.h"
 #include "DeviceLog.h"
 #include "HomeAssistantMqttDiscovery.h"
 #include "WebServer.h"
@@ -721,6 +722,33 @@ void Sensor::driveMotionOutputs(bool detected)
              step == motion::Step::SWITCH_ON ? "on" : "off");
 #endif
 }
+
+#ifdef LEVEL_ESPNOW_TX
+void Sensor::broadcastLevelReading(bool hasDistance, float distanceCm)
+{
+  // The same numbers the state carries: the level only with both tank
+  // distances set, worked out by the same levelmeter::percent().
+  bool hasLevel = false;
+  float levelPct = 0.0f;
+#ifdef WITH_TANK_LEVEL
+  if (hasDistance && levelCalibrated())
+  {
+    hasLevel = true;
+    levelPct = levelmeter::percent(distanceCm, levelEmptyCm, levelFullCm);
+  }
+#endif
+  EspNowLevelPacket pkt;
+  const bool queued = levelLinkSendReading(name, hasDistance, hasDistance ? distanceCm : 0.0f,
+                                           hasLevel, levelPct, &pkt);
+#ifdef DEBUG_ONOFRE
+  Log.notice("%s espnow nivel seq=%d canal=%d flags=%d envio=%s" CR, tags::sensors,
+             static_cast<int>(pkt.seq), static_cast<int>(pkt.channel),
+             static_cast<int>(pkt.flags), queued ? "ok" : "falhou");
+#else
+  (void)queued;
+#endif
+}
+#endif
 
 void Sensor::loop()
 {
@@ -2046,6 +2074,11 @@ void Sensor::loop()
           obj["level"] = levelmeter::percent(distanceMm / 10.0f, levelEmptyCm, levelFullCm);
 #endif
       }
+#ifdef LEVEL_ESPNOW_TX
+      // Sent even with no distance this time, so a display can tell "no
+      // reading" from silence.
+      broadcastLevelReading(distanceMm >= 0, distanceMm / 10.0f);
+#endif
       // Published for the same reason the water meter publishes its amplitude:
       // a reading is worth no more than the signal behind it, and a status
       // other than zero says why there is no distance this time.
@@ -2144,6 +2177,11 @@ void Sensor::loop()
             obj["level"] = levelmeter::percent(value / 10.0f, levelEmptyCm, levelFullCm);
 #endif
         }
+#ifdef LEVEL_ESPNOW_TX
+        // An answer with no valid distance is still sent, so a display can
+        // tell "no reading" from silence.
+        broadcastLevelReading(sen0676::validDistance(value), value / 10.0f);
+#endif
         serializeJson(doc, state);
         doc.clear();
         notifyState();

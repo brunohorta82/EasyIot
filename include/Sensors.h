@@ -366,6 +366,11 @@ public:
   bool isLevelMeter() const { return driver == TOFSENSE || driver == SEN0676; }
   bool levelCalibrated() const { return isLevelMeter() && levelmeter::calibrated(levelEmptyCm, levelFullCm); }
 #endif
+#ifdef LEVEL_ESPNOW_TX
+  /** Broadcasts a rangefinder reading over ESP-NOW for a level display in
+   *  range (EspNowLevelLink): the distance, and the tank level when calibrated. */
+  void broadcastLevelReading(bool hasDistance, float distanceCm);
+#endif
   /** Litres per minute, from the interval between the last turns. */
   double waterFlow = 0.0;
   /** Slow average subtracted from every sample so the thermal drift, which is
