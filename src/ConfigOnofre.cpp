@@ -1,5 +1,6 @@
 #include "Features.h"
 #include "ConfigOnofre.h"
+#include "ChipIdentity.h"
 #ifdef UNIT_C6L
 #include "UnitC6LDisplay.h"
 #endif
@@ -306,12 +307,10 @@ ConfigOnofre &ConfigOnofre::init()
   strlcpy(chipId, String(ESP.getChipId()).c_str(), sizeof(chipId));
 #endif
 #ifdef ESP32
-  uint32_t chipIdHex = 0;
-  for (int i = 0; i < 17; i = i + 8)
-  {
-    chipIdHex |= ((ESP.getEfuseMac() >> (40 - i)) & 0xff) << i;
-  }
-  strlcpy(chipId, String(chipIdHex).c_str(), sizeof(chipId));
+  // init() runs when there is no readable configuration; a file that exists
+  // but failed to parse still means the board has been used.
+  strlcpy(chipId, String(chipidentity::resolve(LittleFS.exists(configFilenames::config))).c_str(),
+          sizeof(chipId));
   // The Bluetooth name the apps look for (prefix "ONOFRE"). load() sets it
   // only after reading a stored file, so a board on its very first boot (or
   // after a reset to defaults) advertised an empty name and no app found it.
@@ -926,12 +925,7 @@ ConfigOnofre &ConfigOnofre::load()
   strlcpy(chipId, String(ESP.getChipId()).c_str(), sizeof(chipId));
 #endif
 #ifdef ESP32
-  uint32_t chipIdHex = 0;
-  for (int i = 0; i < 17; i = i + 8)
-  {
-    chipIdHex |= ((ESP.getEfuseMac() >> (40 - i)) & 0xff) << i;
-  }
-  strlcpy(chipId, String(chipIdHex).c_str(), sizeof(chipId));
+  strlcpy(chipId, String(chipidentity::resolve(true)).c_str(), sizeof(chipId));
   sprintf(provisionId, "ONOFRE%s", chipId);
 
 #endif

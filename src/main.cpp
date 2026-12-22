@@ -2,6 +2,7 @@
 #include "RestartReport.h"
 #include <Arduino.h>
 #include "ConfigOnofre.h"
+#include "ChipIdentity.h"
 #include "CloudIO.h"
 #include "WebServer.h"
 #include "DeviceLog.h"
@@ -116,7 +117,7 @@ void logBootBanner()
   Log.info("%s Reset reason: %s" CR, tags::system, resetReason.c_str());
   Log.info("%s Firmware Version: %s" CR, tags::system, firmwareVersion.c_str());
   Log.info("----------------------------------------------" CR);
-  Log.info("%s Device: %s" CR, tags::build, config.nodeId);
+  Log.info("%s Device: %s (chipId %s)" CR, tags::build, config.nodeId, config.chipId);
   Log.info("%s Version: %s" CR, tags::build, firmwareVersion.c_str());
   Log.info("%s buildDate: %s" CR, tags::build, firmwareBuildDate.c_str());
 #ifdef ESP8266
@@ -274,13 +275,8 @@ void checkInternalRoutines()
     else
     {
 #if defined(ONOFRE_WIFI_BLE)
-      ESP_ERROR_CHECK(nvs_flash_erase());
-      esp_err_t ret = nvs_flash_init();
-      if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND)
-      {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        ESP_ERROR_CHECK(nvs_flash_init());
-      }
+      // The device id stays: it names the board in the cloud and in the apps.
+      chipidentity::eraseNvsKeepingId();
 #endif
       LittleFS.format();
       // Reset completion is the terminal operation. Keep all feature access
