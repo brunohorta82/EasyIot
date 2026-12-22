@@ -349,6 +349,12 @@ ConfigOnofre &ConfigOnofre::init()
   // and without anyone picking a template in the panel first.
   templateSelect(Template::TOF_DISTANCE);
 #endif
+#ifdef SEN0676_MODE
+  // Bench board for the radar level meter: it comes back with the sensor
+  // configured after every flash, on the pins the bench env names, so the
+  // driver can be read over USB with no network and nobody using the panel.
+  prepareSen0676(I18N::TOF_SENSOR_NAME, SEN0676_BENCH_RX, SEN0676_BENCH_TX);
+#endif
 #ifdef WATER_METER_MODE
   // A board sold as a water meter comes up as one: the sensor on its Grove
   // port, no relays. Its Wi-Fi is set up from the app, so nobody is in the
@@ -1087,6 +1093,21 @@ ConfigOnofre &ConfigOnofre::load()
       prepareTofSense();
       persist();
       deviceLog("tofsense: funcao criada pelo firmware (bancada)");
+    }
+  }
+#endif
+#ifdef SEN0676_MODE
+  // Bench board: the radar exists even on a configuration saved before it did.
+  {
+    bool hasRadar = false;
+    for (auto &snsr : sensors)
+      if (snsr.driver == SensorDriver::SEN0676)
+        hasRadar = true;
+    if (!hasRadar)
+    {
+      prepareSen0676(I18N::TOF_SENSOR_NAME, SEN0676_BENCH_RX, SEN0676_BENCH_TX);
+      persist();
+      deviceLog("sen0676: funcao criada pelo firmware (bancada)");
     }
   }
 #endif

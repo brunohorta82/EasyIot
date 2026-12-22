@@ -431,6 +431,7 @@ namespace FeatureDrivers
     constexpr const char *LD2412{"LD2412"};
     constexpr const char *TMF882X{"TMF882X"};
     constexpr const char *TOFSENSE{"TOFSENSE"};
+    constexpr const char *SEN0676{"SEN0676"};
     constexpr const char *DEYE_SOLARMAN{"DEYE_SOLARMAN"};
     constexpr const char *DEYE_BLE{"DEYE_BLE"};
 

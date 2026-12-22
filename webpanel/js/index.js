@@ -73,6 +73,7 @@ const DRIVERS = [
     { v: 96, m: "presence_ld", t: "LD2420", n: "Presença (LD2420)", pins: 2, l: ["PINO RX", "PINO TX"] },
     { v: 100, m: "presence_ld", t: "LD2412", n: "Presença (LD2412)", pins: 2, l: ["PINO RX", "PINO TX"] },
     { v: 97, m: "tofsense", t: "TOFSENSE", n: "Distância laser (TOFSense)", pins: 2, l: ["PINO RX", "PINO TX"] },
+    { v: 101, m: "tofsense", t: "SEN0676", n: "Nível por radar (SEN0676)", pins: 2, l: ["PINO RX", "PINO TX"] },
     { v: 71, m: "pzem", t: "PZEM_004T_V03", n: "Contador PZEM v3", pins: 2 },
     { v: 72, m: "pzem", t: "PZEM_004T_V01", n: "Contador PZEM v1", pins: 2 },
     // No pins: it reads the inverter's Solarman logger over the LAN (ESP32 only).
@@ -631,7 +632,7 @@ function sensorText(state, driver) {
 }
 
 /* Numeric readings deserve the width; binary states do not. */
-const MEASURE_DRIVERS = ["LTR303", "HCSR04", "LD2410", "LD2420", "LD2412", "TMF882X", "LDC1612", "TOFSENSE"];
+const MEASURE_DRIVERS = ["LTR303", "HCSR04", "LD2410", "LD2420", "LD2412", "TMF882X", "LDC1612", "TOFSENSE", "SEN0676"];
 
 const CLIMATE_DRIVERS = ["DS18B20", "SHT4X", "DHT_11", "DHT_21", "DHT_22"];
 

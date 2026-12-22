@@ -46,6 +46,9 @@
 #ifdef WITH_TMF882X
 #include "SparkFun_TMF882X_Library.h"
 #endif
+#ifdef WITH_SEN0676
+#include "Sen0676.h"
+#endif
 #endif
 // OpenTherm ot(1, 2);
 extern ConfigOnofre config;
@@ -2050,6 +2053,154 @@ void Sensor::loop()
                  tags::sensors, lastRaw, lastStatus, framesOk, bytesSeen,
                  state.c_str());
 #endif
+    }
+  }
+  break;
+#endif
+
+#ifdef WITH_SEN0676
+  case SEN0676:
+  {
+    // DFRobot SEN0676 radar level meter: Modbus RTU over UART, 115200 8N1,
+    // address 1 (include/Sen0676.h). It never talks unasked, so every reading
+    // is a request and an answer. Never blocks: the request goes out on one
+    // pass, the answer is collected over the following passes, and a request
+    // with no complete answer within kReplyTimeoutMs is given up on.
+    static constexpr unsigned long kReplyTimeoutMs = 250ul;
+    // Five unanswered requests in a row is the sensor gone, not a slow answer.
+    static constexpr unsigned long kSilentMs = 5000ul;
+    static uint8_t rx[16];
+    static size_t rxLen = 0;
+    static bool awaiting = false;
+    static unsigned long requestedAt = 0;
+    static unsigned long lastReply = 0;
+    static unsigned long portOpenedAt = 0;
+    static unsigned long silentLoggedAt = 0;
+    static bool silent = false;
+    // Bring-up counters: requests sent, good answers, requests that timed out
+    // and frames thrown away (bad CRC or a Modbus exception).
+    static unsigned long requests = 0;
+    static unsigned long replies = 0;
+    static unsigned long timeouts = 0;
+    static unsigned long badFrames = 0;
+    // Bytes found waiting before a request: an answer that came too late, or
+    // noise. Zero with no answers means nothing reaches our RX at all.
+    static unsigned long staleBytes = 0;
+
+    if (!isInitialized())
+    {
+      // Slot 0 is the board's RX (the sensor's TX), slot 1 the board's TX.
+      // The baud rate is fixed: 115200 is the factory setting and nothing
+      // here ever writes the sensor's baud register.
+      Serial1.begin(115200, SERIAL_8N1, inputs[0], inputs[1]);
+      rxLen = 0;
+      awaiting = false;
+      lastReply = 0;
+      silent = false;
+      portOpenedAt = millis();
+      // The first request goes out one period from now, well past the
+      // sensor's ~100 ms start-up.
+      lastRead = millis();
+      return;
+    }
+
+    if (awaiting)
+    {
+      while (Serial1.available() && rxLen < sizeof(rx))
+        rx[rxLen++] = static_cast<uint8_t>(Serial1.read());
+      uint16_t value = 0;
+      size_t consumed = 0;
+      const sen0676::Parse parsed =
+          sen0676::parseReadReply(rx, rxLen, sen0676::kAddress, value, consumed);
+      if (parsed == sen0676::Parse::OK)
+      {
+        awaiting = false;
+        replies++;
+        lastReply = millis();
+        if (silent)
+        {
+          silent = false;
+          deviceLog("sen0676: respostas de volta");
+        }
+        JsonDocument doc;
+        JsonObject obj = doc.to<JsonObject>();
+        state.clear();
+        // Centimetres with one decimal, the key and unit the TOFSense
+        // publishes, so the cloud and the apps read both the same way. A
+        // value outside the sensor's range (65535 is its "no value") is left
+        // out rather than published as a distance.
+        if (sen0676::validDistance(value))
+          obj["distance"] = value / 10.0;
+        serializeJson(doc, state);
+        doc.clear();
+        notifyState();
+#ifdef DEBUG_ONOFRE
+        Log.notice("%s sen0676 mm=%d pedidos=%l respostas=%l sem_resposta=%l "
+                   "tramas_mas=%l %s " CR,
+                   tags::sensors, static_cast<int>(value), requests, replies,
+                   timeouts, badFrames, state.c_str());
+#endif
+      }
+      else if (parsed == sen0676::Parse::BAD_CRC ||
+               parsed == sen0676::Parse::EXCEPTION)
+      {
+        awaiting = false;
+        badFrames++;
+#ifdef DEBUG_ONOFRE
+        Log.warning("%s sen0676 trama rejeitada (%s), %d bytes" CR, tags::sensors,
+                    parsed == sen0676::Parse::BAD_CRC ? "crc" : "excecao",
+                    static_cast<int>(rxLen));
+#endif
+      }
+      else if (millis() - requestedAt > kReplyTimeoutMs || rxLen >= sizeof(rx))
+      {
+        awaiting = false;
+        timeouts++;
+#ifdef DEBUG_ONOFRE
+        if (rxLen > 0)
+          Log.warning("%s sen0676 resposta incompleta: %d bytes" CR, tags::sensors,
+                      static_cast<int>(rxLen));
+#endif
+      }
+      if (!awaiting)
+        rxLen = 0;
+      return;
+    }
+
+    if (lastRead + delayRead < millis())
+    {
+      lastRead = millis();
+      const unsigned long since = lastReply == 0 ? portOpenedAt : lastReply;
+      if (millis() - since > kSilentMs)
+      {
+        // Most often the pair wired the wrong way round: the sensor's TX must
+        // reach slot 0 (RX) and its RX slot 1 (TX). Logged when the silence
+        // starts and then once a minute, not on every request.
+        if (!silent || millis() - silentLoggedAt > 60000ul)
+        {
+          deviceLog("sen0676: sem respostas (rx/tx trocados?)");
+          silentLoggedAt = millis();
+        }
+        silent = true;
+#ifdef DEBUG_ONOFRE
+        Log.error("%s sen0676 sem respostas: pedidos=%l sem_resposta=%l "
+                  "tramas_mas=%l bytes_fora_de_tempo=%l rx=%d tx=%d" CR,
+                  tags::sensors, requests, timeouts, badFrames, staleBytes,
+                  inputs[0], inputs[1]);
+#endif
+      }
+      // Anything still in the buffer belongs to no request of ours.
+      while (Serial1.available())
+      {
+        Serial1.read();
+        staleBytes++;
+      }
+      uint8_t request[sen0676::kRequestLen];
+      sen0676::readRequest(sen0676::kAddress, sen0676::kRegDistance, request);
+      Serial1.write(request, sizeof(request));
+      requestedAt = millis();
+      awaiting = true;
+      requests++;
     }
   }
   break;

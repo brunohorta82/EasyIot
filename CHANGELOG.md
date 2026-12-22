@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Sensor driver for the DFRobot SEN0676, an 80 GHz radar level meter (0.15–40 m, ±5 mm) on a 3.3 V UART speaking Modbus RTU (115200 8N1, address 1). The driver asks for the distance register (0x0001) once a second without blocking (reply timeout 250 ms), checks address, function, byte count and CRC, and publishes `distance` in centimetres with one decimal: the same key and unit as the TOFSense, so CloudIO and the apps read both the same way. Values outside the range (65535 = no value) are left out. After 5 s without answers the device log says «sen0676: sem respostas (rx/tx trocados?)». Driver text to the cloud: `SEN0676` (CloudIO maps it to DISTANCE, brunohorta82/cloudio#225, which must be merged first). Family LEVEL_METER, two pins (RX, TX) chosen in the local panel, Home Assistant distance entity. It ships in the same images as the TOFSense (part of the «tofsense» module; `-D NO_SEN0676` leaves it out).
+- Bench env `ESP32C6_SEN0676_DEBUG` (4 MB C6 DevKitC-1): creates the sensor on GPIO17 (RX) / GPIO16 (TX) by itself and runs it without Wi-Fi. Not a release image.
+
+### Para testers
+- Sensor de nível por radar (SEN0676): no painel local, Nova função › Sensores › «Nível por radar (SEN0676)», escolham o PINO RX (onde liga o TX do sensor) e o PINO TX (onde liga o RX do sensor). O sensor alimenta-se a 3,5–5 V. A função deve mostrar a distância em cm, atualizada de segundo em segundo, igual ao TOFSense. Se aparecer «sem respostas (rx/tx trocados?)» no registo, troquem os dois pinos.
+
 ## [9.296] - 2026-12-21
 
 ### Added

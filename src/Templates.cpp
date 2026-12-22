@@ -221,6 +221,24 @@ void prepareTofSense()
     config.sensors.push_back(sensor);
 }
 #endif
+#ifdef WITH_SEN0676
+void prepareSen0676(String name, unsigned int rx, unsigned int tx)
+{
+    Sensor sensor;
+    strlcpy(sensor.name, name.c_str(), sizeof(sensor.name));
+    // Sensor::loop passes slot 0 as UART RX and slot 1 as UART TX: the
+    // sensor's TX goes to slot 0, its RX to slot 1.
+    sensor.inputs = {rx, tx};
+    sensor.driver = SEN0676;
+    // The sensor only answers requests; this is how often it is asked, and
+    // every good answer is published.
+    sensor.delayRead = 1000ul;
+    String idStr;
+    config.generateId(idStr, sensor.name, sensor.driver, rx, sizeof(sensor.uniqueId));
+    strlcpy(sensor.uniqueId, idStr.c_str(), sizeof(sensor.uniqueId));
+    config.sensors.push_back(sensor);
+}
+#endif
 #ifdef WITH_WATER_METER
 void prepareWaterMeter()
 {
@@ -406,6 +424,7 @@ int prepareNewFeature(String name, unsigned int input1, unsigned int input2, int
         case SensorDriver::LD2420:
         case SensorDriver::LD2412:
         case SensorDriver::TOFSENSE:
+        case SensorDriver::SEN0676:
         case SensorDriver::PZEM_004T_V03:
         case SensorDriver::PZEM_004T_V01:
             break;
@@ -423,6 +442,7 @@ int prepareNewFeature(String name, unsigned int input1, unsigned int input2, int
                              driverCode == SensorDriver::LD2420 ||
                              driverCode == SensorDriver::LD2412 ||
                              driverCode == SensorDriver::TOFSENSE ||
+                             driverCode == SensorDriver::SEN0676 ||
                              driverCode == SensorDriver::PZEM_004T_V03 ||
                              driverCode == SensorDriver::PZEM_004T_V01;
         if (dualPin)
@@ -469,6 +489,11 @@ int prepareNewFeature(String name, unsigned int input1, unsigned int input2, int
             break;
         case SensorDriver::LD2412:
             prepareLD2412(name, input1, input2);
+            break;
+#endif
+#ifdef WITH_SEN0676
+        case SensorDriver::SEN0676:
+            prepareSen0676(name, input1, input2);
             break;
 #endif
 #ifdef WITH_PZEM

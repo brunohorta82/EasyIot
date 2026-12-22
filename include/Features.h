@@ -50,7 +50,10 @@
 //   WITH_LD2410         LD2410 radar (its own library)
 //   WITH_TMF882X        TMF882x time-of-flight (its own library)
 //   WITH_WATER_METER    LDC1612 water meter
-//   WITH_TOFSENSE       Nooploop TOFSense rangefinder
+//   WITH_TOFSENSE       Nooploop TOFSense rangefinder, and with it the DFRobot
+//                       SEN0676 radar level meter (WITH_SEN0676, below): the
+//                       same kind of sensor, so the same module ("tofsense" in
+//                       /config) unless the env says -D NO_SEN0676.
 //
 // LED_STRIP, BOILER_SUPPORT and DEYE_BLE_SUPPORT are still opt-in flags of
 // their own; they move here when their envs are converted.
@@ -141,6 +144,12 @@
 
 #endif // FEATURES_EXPLICIT
 
+// The SEN0676 radar level meter rides with the TOFSense: the same kind of
+// sensor (a distance over UART), so the same images carry it.
+#if defined(WITH_TOFSENSE) && !defined(NO_SEN0676)
+#define WITH_SEN0676
+#endif
+
 // The SHT4x rides with the I2C sensors, except on a HAN image: no HAN board
 // has one anymore (Bruno, 16 Dec 2026). The lux sensor stays with the module.
 #if defined(WITH_SENSORS_I2C) && !defined(WITH_HAN)
@@ -156,6 +165,9 @@
 #endif
 
 // A first-boot template needs the module it sets up.
+#if defined(SEN0676_MODE) && !defined(WITH_SEN0676)
+#error "SEN0676_MODE needs the SEN0676 driver (WITH_SEN0676)"
+#endif
 #if defined(HAN_MODE) && !defined(WITH_HAN)
 #error "HAN_MODE needs the HAN reader (WITH_HAN)"
 #endif

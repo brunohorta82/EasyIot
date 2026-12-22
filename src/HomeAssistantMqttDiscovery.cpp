@@ -340,6 +340,18 @@ void addToHomeAssistant(Sensor &s)
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
     break;
 #endif
+#ifdef WITH_SEN0676
+  case SEN0676:
+    // Same distance entity as the TOFSense: centimetres, one decimal.
+    object[F("uniq_id")] = uniqueId;
+    object[F("unit_of_meas")] = F("cm");
+    object[F("dev_cla")] = F("distance");
+    object[F("stat_cla")] = F("measurement");
+    object[F("val_tpl")] = F("{{value_json.distance | round(1) }}");
+    serializeJson(object, objectStr);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
+    break;
+#endif
 #ifdef WITH_TMF882X
   case TMF882X:
     object[F("uniq_id")] = uniqueId;
