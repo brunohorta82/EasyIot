@@ -1,6 +1,7 @@
 #include "Features.h"
 #include "ProvMode.h"
 #include "CoreWiFi.h"
+#include "ChipIdentity.h"
 #include "DeviceClock.h"
 #include "DeviceLog.h"
 #include "Constants.h"
@@ -362,13 +363,7 @@ void SysProvEvent(arduino_event_t *sys_event)
 #endif
     }
 
-    ESP_ERROR_CHECK(nvs_flash_erase());
-    esp_err_t ret = nvs_flash_init();
-    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND)
-    {
-      ESP_ERROR_CHECK(nvs_flash_erase());
-      ESP_ERROR_CHECK(nvs_flash_init());
-    }
+    chipidentity::eraseNvsKeepingId();
     vTaskDelay(pdMS_TO_TICKS(2000));
     WiFi.disconnect(true, true);
     config.requestRestart("provisionamento wifi falhou");

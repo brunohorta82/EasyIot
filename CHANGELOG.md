@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- ESP32-C6: two boards could get the same device id. The id (chipId: the board's name in CloudIO, the MQTT topics, Home Assistant, the apps and the Bluetooth name `ONOFRE<id>`) is the low 24 bits of the MAC, but on the C6 the core hands over the 8-byte EUI-64 (`MAC[0..2] FF FE MAC[3..5]`), so every C6 got `16776704 + MAC[3]` — only 256 possible ids (16776704–16776959). Two real boards already shared 16776783. Boards already in use keep their id: on the first boot with this version, a board with a stored configuration keeps the id it had. Only a board that was never set up (no configuration) takes the id from the real 6-byte MAC, as the classic ESP32 always did (e.g. A0:F2:62:4F:4E:74 → 5197428). The id chosen is kept in NVS (namespace `onofre_id`), which survives updates and a reset to defaults: the reset and a failed Wi-Fi provisioning erase NVS and now write the id back. Only an erase of the whole flash (cable) gives a board a new id. Chips whose id was not in that range (classic ESP32, C3) and the ESP8266 are not changed at all.
+
+### Para testers
+- Placa C6 já em uso: atualizem e confirmem que o dispositivo continua com o mesmo id (na app, no painel da CloudIO e no Home Assistant não aparece nenhum dispositivo novo). Façam um repor de fábrica: depois de reconfigurada, a placa deve voltar com o mesmo id.
+- Placa C6 nova (ou apagada por cabo): o id deixa de ficar entre 16776704 e 16776959 e passa a ser os últimos 3 bytes do MAC em decimal (ex.: MAC …:4F:4E:74 → 5197428). O nome Bluetooth é `ONOFRE<id>`.
+
 ## [9.297] - 2026-12-22
 
 ### Added
