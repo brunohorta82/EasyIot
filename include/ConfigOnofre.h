@@ -265,6 +265,7 @@ public:
     case SensorDriver::LD2420:
     case SensorDriver::LD2412:
     case SensorDriver::TOFSENSE:
+    case SensorDriver::SEN0676:
     case SensorDriver::PZEM_004T_V03:
     case SensorDriver::PZEM_004T_V01:
       return slot < 2 && (slot == 0 ? validInputPin(pin) : validOutputPin(pin));

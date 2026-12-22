@@ -1,6 +1,7 @@
 #pragma once
 #include "Features.h"
 #include "MotionOutputs.h"
+#include "LevelMeter.h"
 #ifdef ESP32
 #include "Ld24Config.h"
 #endif
@@ -38,6 +39,7 @@ enum SensorDriver
   TOFSENSE = 97,
   DEYE_SOLARMAN = 98,
   LD2412 = 100,
+  SEN0676 = 101,
   DEYE_BLE = 99 // Deye inverters with no GPIO: 98 reads a Solarman logger over the LAN (ESP32) and 99 a WiBLE logger over Bluetooth LE (DEYE_BLE_SUPPORT builds)
 
 };
@@ -138,6 +140,7 @@ public:
     case LD2412:
     case LDC1612:
     case TOFSENSE:
+    case SEN0676:
       return 2;
 #ifdef ESP32
     // Guarded throughout: a case label that widens a switch's jump table
@@ -209,6 +212,9 @@ public:
 #ifdef WITH_TOFSENSE
     case TOFSENSE:
 #endif
+#ifdef WITH_SEN0676
+    case SEN0676:
+#endif
     // DEYE_BLE only in the builds that carry the Bluetooth stack (platformio.ini).
 #ifdef DEYE_BLE_SUPPORT
     case DEYE_BLE:
@@ -226,7 +232,8 @@ public:
     // blocking timeouts, which the single cooperative ESP8266 loop cannot
     // afford, so the switch above only accepts it on ESP32.
     if (sensorDriver == TMF882X || sensorDriver == LD2410 ||
-        sensorDriver == LD2420 || sensorDriver == LD2412 || sensorDriver == TOFSENSE)
+        sensorDriver == LD2420 || sensorDriver == LD2412 || sensorDriver == TOFSENSE ||
+        sensorDriver == SEN0676)
       return false;
 #endif
 #if defined(ESP32C6) || defined(CONFIG_IDF_TARGET_ESP32C6) || defined(CONFIG_IDF_TARGET_ESP32C3)
@@ -349,6 +356,16 @@ public:
    */
   double waterLiters = 0.0;
   double litersPerTurn = 1.0;
+#ifdef WITH_TANK_LEVEL
+  /** Tank calibration of a level meter (TOFSense, SEN0676), in cm from the
+   *  sensor to the surface: with the tank empty and with it full. 0 is "not
+   *  set"; with both set (levelmeter::calibrated) the reading also carries the
+   *  tank's "level" in percent. */
+  float levelEmptyCm = 0.0f;
+  float levelFullCm = 0.0f;
+  bool isLevelMeter() const { return driver == TOFSENSE || driver == SEN0676; }
+  bool levelCalibrated() const { return isLevelMeter() && levelmeter::calibrated(levelEmptyCm, levelFullCm); }
+#endif
   /** Litres per minute, from the interval between the last turns. */
   double waterFlow = 0.0;
   /** Slow average subtracted from every sample so the thermal drift, which is
@@ -464,6 +481,7 @@ public:
     case HCSR04:
     case LDC1612:
     case TOFSENSE:
+    case SEN0676:
       return Family::LEVEL_METER;
 #ifdef ESP32
     case DEYE_SOLARMAN:
@@ -525,6 +543,12 @@ public:
       return FeatureDrivers::LDC1612;
     case TOFSENSE:
       return FeatureDrivers::TOFSENSE;
+#ifdef ESP32
+    // ESP32 only, like the driver: on the ESP8266 the name would be one more
+    // string in static RAM for a sensor that image cannot run.
+    case SEN0676:
+      return FeatureDrivers::SEN0676;
+#endif
 #ifdef ESP32
     case DEYE_SOLARMAN:
       return FeatureDrivers::DEYE_SOLARMAN;
@@ -692,12 +716,13 @@ private:
 #else
       return inputs.size() == expectedInputCount(driver);
 #endif
-    // LD2410/LD2420/TOFSense are implemented only on ESP32. On that target
-    // they index RX/TX out of the stored array.
+    // LD2410/LD2420/TOFSense/SEN0676 are implemented only on ESP32. On that
+    // target they index RX/TX out of the stored array.
     case LD2410:
     case LD2420:
     case LD2412:
     case TOFSENSE:
+    case SEN0676:
 #ifdef ESP32
       return inputs.size() == 2;
 #else

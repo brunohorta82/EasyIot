@@ -324,6 +324,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             r"case\s+LD2412\s*:\s*"
             r"case\s+LDC1612\s*:\s*"
             r"case\s+TOFSENSE\s*:\s*"
+            r"case\s+SEN0676\s*:\s*"
             r"return\s+2\s*;",
         )
         self.assertRegex(
@@ -559,6 +560,7 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
             r"case\s+SensorDriver::LD2420\s*:\s*"
             r"case\s+SensorDriver::LD2412\s*:\s*"
             r"case\s+SensorDriver::TOFSENSE\s*:\s*"
+            r"case\s+SensorDriver::SEN0676\s*:\s*"
             r"case\s+SensorDriver::PZEM_004T_V03\s*:\s*"
             r"case\s+SensorDriver::PZEM_004T_V01\s*:\s*"
             r"return\s+slot\s*<\s*2\s*&&\s*\(slot\s*==\s*0\s*\?\s*"

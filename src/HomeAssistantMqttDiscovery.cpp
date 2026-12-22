@@ -214,6 +214,32 @@ void removeDeyeFromHomeAssistant(const Sensor &s)
 }
 #endif
 
+#ifdef WITH_TANK_LEVEL
+// The tank's fill in percent, beside a level meter's distance: announced while
+// both distances are set, taken away (an empty config) once they are not.
+// `object` is the distance entity just announced; it is changed here.
+static void announceTankLevel(Sensor &s, JsonObject object, const String &uniqueId)
+{
+  const String topic = String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/level") + uniqueId + F("/config");
+  if (!s.levelCalibrated())
+  {
+    publishOnMqtt(topic.c_str(), "", false);
+    return;
+  }
+  String objectStr;
+  object[F("uniq_id")] = String(F("level")) + uniqueId;
+  object[F("name")] = String(s.name) + F(" nivel");
+  object[F("unit_of_meas")] = F("%");
+  object.remove("dev_cla");
+  object.remove("ent_cat");
+  object[F("stat_cla")] = F("measurement");
+  object[F("val_tpl")] = F("{{ value_json.level | round(1) }}");
+  object[F("ic")] = F("mdi:storage-tank");
+  serializeJson(object, objectStr);
+  publishOnMqtt(topic.c_str(), objectStr.c_str(), false);
+}
+#endif
+
 void addToHomeAssistant(Sensor &s)
 {
   String chip = String(config.chipId);
@@ -338,6 +364,25 @@ void addToHomeAssistant(Sensor &s)
     object[F("ent_cat")] = F("diagnostic");
     serializeJson(object, objectStr);
     publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
+#ifdef WITH_TANK_LEVEL
+    object.remove("ic");
+    announceTankLevel(s, object, uniqueId);
+#endif
+    break;
+#endif
+#ifdef WITH_SEN0676
+  case SEN0676:
+    // Same distance entity as the TOFSense: centimetres, one decimal.
+    object[F("uniq_id")] = uniqueId;
+    object[F("unit_of_meas")] = F("cm");
+    object[F("dev_cla")] = F("distance");
+    object[F("stat_cla")] = F("measurement");
+    object[F("val_tpl")] = F("{{value_json.distance | round(1) }}");
+    serializeJson(object, objectStr);
+    publishOnMqtt(String(String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/") + (object[F("uniq_id")] | "") + F("/config")).c_str(), objectStr.c_str(), false);
+#ifdef WITH_TANK_LEVEL
+    announceTankLevel(s, object, uniqueId);
+#endif
     break;
 #endif
 #ifdef WITH_TMF882X

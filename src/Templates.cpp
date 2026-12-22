@@ -201,22 +201,45 @@ void prepareSHT4X(int hwAddress)
 }
 #endif
 #ifdef WITH_TOFSENSE
-void prepareTofSense()
+void prepareTofSense(String name, unsigned int rx, unsigned int tx)
 {
     Sensor sensor;
-    strlcpy(sensor.name, I18N::TOF_SENSOR_NAME, sizeof(sensor.name));
-    // The Grove port, which on this board is the same pair of pins whether it
-    // carries I2C or a UART -- the connector does not change, only what is
-    // spoken over it. Slot 0 is RX and slot 1 is TX, the order every other
-    // serial sensor here uses, so the sensor's TXD lands on the board's RX.
-    sensor.inputs = {static_cast<unsigned int>(DefaultPins::SCL),
-                     static_cast<unsigned int>(DefaultPins::SDA)};
+    strlcpy(sensor.name, name.c_str(), sizeof(sensor.name));
+    // Slot 0 is RX and slot 1 is TX, the order every other serial sensor here
+    // uses, so the sensor's TXD lands on the board's RX.
+    sensor.inputs = {rx, tx};
     sensor.driver = TOFSENSE;
     // The sensor sends ten frames a second on its own. Publishing every one of
     // them would be ten MQTT messages a second for a distance that rarely moves.
     sensor.delayRead = 1000ul;
     String idStr;
     config.generateId(idStr, sensor.name, sensor.driver, sensor.inputs[0], sizeof(sensor.uniqueId));
+    strlcpy(sensor.uniqueId, idStr.c_str(), sizeof(sensor.uniqueId));
+    config.sensors.push_back(sensor);
+}
+void prepareTofSense()
+{
+    // The Grove port, which on this board is the same pair of pins whether it
+    // carries I2C or a UART -- the connector does not change, only what is
+    // spoken over it.
+    prepareTofSense(I18N::TOF_SENSOR_NAME, static_cast<unsigned int>(DefaultPins::SCL),
+                    static_cast<unsigned int>(DefaultPins::SDA));
+}
+#endif
+#ifdef WITH_SEN0676
+void prepareSen0676(String name, unsigned int rx, unsigned int tx)
+{
+    Sensor sensor;
+    strlcpy(sensor.name, name.c_str(), sizeof(sensor.name));
+    // Sensor::loop passes slot 0 as UART RX and slot 1 as UART TX: the
+    // sensor's TX goes to slot 0, its RX to slot 1.
+    sensor.inputs = {rx, tx};
+    sensor.driver = SEN0676;
+    // The sensor only answers requests; this is how often it is asked, and
+    // every good answer is published.
+    sensor.delayRead = 1000ul;
+    String idStr;
+    config.generateId(idStr, sensor.name, sensor.driver, rx, sizeof(sensor.uniqueId));
     strlcpy(sensor.uniqueId, idStr.c_str(), sizeof(sensor.uniqueId));
     config.sensors.push_back(sensor);
 }
@@ -406,6 +429,7 @@ int prepareNewFeature(String name, unsigned int input1, unsigned int input2, int
         case SensorDriver::LD2420:
         case SensorDriver::LD2412:
         case SensorDriver::TOFSENSE:
+        case SensorDriver::SEN0676:
         case SensorDriver::PZEM_004T_V03:
         case SensorDriver::PZEM_004T_V01:
             break;
@@ -423,6 +447,7 @@ int prepareNewFeature(String name, unsigned int input1, unsigned int input2, int
                              driverCode == SensorDriver::LD2420 ||
                              driverCode == SensorDriver::LD2412 ||
                              driverCode == SensorDriver::TOFSENSE ||
+                             driverCode == SensorDriver::SEN0676 ||
                              driverCode == SensorDriver::PZEM_004T_V03 ||
                              driverCode == SensorDriver::PZEM_004T_V01;
         if (dualPin)
@@ -469,6 +494,16 @@ int prepareNewFeature(String name, unsigned int input1, unsigned int input2, int
             break;
         case SensorDriver::LD2412:
             prepareLD2412(name, input1, input2);
+            break;
+#endif
+#ifdef WITH_TOFSENSE
+        case SensorDriver::TOFSENSE:
+            prepareTofSense(name, input1, input2);
+            break;
+#endif
+#ifdef WITH_SEN0676
+        case SensorDriver::SEN0676:
+            prepareSen0676(name, input1, input2);
             break;
 #endif
 #ifdef WITH_PZEM

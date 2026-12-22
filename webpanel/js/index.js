@@ -73,6 +73,7 @@ const DRIVERS = [
     { v: 96, m: "presence_ld", t: "LD2420", n: "Presença (LD2420)", pins: 2, l: ["PINO RX", "PINO TX"] },
     { v: 100, m: "presence_ld", t: "LD2412", n: "Presença (LD2412)", pins: 2, l: ["PINO RX", "PINO TX"] },
     { v: 97, m: "tofsense", t: "TOFSENSE", n: "Distância laser (TOFSense)", pins: 2, l: ["PINO RX", "PINO TX"] },
+    { v: 101, m: "tofsense", t: "SEN0676", n: "Nível por radar (SEN0676)", pins: 2, l: ["PINO RX", "PINO TX"] },
     { v: 71, m: "pzem", t: "PZEM_004T_V03", n: "Contador PZEM v3", pins: 2 },
     { v: 72, m: "pzem", t: "PZEM_004T_V01", n: "Contador PZEM v1", pins: 2 },
     // No pins: it reads the inverter's Solarman logger over the LAN (ESP32 only).
@@ -610,6 +611,8 @@ function sensorText(state, driver) {
   if (o.temperature != null) bits.push(Number(o.temperature).toFixed(1) + "°C");
   if (o.humidity != null) bits.push(Math.round(o.humidity) + "%");
   if (o.power != null) bits.push(Math.round(o.power) + "W");
+  // A level meter with its tank set up: the fill first, it is the answer.
+  if (o.level != null && isFinite(Number(o.level))) bits.push(Math.round(Number(o.level)) + "%");
   if (o.distance != null) bits.push(Math.round(o.distance) + " cm");
   const luxVal = o.illuminance != null ? o.illuminance : o.lux;
   if (luxVal != null && isFinite(Number(luxVal))) bits.push((Math.round(Number(luxVal) * 100) / 100) + " lx");
@@ -631,7 +634,7 @@ function sensorText(state, driver) {
 }
 
 /* Numeric readings deserve the width; binary states do not. */
-const MEASURE_DRIVERS = ["LTR303", "HCSR04", "LD2410", "LD2420", "LD2412", "TMF882X", "LDC1612", "TOFSENSE"];
+const MEASURE_DRIVERS = ["LTR303", "HCSR04", "LD2410", "LD2420", "LD2412", "TMF882X", "LDC1612", "TOFSENSE", "SEN0676"];
 
 const CLIMATE_DRIVERS = ["DS18B20", "SHT4X", "DHT_11", "DHT_21", "DHT_22"];
 
