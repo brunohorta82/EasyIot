@@ -633,6 +633,28 @@ function sensorText(state, driver) {
   return bits.length ? bits.join(" · ") : "—";
 }
 
+/* A level meter (TOFSense, SEN0676) is a «Tanque» or a «Distância». The
+   firmware always sends the mode; the fallback mirrors its default for a
+   configuration saved before the mode existed: calibrated means a tank. */
+const LEVEL_DRIVERS = ["TOFSENSE", "SEN0676"];
+const isLevelMeter = (f) => LEVEL_DRIVERS.indexOf(f.driver) >= 0;
+function levelModeOf(f) {
+  if (f.levelMode === "TANK" || f.levelMode === "DISTANCE") return f.levelMode;
+  const e = Number(f.levelEmptyCm), u = Number(f.levelFullCm);
+  const ok = (x) => x > 0 && x <= 5000;
+  return ok(e) && ok(u) && Math.abs(e - u) >= 1 ? "TANK" : "DISTANCE";
+}
+
+/* A tank shows its fill big and the distance small; a distance only the cm. */
+function levelHtml(f, state) {
+  const o = parseState(state);
+  if (!o) return esc(sensorText(state, f.driver));
+  const cm = o.distance != null && isFinite(Number(o.distance)) ? Math.round(Number(o.distance)) + " cm" : "";
+  if (levelModeOf(f) === "TANK" && o.level != null && isFinite(Number(o.level)))
+    return Math.round(Number(o.level)) + "<small>%</small>" + (cm ? '<small class="lvl-cm">' + cm + "</small>" : "");
+  return cm ? esc(cm) : esc(sensorText(state, f.driver));
+}
+
 /* Numeric readings deserve the width; binary states do not. */
 const MEASURE_DRIVERS = ["LTR303", "HCSR04", "LD2410", "LD2420", "LD2412", "TMF882X", "LDC1612", "TOFSENSE", "SEN0676"];
 
@@ -1565,7 +1587,8 @@ function sensorTile(f) {
   if (isEnergy(f)) return asTile(energyCard(f));
   if (isClimate(f)) return asTile(climateCard(f, true));
   return '<div class="tile sx lg sens' + (MEASURE_DRIVERS.indexOf(f.driver) >= 0 ? " wide" : "") + '"><h4>' + ic(sensIc(f)) + esc(f.name) +
-    '</h4><div class="fval" id="sv-' + esc(f.id) + '">' + esc(sensorText(f.state, f.driver)) + "</div></div>";
+    '</h4><div class="fval" id="sv-' + esc(f.id) + '">' +
+    (isLevelMeter(f) ? levelHtml(f, f.state) : esc(sensorText(f.state, f.driver))) + "</div></div>";
 }
 function renderOverview() {
   const feats = config.features || [];
@@ -2046,7 +2069,8 @@ function wireFeatureEvents() {
           if (card) card.outerHTML = asTile(climateCard(current, false));
         } else {
           const el = $("sv-" + current.id);
-          if (el) el.textContent = sensorText(e.data, current.driver);
+          if (el && isLevelMeter(current)) el.innerHTML = levelHtml(current, e.data);
+          else if (el) el.textContent = sensorText(e.data, current.driver);
         }
         // A flavor screen may want the same events (e.g. a Deye feature).
         const mod = mountedFlavor && EIOT.flavors[mountedFlavor];

@@ -363,8 +363,13 @@ public:
    *  tank's "level" in percent. */
   float levelEmptyCm = 0.0f;
   float levelFullCm = 0.0f;
+  /** TANK or DISTANCE, chosen by the user. A DISTANCE keeps the two values
+   *  above stored but does not use them. */
+  levelmeter::Mode levelMode = levelmeter::Mode::DISTANCE;
   bool isLevelMeter() const { return driver == TOFSENSE || driver == SEN0676; }
   bool levelCalibrated() const { return isLevelMeter() && levelmeter::calibrated(levelEmptyCm, levelFullCm); }
+  /** The reading carries the tank's percentage: a calibrated TANK. */
+  bool levelShown() const { return isLevelMeter() && levelmeter::showsPercent(levelMode, levelEmptyCm, levelFullCm); }
 #endif
   /** Litres per minute, from the interval between the last turns. */
   double waterFlow = 0.0;

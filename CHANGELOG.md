@@ -4,10 +4,18 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.298] - 2026-12-22
+
+### Added
+- Level meters (TOFSense, SEN0676): each sensor is a «Tanque» or a «Distância» (`levelMode`: `TANK` / `DISTANCE`). A tank shows its fill in % once both tank distances are set; a distance shows only the cm. `level` in the state and the Home Assistant «<nome> nivel» entity are there only for a calibrated tank; a distance keeps its calibration stored but unused. A configuration saved before this version gets `TANK` when it is calibrated, `DISTANCE` otherwise. Local panel: «Tipo de sensor» in the sensor settings, the tank distances only for «Tanque», and the card shows the % big with the cm small for a tank, only the cm for a distance.
+- The cloud sync and the backup now send `levelMode`, `levelEmptyCm` and `levelFullCm`, so CloudIO and the apps know the type and the calibration (brunohorta82/cloudio#226).
+- New cloud command `LEVEL_CONFIG:<uniqueId>:<TANK|DISTANCE>:<emptyCm>:<fullCm>` (cm, up to one decimal kept, 0 = unset), sent by the apps (iOS 2.4.9, Android onofre_android#114): the board checks it, saves it, refreshes Home Assistant and syncs the cloud again. Images without level meters ignore it.
+
 ### Fixed
 - ESP32-C6: two boards could get the same device id. The id (chipId: the board's name in CloudIO, the MQTT topics, Home Assistant, the apps and the Bluetooth name `ONOFRE<id>`) is the low 24 bits of the MAC, but on the C6 the core hands over the 8-byte EUI-64 (`MAC[0..2] FF FE MAC[3..5]`), so every C6 got `16776704 + MAC[3]` — only 256 possible ids (16776704–16776959). Two real boards already shared 16776783. Boards already in use keep their id: on the first boot with this version, a board with a stored configuration keeps the id it had. Only a board that was never set up (no configuration) takes the id from the real 6-byte MAC, as the classic ESP32 always did (e.g. A0:F2:62:4F:4E:74 → 5197428). The id chosen is kept in NVS (namespace `onofre_id`), which survives updates and a reset to defaults: the reset and a failed Wi-Fi provisioning erase NVS and now write the id back. Only an erase of the whole flash (cable) gives a board a new id. Chips whose id was not in that range (classic ESP32, C3) and the ESP8266 are not changed at all.
 
 ### Para testers
+- Sensor de nível (TOFSense ou SEN0676): na app (iOS ou Android) ou no painel local, escolham «Tipo de sensor» › «Tanque» e indiquem as distâncias com o tanque vazio e cheio: o cartão passa a mostrar a percentagem grande e os cm pequenos, e o Home Assistant ganha a entidade de nível. Mudem para «Distância»: fica só a distância em cm e a percentagem desaparece. Um sensor que já tinha as distâncias configuradas antes desta versão deve aparecer como «Tanque».
 - Placa C6 já em uso: atualizem e confirmem que o dispositivo continua com o mesmo id (na app, no painel da CloudIO e no Home Assistant não aparece nenhum dispositivo novo). Façam um repor de fábrica: depois de reconfigurada, a placa deve voltar com o mesmo id.
 - Placa C6 nova (ou apagada por cabo): o id deixa de ficar entre 16776704 e 16776959 e passa a ser os últimos 3 bytes do MAC em decimal (ex.: MAC …:4F:4E:74 → 5197428). O nome Bluetooth é `ONOFRE<id>`.
 

@@ -1029,6 +1029,9 @@ ConfigOnofre &ConfigOnofre::load()
       // Absent on every configuration saved before 9.297: "not set".
       sensor.levelEmptyCm = levelmeter::sanitize(d[F("levelEmptyCm")] | 0.0f);
       sensor.levelFullCm = levelmeter::sanitize(d[F("levelFullCm")] | 0.0f);
+      // Absent before the mode existed: a sensor already calibrated was a tank.
+      if (!levelmeter::parseMode(d[F("levelMode")] | "", sensor.levelMode))
+        sensor.levelMode = levelmeter::defaultMode(sensor.levelEmptyCm, sensor.levelFullCm);
 #endif
       if (sensor.isPresenceDriver())
       {
@@ -1301,6 +1304,7 @@ bool ConfigOnofre::persist(const std::vector<String> *forget)
 #ifdef WITH_TANK_LEVEL
     if (ss.isLevelMeter())
     {
+      a[F("levelMode")] = levelmeter::modeName(ss.levelMode);
       a[F("levelEmptyCm")] = ss.levelEmptyCm;
       a[F("levelFullCm")] = ss.levelFullCm;
     }
@@ -1448,6 +1452,7 @@ bool ConfigOnofre::backup(JsonVariant &root)
 #ifdef WITH_TANK_LEVEL
     if (sensor.isLevelMeter())
     {
+      item[F("levelMode")] = levelmeter::modeName(sensor.levelMode);
       item[F("levelEmptyCm")] = sensor.levelEmptyCm;
       item[F("levelFullCm")] = sensor.levelFullCm;
     }
@@ -1569,6 +1574,42 @@ ConfigUpdateResult ConfigOnofre::setGarageSensorInverted(const char *argument)
   }
   return ConfigUpdateResult::INVALID_REQUEST;
 }
+
+#ifdef WITH_TANK_LEVEL
+ConfigUpdateResult ConfigOnofre::setLevelConfig(const char *argument)
+{
+  // Like SENSOR_INVERTED: the cloud may change these three values of a level
+  // meter and nothing else. Anything malformed, or an id that is not a level
+  // meter, is refused whole.
+  levelmeter::ConfigCommand command;
+  if (!levelmeter::parseConfigCommand(argument, command))
+    return ConfigUpdateResult::INVALID_REQUEST;
+  for (auto &sensor : sensors)
+  {
+    if (!sensor.isLevelMeter() || strlen(sensor.uniqueId) != command.idLength ||
+        strncmp(sensor.uniqueId, command.id, command.idLength) != 0)
+      continue;
+    const bool changed = sensor.levelMode != command.mode ||
+                         sensor.levelEmptyCm != command.emptyCm ||
+                         sensor.levelFullCm != command.fullCm;
+    sensor.levelMode = command.mode;
+    sensor.levelEmptyCm = command.emptyCm;
+    sensor.levelFullCm = command.fullCm;
+    // Home Assistant gains or loses the percentage entity at once; the
+    // state's "level" follows at the sensor's next reading.
+    if (changed)
+      addToHomeAssistant(sensor);
+    // Synced back even when unchanged, so an app waiting on it sees the
+    // values the board actually kept (sanitized).
+    requestCloudIOSync();
+    if (!changed)
+      return ConfigUpdateResult::OK;
+    return persist() ? ConfigUpdateResult::OK
+                     : ConfigUpdateResult::PERSISTENCE_FAILED;
+  }
+  return ConfigUpdateResult::INVALID_REQUEST;
+}
+#endif
 
 void ConfigOnofre::reportControlPersistenceFailure(StateOrigin origin,
                                                     const char *featureId)
@@ -3092,14 +3133,17 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
           }
 
 #ifdef WITH_TANK_LEVEL
-          // The tank's two distances. Absent leaves them alone (an app that does
-          // not know them must not wipe them); 0 or anything out of range clears
-          // one, which takes the percentage away.
+          // The tank's two distances and whether it is a tank at all. Absent
+          // leaves them alone (an app that does not know them must not wipe
+          // them); 0 or anything out of range clears a distance, which takes
+          // the percentage away; a mode other than TANK or DISTANCE is ignored.
           if (sensor.isLevelMeter())
           {
-            const bool wasCalibrated = sensor.levelCalibrated();
+            const bool wasShown = sensor.levelShown();
+            const levelmeter::Mode modeBefore = sensor.levelMode;
             const float emptyBefore = sensor.levelEmptyCm;
             const float fullBefore = sensor.levelFullCm;
+            levelmeter::parseMode(feature[F("levelMode")] | "", sensor.levelMode);
             JsonVariantConst emptyCm = feature[F("levelEmptyCm")];
             if (emptyCm.is<float>() || emptyCm.is<int>())
               sensor.levelEmptyCm = levelmeter::sanitize(emptyCm.as<float>());
@@ -3108,9 +3152,13 @@ ConfigUpdateResult ConfigOnofre::update(JsonObject &root, JsonVariant &responseR
               sensor.levelFullCm = levelmeter::sanitize(fullCm.as<float>());
             // Home Assistant gets the percentage entity when the tank is set up
             // and loses it when it no longer is.
-            if (wasCalibrated != sensor.levelCalibrated() ||
+            if (wasShown != sensor.levelShown() || modeBefore != sensor.levelMode ||
                 emptyBefore != sensor.levelEmptyCm || fullBefore != sensor.levelFullCm)
+            {
               addToHomeAssistant(sensor);
+              // The cloud and the apps show the sensor by its mode: tell them.
+              requestCloudIOSync();
+            }
           }
 #endif
 
@@ -3471,9 +3519,11 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
       a[F("litersPerTurn")] = s.litersPerTurn;
     }
 #ifdef WITH_TANK_LEVEL
-    // For the panel, which edits them; the cloud sync is not sent them.
-    if (allFields && s.isLevelMeter())
+    // For the panel, which edits them, and the cloud sync, which shows the
+    // sensor as a tank or a distance and edits them through LEVEL_CONFIG.
+    if (s.isLevelMeter())
     {
+      a[F("levelMode")] = levelmeter::modeName(s.levelMode);
       a[F("levelEmptyCm")] = s.levelEmptyCm;
       a[F("levelFullCm")] = s.levelFullCm;
     }
