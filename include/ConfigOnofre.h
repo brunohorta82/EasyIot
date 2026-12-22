@@ -96,6 +96,8 @@ public:
   // starts after the cloud configuration is applied, so every cloud use sees
   // the topic the copies used to hold.
   DeviceTopic cloudIOhealthTopic() const;
+  // Telemetry next to the presence: uptime, signal, heap (CloudTelemetry.h).
+  DeviceTopic cloudIOtelemetryTopic() const;
   DeviceTopic cloudIOwriteTopic() const;
   // Irrigation is a device-wide thing, not a feature: the cycle spans several
   // valves and the schedule belongs to none of them. So it gets its own pair.

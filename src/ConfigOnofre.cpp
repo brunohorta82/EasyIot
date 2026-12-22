@@ -1158,6 +1158,10 @@ DeviceTopic ConfigOnofre::cloudIOhealthTopic() const
 {
   return DeviceTopic(PSTR("%s/%s/available"), cloudIOUsername, chipId);
 }
+DeviceTopic ConfigOnofre::cloudIOtelemetryTopic() const
+{
+  return DeviceTopic(PSTR("%s/%s/telemetry"), cloudIOUsername, chipId);
+}
 DeviceTopic ConfigOnofre::cloudIOwriteTopic() const
 {
   return DeviceTopic(PSTR("%s/%s/config/set"), cloudIOUsername, chipId);
