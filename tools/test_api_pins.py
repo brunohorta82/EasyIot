@@ -108,5 +108,31 @@ class ClassicEsp32PinTable(unittest.TestCase):
         self.assertIn(21, out)
 
 
+class C6PinTable(unittest.TestCase):
+    def _c6(self) -> str:
+        block = CONSTANTS.split("#ifdef ESP32C6\n// Seeed XIAO", 1)[1]
+        return block.split("#ifdef ESP8266", 1)[0]
+
+    @staticmethod
+    def _pins(text: str) -> list[int]:
+        return [int(x) for x in re.search(r"outputInputPins\[\] = \{([^}]*)\}", text).group(1).split(",")]
+
+    def test_uart0_pair_offered_only_with_the_console_on_usb(self) -> None:
+        c6 = self._c6()
+        usb = c6.split("#elif defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT", 1)[1]
+        usb, uart = usb.split("#else", 1)
+        self.assertIn(16, self._pins(usb))
+        self.assertIn(17, self._pins(usb))
+        self.assertNotIn(16, self._pins(uart))
+        self.assertNotIn(17, self._pins(uart))
+        # The two lists differ only by the UART0 pair.
+        self.assertEqual(sorted(set(self._pins(usb)) - set(self._pins(uart))), [16, 17])
+
+    def test_every_c6_env_has_the_console_on_usb(self) -> None:
+        ini = (ROOT / "platformio.ini").read_text(encoding="utf-8")
+        base = ini.split("[ESP32_C6]", 1)[1].split("\n[", 1)[0]
+        self.assertIn("-D ARDUINO_USB_CDC_ON_BOOT=1", base)
+
+
 if __name__ == "__main__":
     unittest.main()

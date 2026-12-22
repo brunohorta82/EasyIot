@@ -206,7 +206,8 @@ namespace DefaultPins
     //   valves  GPIO 4, 5, 2, 10, 11
     //   buttons GPIO 18, 19, 20, 21, 22   (input, pull-up, active low)
     //   rain    GPIO 3                    (input, pull-up, active low)
-    // Reserved on this module: 12/13 (USB-JTAG), 16/17 (UART0), 24-30 (flash),
+    // Reserved on this module: 12/13 (USB-JTAG), 16/17 (UART0, offered when the
+    // console is on the native USB -- see outputInputPins), 24-30 (flash),
     // 8/9/15 (strapping). RISC-V parts have no input-only pins.
     constexpr unsigned int noGPIO{999u};
     constexpr unsigned int OUTPUT_ONE{4u};
@@ -262,7 +263,16 @@ namespace DefaultPins
     // radio and the display (6, 7, 15, 18-23), the I/O expander (3, 8, 10), the
     // RGB LED (2) and the buzzer (11). A relay on GPIO23 would wake the radio.
     constexpr unsigned int outputInputPins[] = {4, 5};
+#elif defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT
+    // GPIO16/17 are UART0 TX/RX. With the console on the native USB (CDC on
+    // boot, as every C6 env here builds) nothing opens UART0, so the pair is
+    // free for a feature -- a serial sensor such as the SEN0676 or TOFSense
+    // above all. Caveat: the ROM bootloader still prints its boot banner on
+    // GPIO16 at every reset, so a relay there may twitch while the board boots.
+    // A build with the console on UART0 must not list them (branch below).
+    constexpr unsigned int outputInputPins[] = {0, 1, 2, 3, 4, 5, 10, 11, 16, 17, 18, 19, 20, 21, 22, 23};
 #else
+    // Console on UART0: GPIO16/17 belong to it.
     constexpr unsigned int outputInputPins[] = {0, 1, 2, 3, 4, 5, 10, 11, 18, 19, 20, 21, 22, 23};
 #endif
 }
