@@ -543,8 +543,12 @@ public:
       return FeatureDrivers::LDC1612;
     case TOFSENSE:
       return FeatureDrivers::TOFSENSE;
+#ifdef ESP32
+    // ESP32 only, like the driver: on the ESP8266 the name would be one more
+    // string in static RAM for a sensor that image cannot run.
     case SEN0676:
       return FeatureDrivers::SEN0676;
+#endif
 #ifdef ESP32
     case DEYE_SOLARMAN:
       return FeatureDrivers::DEYE_SOLARMAN;
