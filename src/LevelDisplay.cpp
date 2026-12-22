@@ -868,6 +868,13 @@ void serialTest()
         }
         line[len] = '\0';
         len = 0;
+        // "esquecer" does what holding BOOT does, for boards with no BOOT button
+        // (the WT32-SC01 has only reset).
+        if (strcmp(line, "esquecer") == 0)
+        {
+            forgetSensor();
+            continue;
+        }
         float pct = 0, cm = 0;
         const int got = sscanf(line, "level %f %f", &pct, &cm);
         if (got < 1)
