@@ -269,6 +269,7 @@ body[data-screen=pins] #s-pins,body[data-screen=flavor] #s-flavor{display:block}
 .tabbar button[aria-current=page]{color:var(--ink);background:var(--lime);box-shadow:0 8px 22px -8px var(--glow)}
 .side hr{border:0;border-top:1px solid var(--ln);margin:8px 6px}
 .edot{position:absolute;top:6px;right:calc(50% - 18px);width:9px;height:9px;border-radius:50%;background:var(--bad);box-shadow:0 0 0 2px var(--bg)}.side .edot{position:static;margin-left:auto}
+.udot{position:absolute;top:6px;right:calc(50% - 18px);width:9px;height:9px;border-radius:50%;background:var(--lime);box-shadow:0 0 0 2px var(--bg)}.side .udot{position:static;margin-left:auto}.side a[aria-current=page] .udot{background:var(--ink);box-shadow:none}.tabbar [aria-current=page] .udot{background:var(--ink);box-shadow:none}.upd-slot:empty{display:none}
 .more{display:grid;gap:6px;margin-top:14px}.more a{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;background:var(--s2);font-weight:800;min-height:48px}.more a[aria-current=page]{background:var(--lime);color:var(--ink)}
 .skel{background:linear-gradient(90deg,var(--s2),var(--ln),var(--s2))!important;background-size:200% 100%!important;animation:sh 1.3s infinite linear;border-color:transparent!important;box-shadow:none!important}
 .tile-skel,.sensor-skel{min-height:132px;border-radius:22px}
