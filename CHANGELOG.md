@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.299] - 2026-12-23
+
+### Fixed
+- Local panel: on boards whose screen is a flavor (Fita LED, Caldeira, Clima, Rega, Inversor, Motor) the «versão disponível» notice never showed, because it only existed in Início and in Sistema. The flavor headers now carry the same chip, and a lime dot marks «Sistema» in the menu (and «Mais», when Sistema is inside it).
+
+### Para testers
+- Numa placa com flavor (fita LED, caldeira, rega, inversor ou motor) e firmware anterior ao publicado: abram o painel local. No ecrã do flavor deve aparecer «9.x disponível» e um ponto lima em «Sistema». Tocar no aviso abre «Sistema», onde se instala. Depois de atualizar, o aviso e o ponto desaparecem.
+
 ## [9.298] - 2026-12-22
 
 ### Added

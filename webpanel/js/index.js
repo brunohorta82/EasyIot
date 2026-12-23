@@ -1356,9 +1356,21 @@ function navItems() {
   return items;
 }
 function currentKey() { return screen === "flavor" ? "f:" + activeFlavor : screen; }
+/* A newer firmware is published for this board. */
+function updateAvailable() { return Boolean(fwLatest) && isNewer(fwLatest, config.firmware); }
+function updateChip() {
+  return updateAvailable()
+    ? '<a class="chip ac" href="#/sistema"><i class="dot"></i>' + esc(fwLatest) + " disponível</a>" : "";
+}
+/* Flavor screens stand in for Início, so their headers carry the notice too.
+   The slot is filled on render and refreshed once the version check answers. */
+function updateSlot() { return '<span class="upd-slot">' + updateChip() + "</span>"; }
+const UPDATE_DOT = '<i class="udot" aria-label="atualização disponível"></i>';
 function navLink(it, cur, err) {
+  const dot = err ? '<i class="edot" aria-label="com erro"></i>'
+    : it.key === "sistema" && updateAvailable() ? UPDATE_DOT : "";
   return '<a href="' + it.href + '"' + (it.key === cur ? ' aria-current="page"' : "") + ">" + ic(it.icon) +
-    "<span>" + esc(it.label) + "</span>" + (err ? '<i class="edot" aria-label="com erro"></i>' : "") + "</a>";
+    "<span>" + esc(it.label) + "</span>" + dot + "</a>";
 }
 function flavorError(f) { return !!(EIOT.flavorErrors && EIOT.flavorErrors[f]); }
 function renderNav() {
@@ -1383,7 +1395,8 @@ function renderNav() {
   tab.className = "tabbar t6";
   tab.innerHTML = bar.map((i) => navLink(i, cur, i.flavor && flavorError(i.flavor))).join("") +
     (more.length ? '<button type="button" data-more' + (moreOn ? ' aria-current="page"' : "") + ">" + ic("i-more") +
-      "<span>Mais</span>" + (moreErr ? '<i class="edot" aria-label="com erro"></i>' : "") + "</button>" : "");
+      "<span>Mais</span>" + (moreErr ? '<i class="edot" aria-label="com erro"></i>'
+        : updateAvailable() && more.some((i) => i.key === "sistema") ? UPDATE_DOT : "") + "</button>" : "");
   $("nav-more").innerHTML = more.map((i) => navLink(i, cur, i.flavor && flavorError(i.flavor))).join("");
 }
 function parseRoute() {
@@ -1519,7 +1532,7 @@ function renderChips() {
     '<i class="dot"></i>' + txt + (href ? "</a>" : "</span>");
   let h = chip(!mq ? "" : config.mqttConnected ? "ok" : "bad", "MQTT", "#/mqtt");
   h += chip(!config.cloudConfigured ? "" : config.cloudConnected ? "ok" : "bad", "Cloud");
-  if (fwLatest && isNewer(fwLatest, config.firmware)) h += '<a class="chip ac" href="#/sistema">' + esc(fwLatest) + " disponível</a>";
+  h += updateChip();
   $("hv-chips").innerHTML = h;
 }
 function setMqttPill(on) {
@@ -1985,6 +1998,8 @@ async function checkForUpdate() {
     $("fw").classList.remove("hot");
   }
   renderChips();
+  renderNav();
+  document.querySelectorAll(".upd-slot").forEach((el) => { el.innerHTML = updateChip(); });
 }
 
 /* ---------------- live updates ---------------- */

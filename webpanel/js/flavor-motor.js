@@ -247,7 +247,7 @@
   }
   function emptyHtml() {
     const d = st.defaultPins || {};
-    return '<div class="mo-hd"><div class="sp"><h1>Motor</h1><p class="lead">Onofre Motor · portão DC com ponte BTS7960</p></div></div>' +
+    return '<div class="mo-hd"><div class="sp"><h1>Motor</h1><p class="lead">Onofre Motor · portão DC com ponte BTS7960</p></div>' + updateSlot() + "</div>" +
       '<div class="card mo-empty"><span class="big">' + ic("i-gate") + "</span><h3>Motor por configurar</h3>" +
       '<p class="dim" style="max-width:44ch;margin:6px auto 0">Cria o motor com as ligações da placa Onofre Motor. Depois podes mudar os pinos, os tempos e as seguranças aqui.</p>' +
       "<dl>" + PINS.map((p) => "<div><dt>" + esc(p[1]) + "</dt><dd>" + (d[p[0]] >= 0 ? "GPIO" + d[p[0]] : "—") + "</dd></div>").join("") + "</dl>" +
@@ -257,7 +257,7 @@
     if (!el || !st) return;
     if (ctx.setFlavorError) ctx.setFlavorError("motor", !!(st.fault && st.fault !== "current_sensor" && st.fault !== "obstacle"));
     if (!st.created || !cfg) { el.innerHTML = emptyHtml(); return; }
-    el.innerHTML = '<div class="mo-hd"><div class="sp"><h1>' + esc(cfg.name || "Portão") + '</h1><p class="lead">Onofre Motor · portão DC com ponte BTS7960</p></div><span id="mo-chip">' + chip() + "</span></div>" +
+    el.innerHTML = '<div class="mo-hd"><div class="sp"><h1>' + esc(cfg.name || "Portão") + '</h1><p class="lead">Onofre Motor · portão DC com ponte BTS7960</p></div>' + updateSlot() + '<span id="mo-chip">' + chip() + "</span></div>" +
       '<div class="mo-grid"><div class="mo-col"><div class="card" id="mo-hero">' + heroHtml() + '</div><div id="mo-fault">' + faultHtml() + '</div><div id="mo-ctl">' + controlsHtml() + "</div>" + safetyHtml() + "</div>" +
       '<div class="mo-col"><div id="mo-io-w">' + ioHtml() + "</div>" + calibrationHtml() + wiringHtml() + "</div></div>";
   }

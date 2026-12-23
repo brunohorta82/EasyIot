@@ -29,7 +29,7 @@ const fxHH = (m) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m
 const fxClamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 function fxHead(t, sub, chip) {
-  return '<div class="ph"><div class="sp"><h1>' + esc(t) + '</h1><p class="dim">' + sub + "</p></div>" +
+  return '<div class="ph"><div class="sp"><h1>' + esc(t) + '</h1><p class="dim">' + sub + "</p></div>" + updateSlot() +
     (chip == null ? '<span class="chip ok"><i class="dot"></i>Ao vivo</span>' : chip) + "</div>";
 }
 const fxChip = (cls, t) => '<span class="chip ' + cls + '"><i class="dot"></i>' + t + "</span>";
