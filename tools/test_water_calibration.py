@@ -61,7 +61,10 @@ class WaterCalibrationContracts(unittest.TestCase):
         self.assertIn("if (waterCal.holdsCount())\n    {\n      waterAbove = false;\n      return;\n    }", loop)
         self.assertIn("waterFloor = watercal::provisionalFloor(waterCal.noise);", loop)
         self.assertIn("waterCal.window(waterAmplitude, millis());", loop)
-        self.assertIn("waterUnsavedTurns++;\n        waterCal.turn(waterAmplitude);", loop)
+        self.assertIn("waterUnsavedTurns++;\n#ifdef WITH_WATER_CALIBRATION\n        waterCal.turn(waterAmplitude);", loop)
+        # ESP32 only: on the ESP8266 the state would cost static RAM.
+        self.assertIn("#if defined(ESP32) && defined(WITH_WATER_METER)\n#define WITH_WATER_CALIBRATION",
+                      _read("include", "Features.h"))
 
     def test_start_waits_for_a_settled_filter_and_save_needs_a_usable_result(self) -> None:
         src = _read("src", "Sensors.cpp")

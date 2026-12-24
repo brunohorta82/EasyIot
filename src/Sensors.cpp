@@ -499,9 +499,14 @@ void Sensor::updateWaterFloor()
   // quarters of the amplitude measured with a tap open, which keeps the same
   // promise on a mount whose silence alone is louder than 600.
   (void)floor;
+#ifdef WITH_WATER_CALIBRATION
   waterFloor = watercal::floorFor(quiet, waterCalibrated() ? waterSignal : 0);
+#else
+  waterFloor = watercal::floorFor(quiet, 0);
+#endif
 }
 
+#ifdef WITH_WATER_CALIBRATION
 void Sensor::applyWaterCalibration()
 {
   if (!waterCalibrated())
@@ -586,6 +591,7 @@ void waterCalibrationJson(const Sensor &meter, JsonObject obj)
   obj[F("signal")] = meter.waterCal.signal;
   obj[F("quality")] = watercal::qualityText(watercal::quality(meter.waterCal.noise, meter.waterCal.signal));
 }
+#endif // WITH_WATER_CALIBRATION
 
 /**
  * Times one crossing of the trigger and updates the flow from it. Returns true
@@ -1194,8 +1200,10 @@ void Sensor::loop()
     if (millis() - waterWindowStart > 8000ul)
     {
       waterAmplitude = waterResidualMax - waterResidualMin;
+#ifdef WITH_WATER_CALIBRATION
       // A calibration measures whole windows, the figure the detector acts on.
       waterCal.window(waterAmplitude, millis());
+#endif
       waterResidualMin = waterResidualMax = residual;
       waterWindowStart = millis();
       if (waterWindowsSettled < 2)
@@ -1249,6 +1257,7 @@ void Sensor::loop()
     if (waterWindowsSettled < 2)
       return;
 
+#ifdef WITH_WATER_CALIBRATION
     // A calibration in progress. While the installer says the water is shut,
     // whatever the coil sees is noise by definition and counts nothing; with
     // the tap open the turns are real and are counted against twice the
@@ -1272,6 +1281,11 @@ void Sensor::loop()
       updateWaterFloor();
     }
     waterCalWasFlowing = waterCal.phase == watercal::Phase::FLOW;
+#else
+    // Below the threshold the window is the sensor breathing, not water. The
+    // threshold is measured, not compiled in: see updateWaterFloor().
+    updateWaterFloor();
+#endif
 
     // An amplitude far above anything water can produce is a bus glitch or a
     // re-initialisation, not flow. Measured on an installed meter: the quiet
@@ -1316,7 +1330,9 @@ void Sensor::loop()
         waterLastTurn = now;
         waterLiters += litersPerTurn;
         waterUnsavedTurns++;
+#ifdef WITH_WATER_CALIBRATION
         waterCal.turn(waterAmplitude);
+#endif
         publishWaterState();
         // A long continuous draw — filling a pool — would otherwise reach the next
         // checkpoint only when it stopped, and lose everything to a power cut.

@@ -2194,7 +2194,7 @@ void loadAPI()
     request->send(response); }));
 #endif
 
-#ifdef WITH_WATER_METER
+#ifdef WITH_WATER_CALIBRATION
   extern void waterCalibrationJson(const Sensor &meter, JsonObject obj);
   // The guided calibration of a water meter: {"id", "action"} with action
   // "status", "start", "save", "cancel" or "clear". Always answers where the

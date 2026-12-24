@@ -357,6 +357,7 @@ public:
    */
   double waterLiters = 0.0;
   double litersPerTurn = 1.0;
+#ifdef WITH_WATER_CALIBRATION
   /** The guided calibration (WaterCalibration.h): the amplitude with all water
    *  shut and with a tap open, as the installer measured them on this meter.
    *  0 is "never calibrated", and the detector keeps its built-in ceiling. */
@@ -371,6 +372,7 @@ public:
   void applyWaterCalibration();
   /** "start", "save", "cancel" or "clear". False when it does not apply now. */
   bool waterCalibrate(const char *action);
+#endif
 #ifdef WITH_TANK_LEVEL
   /** Tank calibration of a level meter (TOFSense, SEN0676), in cm from the
    *  sensor to the surface: with the tank empty and with it full. 0 is "not
