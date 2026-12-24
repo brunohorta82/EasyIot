@@ -1,4 +1,5 @@
 #include "Features.h"
+#include "SamsungNasaBus.h"
 #include "HomeAssistantMqttDiscovery.h"
 #include "Mqtt.h"
 #include "ConfigOnofre.h"
@@ -1075,6 +1076,9 @@ void initHomeAssistantDiscovery()
   createHaIrrigation();
   publishIrrigationHomeAssistantState();
   ledStripDiscovery();
+#if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
+  samsungNasaMqttReset();
+#endif
 #if defined(ESP32) && defined(BOILER_SUPPORT)
   boilerDiscovery();
 #endif

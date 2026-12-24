@@ -1,6 +1,6 @@
 // Host test for include/SamsungNasa.h: CRC, packet parsing and the framer that
 // cuts the bus's byte stream into packets.
-#include "SamsungNasa.h"
+#include "SamsungNasaControl.h"
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -64,6 +64,40 @@ std::vector<uint8_t> sample()
   // 21.5 C set and 19.8 C in the room.
   return packet(0x20, 0x00, 0xB0, 0xFF,
                 {{0x4000, {0x01}}, {0x4001, {0x04}}, {0x4201, {0x00, 0xD7}}, {0x4203, {0x00, 0xC6}}});
+}
+
+
+void controlRequests()
+{
+  nasa::Address to;
+  to.cls = 0x20;
+  to.addr = 1;
+  nasa::Command cmd[nasa::kMaxRequestMessages];
+  size_t n = nasa::modeCommands("heat", cmd);
+  expect(n == 2, "heat is power plus mode");
+  n += nasa::targetCommands(21.5f, cmd + n);
+  uint8_t frame[nasa::kMaxRequest];
+  const size_t len = nasa::buildRequest(frame, sizeof(frame), to, 7, cmd, n);
+  nasa::Packet p;
+  expect(nasa::parse(frame, len, p) == nasa::Parse::OK, "a built request parses");
+  expect(p.source.cls == 0x80 && p.source.channel == 0xFF, "sent as a controller");
+  expect(p.destination.cls == 0x20 && p.destination.addr == 1, "to the unit");
+  expect(p.info == 0xC0 && p.packetType == 1 && p.dataType == 3 && p.packetNumber == 7, "request header");
+  expect(p.count == 3 && p.messages[0].number == 0x4000 && p.messages[0].value == 1, "power on");
+  expect(p.messages[1].number == 0x4001 && p.messages[1].value == 4, "heat");
+  expect(p.messages[2].number == 0x4201 && p.messages[2].value == 215, "21.5 C");
+
+  expect(nasa::modeCommands("off", cmd) == 1 && cmd[0].value == 0, "off is power only");
+  expect(nasa::modeCommands("nonsense", cmd) == 0, "unknown mode refused");
+  expect(nasa::targetCommands(15.0f, cmd) == 0 && nasa::targetCommands(31.0f, cmd) == 0, "range");
+  expect(nasa::fanCommands("turbo", cmd) == 1 && cmd[0].value == 4, "fan");
+  expect(nasa::buildRequest(frame, sizeof(frame), to, 1, cmd, 0) == 0, "empty request");
+
+  nasa::Climate c;
+  expect(!c.known(), "unknown at first");
+  expect(c.apply(0x4000, 1) && c.apply(0x4001, 4), "power and mode");
+  expect(c.known() && !c.apply(0x4001, 4), "no change, no publish");
+  expect(c.apply(0x4203, 212) && c.room == 212, "room temperature");
 }
 } // namespace
 
@@ -171,6 +205,7 @@ int main()
   expect(nasa::addressClassName(0x7E) == nullptr, "unknown class has no name");
   expect(nasa::messageName(0x4203) != nullptr && nasa::messageName(0x1234) == nullptr, "message hints");
 
+  controlRequests();
   if (failures == 0)
     std::printf("OK\n");
   return failures == 0 ? 0 : 1;

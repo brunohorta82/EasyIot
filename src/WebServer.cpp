@@ -40,7 +40,7 @@
 #include "PinsJs.h"
 #include "WizardJs.h"
 // Flavor screens: only those this build can show (see the routes below).
-#if defined(LED_STRIP) || defined(WITH_PANEL_HEAT) || defined(WITH_IRRIGATION) || defined(WITH_DEYE_SOLARMAN)
+#if defined(LED_STRIP) || defined(WITH_PANEL_HEAT) || defined(WITH_IRRIGATION) || defined(WITH_DEYE_SOLARMAN) || defined(SAMSUNG_NASA_BUS)
 #define EIOT_FLAVOR_SCREENS
 #endif
 #ifdef EIOT_FLAVOR_SCREENS
@@ -60,6 +60,9 @@
 #endif
 #if defined(ESP32) && defined(ONOFRE_MOTOR)
 #include "FlavorMotorJs.h"
+#endif
+#if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
+#include "FlavorAcJs.h"
 #endif
 #include "PinsApi.h"
 #include "PanelAuth.h"
@@ -1172,6 +1175,15 @@ void loadWebPanel()
     sendStaticAsset(request, "application/javascript", flavor_motor_js, sizeof(flavor_motor_js), flavor_motor_js_etag); });
 #endif
 
+#if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
+  // The air conditioner screen: only the builds that read the Samsung bus.
+  server.on(ROUTE("/js/flavor-ac.js"), HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    sendStaticAsset(request, "application/javascript", flavor_ac_js, sizeof(flavor_ac_js), flavor_ac_js_etag); });
+#endif
+
   // CSS
   server.on(ROUTE("/css/styles.css"), HTTP_GET, [](AsyncWebServerRequest *request)
             {
@@ -2148,6 +2160,19 @@ void loadAPI()
     samsungNasaStateJson(response->getRoot());
     response->setLength();
     request->send(response); });
+
+  server.addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/nasa/command"), [](AsyncWebServerRequest *request, JsonVariant json)
+                                                    {
+    if (!authorizeRequest(request))
+      return;
+    const int err = samsungNasaCommand(json);
+    AsyncJsonResponse *response = new AsyncJsonResponse();
+    JsonVariant &root = response->getRoot();
+    root["result"] = err;
+    if (err != 0)
+      response->setCode(400);
+    response->setLength();
+    request->send(response); }));
 
   server.addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/nasa/config"), [](AsyncWebServerRequest *request, JsonVariant json)
                                                     {
