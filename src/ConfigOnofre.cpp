@@ -1026,6 +1026,11 @@ ConfigOnofre &ConfigOnofre::load()
       sensor.litersPerTurn = d[F("litersPerTurn")] | 1.0;
       if (sensor.litersPerTurn <= 0.0)
         sensor.litersPerTurn = 1.0;
+      // Absent on every configuration saved before the guided calibration.
+      sensor.waterNoise = d[F("waterNoise")] | 0L;
+      sensor.waterSignal = d[F("waterSignal")] | 0L;
+      if (sensor.waterCalibrated())
+        sensor.applyWaterCalibration();
 #ifdef WITH_TANK_LEVEL
       // Absent on every configuration saved before 9.297: "not set".
       sensor.levelEmptyCm = levelmeter::sanitize(d[F("levelEmptyCm")] | 0.0f);
@@ -1301,6 +1306,8 @@ bool ConfigOnofre::persist(const std::vector<String> *forget)
     {
       a[F("waterLiters")] = ss.waterLiters;
       a[F("litersPerTurn")] = ss.litersPerTurn;
+      a[F("waterNoise")] = ss.waterNoise;
+      a[F("waterSignal")] = ss.waterSignal;
     }
 #ifdef WITH_TANK_LEVEL
     if (ss.isLevelMeter())
@@ -1449,6 +1456,8 @@ bool ConfigOnofre::backup(JsonVariant &root)
       // part of this sensor that cannot be reconstructed from the hardware.
       item[F("waterLiters")] = sensor.waterLiters;
       item[F("litersPerTurn")] = sensor.litersPerTurn;
+      item[F("waterNoise")] = sensor.waterNoise;
+      item[F("waterSignal")] = sensor.waterSignal;
     }
 #ifdef WITH_TANK_LEVEL
     if (sensor.isLevelMeter())
@@ -3518,6 +3527,13 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
     {
       a[F("waterLiters")] = s.waterLiters;
       a[F("litersPerTurn")] = s.litersPerTurn;
+      // For the panel, which shows the calibration. The cloud sync is not
+      // sent a field it does not know.
+      if (allFields)
+      {
+        a[F("waterNoise")] = s.waterNoise;
+        a[F("waterSignal")] = s.waterSignal;
+      }
     }
 #ifdef WITH_TANK_LEVEL
     // For the panel, which edits them, and the cloud sync, which shows the

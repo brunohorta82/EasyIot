@@ -177,6 +177,8 @@ body[data-state=offline] .tile,body[data-state=offline] .hero .rings,body[data-s
 /* Long metadata may wrap, but must remain inside its diagnostics card. */
 .lg .kv b.kv-wrap { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .grn { color: var(--grn2); } .amb { color: var(--amb); } .red { color: var(--red); } .dim { color: var(--dim); }
+.wcal{margin:4px 0 12px;padding:14px;border-radius:16px;background:var(--s2);border:1px solid var(--ln)}.wcal p{margin:6px 0 10px;color:var(--dim);font-size:13.5px;font-weight:500}.wcal-k{display:block;font-size:11.5px;font-weight:800;color:var(--ac);letter-spacing:.04em;text-transform:uppercase}.wcal-t{display:block;font-size:17px;font-weight:800;margin-top:4px}
+.wcal-rows{display:grid;gap:6px;margin:10px 0 0}.wcal-rows div{display:flex;justify-content:space-between;font-size:13.5px;color:var(--dim)}.wcal-rows b{color:var(--tx)}.wcal .btns{margin-top:12px}
 .bar { height: 5px; background: var(--sunk); border-radius: 3px; overflow: hidden; margin-top: 6px; }
 .bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--grn), var(--grn2)); }
 .bar.indeterminate i { width: 38% !important; animation: ota-indeterminate 1.15s ease-in-out infinite; }

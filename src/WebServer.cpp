@@ -2194,6 +2194,49 @@ void loadAPI()
     request->send(response); }));
 #endif
 
+#ifdef WITH_WATER_METER
+  extern void waterCalibrationJson(const Sensor &meter, JsonObject obj);
+  // The guided calibration of a water meter: {"id", "action"} with action
+  // "status", "start", "save", "cancel" or "clear". Always answers where the
+  // calibration stands, so the panel polls with "status".
+  server.addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/water/calibrate"), [](AsyncWebServerRequest *request, JsonVariant json)
+                                                    {
+    if (!authorizeRequest(request))
+      return;
+    if (!config.waitBeginFeatureAccess("web", kRequestLeaseWaitMs))
+    {
+      sendFeatureBusy(request);
+      return;
+    }
+    const char *id = json[F("id")] | "";
+    const char *action = json[F("action")] | "status";
+    AsyncJsonResponse *response = new AsyncJsonResponse();
+    JsonVariant &root = response->getRoot();
+    Sensor *meter = nullptr;
+    for (auto &sensor : config.sensors)
+      if (sensor.driver == SensorDriver::LDC1612 && (id[0] == '\0' || strcmp(sensor.uniqueId, id) == 0))
+      {
+        meter = &sensor;
+        break;
+      }
+    if (meter == nullptr)
+    {
+      root[F("applied")] = false;
+      response->setCode(404);
+    }
+    else
+    {
+      const bool applied = strcmp(action, "status") == 0 || meter->waterCalibrate(action);
+      // Not an error status: 409 is how a busy feature lease answers, and the
+      // panel retries those.
+      root[F("applied")] = applied;
+      waterCalibrationJson(*meter, root.as<JsonObject>());
+    }
+    config.endFeatureAccess();
+    response->setLength();
+    request->send(response); }));
+#endif
+
   server.on(ROUTE("/reboot"), HTTP_POST, rebootHandler);
   server.on(ROUTE("/reboot"), HTTP_GET, rebootHandler);
   // GET as well as POST: stopping the watering is the one thing someone may need
