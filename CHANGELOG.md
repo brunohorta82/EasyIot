@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.300] - 2026-12-24
+
 ### Added
 - Samsung air conditioners (`ESP32-ATOM-AC`): commands on the F1/F2 bus, off until `control` is turned on in `/nasa/config`. Power, mode, target temperature (16–30 °C) and fan per indoor unit, each confirmed by the unit's ack.
 - Home Assistant: one `climate` entity per indoor unit over MQTT (`onofre/<chip>/ac/<address>/…`).
@@ -16,7 +18,7 @@ All notable changes to this project are documented in this file.
 - A firmware upload from the local panel no longer drops after 3 s without data, which a weak Wi-Fi signal reaches mid-file (now 30 s).
 
 ### Para testers
-- No Atom ligado ao F1/F2, com os comandos ligados: abram o painel local, ecrã «Ar condicionado». Cada interior mostra a temperatura da divisão e a pedida. Liguem uma unidade, mudem o modo, a ventoinha e a temperatura, e confirmem na máquina.
+- No Atom ligado ao F1/F2, com os comandos ligados: abram o painel local, ecrã «Ar condicionado». Cada interior mostra a temperatura da divisão e a definida, e pode mudar de nome no lápis. Liguem uma unidade, mudem o modo, a ventoinha e a temperatura, e confirmem na máquina.
 
 ## [9.299] - 2026-12-23
 
