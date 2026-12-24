@@ -1303,13 +1303,13 @@ const NAV = [["dashboard", "Início", "i-home"], ["features", "Funções", "i-gr
   ["wifi", "Wi-Fi", "i-wifi"], ["mqtt", "MQTT", "i-link"], ["sistema", "Sistema", "i-cpu"]];
 const FLAVORS = {
   led: ["Fita LED", "i-strip"], boiler: ["Caldeira", "i-flame"], thermostat: ["Clima", "i-temp"],
-  irrigation: ["Rega", "i-drop"], deye: ["Inversor", "i-sun"], motor: ["Motor", "i-gate"],
+  irrigation: ["Rega", "i-drop"], deye: ["Inversor", "i-sun"], motor: ["Motor", "i-gate"], ac: ["Ar condicionado", "i-snow"],
 };
 /* Flavor screens this build of the panel carries, and the /js/ file each one
    lives in (after flavor-base.js, the shared helpers and styles). The firmware
    only routes the files its build needs; a flavor without a file shows the
    generic Início under the flavor's name. */
-const FLAVOR_FILES = { led: "flavor-led", boiler: "flavor-heat", thermostat: "flavor-heat", irrigation: "flavor-irrigation", deye: "flavor-deye", motor: "flavor-motor" };
+const FLAVOR_FILES = { led: "flavor-led", boiler: "flavor-heat", thermostat: "flavor-heat", irrigation: "flavor-irrigation", deye: "flavor-deye", motor: "flavor-motor", ac: "flavor-ac" };
 function loadFlavor(name) {
   // The strip and the boiler reuse the assistant's pin and KNX helpers.
   // The motor screen carries its own styles and helpers: no flavor-base.

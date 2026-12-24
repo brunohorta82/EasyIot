@@ -1,4 +1,5 @@
 #include "DeviceLog.h"
+#include "SamsungNasaBus.h"
 #include "Mqtt.h"
 #include "Irrigation.h"
 #include "CloudIO.h"
@@ -55,6 +56,12 @@ void callbackMqtt(char *topic, byte *payload, unsigned int length)
         irrigation.command(payload_as_string);
         notifyIrrigation();
     }
+#if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
+    else if (samsungNasaHandleMqtt(topic, payload_as_string))
+    {
+        // consumed by the air conditioner bus
+    }
+#endif
     else if (ledStripHandleMqtt(topic, payload_as_string))
     {
         // consumed by the LED strip
@@ -114,6 +121,9 @@ boolean reconnect()
         // Where the Home Assistant buttons and the zone-count number send to.
         subscribeOnMqtt(config.irrigationWriteTopic());
         ledStripSubscribe();
+#if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
+        samsungNasaMqttReset();
+#endif
 #if defined(ESP32) && defined(BOILER_SUPPORT)
         boilerSubscribe();
 #endif

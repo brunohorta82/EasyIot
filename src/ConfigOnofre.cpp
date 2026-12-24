@@ -1,4 +1,5 @@
 #include "Features.h"
+#include "SamsungNasaBus.h"
 #include "ConfigOnofre.h"
 #include "ChipIdentity.h"
 #ifdef UNIT_C6L
@@ -3903,6 +3904,10 @@ uint8_t flavorUiMask()
   // the motor is set up, so the empty state offers the first step.
   mask |= kFlavorUiMotor;
 #endif
+#if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
+  if (samsungNasaControlEnabled())
+    mask |= kFlavorUiAc;
+#endif
   return mask;
 }
 
@@ -3918,6 +3923,10 @@ void flavorUiJson(JsonArray out, uint8_t mask)
     out.add(F("irrigation"));
   if (mask & kFlavorUiDeye)
     out.add(F("deye"));
+#if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
+  if (mask & kFlavorUiAc)
+    out.add(F("ac"));
+#endif
 #if defined(ESP32) && defined(ONOFRE_MOTOR)
   if (mask & kFlavorUiMotor)
     out.add(F("motor"));

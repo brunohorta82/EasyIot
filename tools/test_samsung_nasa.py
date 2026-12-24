@@ -51,27 +51,28 @@ class NasaProtocolHostTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
-class ListenOnlyContracts(unittest.TestCase):
+class BusContracts(unittest.TestCase):
+    """Listening is the default; a byte goes on the bus only with control on."""
+
     def setUp(self) -> None:
         self.src = _read("src", "SamsungNasaBus.cpp")
         self.proto = _read("include", "SamsungNasa.h")
 
-    def test_uart_has_no_tx_pin(self) -> None:
-        begins = re.findall(r"Serial1\.begin\(([^)]*)\)", self.src)
-        self.assertEqual(len(begins), 1, begins)
-        self.assertTrue(begins[0].replace(" ", "").endswith(",-1"), begins[0])
-        self.assertIn("SERIAL_8E1", begins[0])
-        # If the core attached a TX pin anyway, it gives the UART back; on core
-        # 2.x (the ATOM) that is read from the GPIO matrix.
-        self.assertRegex(self.src, r"if \(uartTxAttached\(\)\)\n  \{\n    Serial1\.end\(\);")
+    def test_tx_pin_only_with_control(self) -> None:
+        begins = [b.replace(" ", "") for b in re.findall(r"Serial1\.begin\(([^)]*)\)", self.src)]
+        self.assertEqual(begins, ["kBaud,SERIAL_8E1,cfg.rx,cfg.idle", "kBaud,SERIAL_8E1,cfg.rx,-1"])
+        self.assertIn("if (cfg.control && cfg.idle >= 0)", self.src)
+        self.assertRegex(self.src, r"if \(uartTxAttached\(\)\)\n    \{\n      Serial1\.end\(\);")
         self.assertIn("uart_get_TxPin(1) >= 0", self.src)
         self.assertIn("== U1TXD_OUT_IDX", self.src)
 
-    def test_nothing_is_written_to_the_bus(self) -> None:
-        for forbidden in ("Serial1.write", "Serial1.print", "uart_write_bytes", "Serial1.setPins"):
+    def test_one_write_behind_the_control_switch(self) -> None:
+        self.assertEqual(self.src.count("Serial1.write"), 1)
+        body = self.src.split("void transmit(uint32_t now)", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("if (!cfg.control || cfg.idle < 0)\n    return;", body)
+        self.assertIn("Serial1.write", body)
+        for forbidden in ("Serial1.print", "uart_write_bytes", "Serial1.setPins"):
             self.assertNotIn(forbidden, self.src)
-        # The protocol file reads; there is no packet builder to send with.
-        self.assertNotRegex(self.proto, r"\b(build|encode|serialize)\w*\(")
 
     def test_idle_pin_is_only_held_high(self) -> None:
         writes = re.findall(r"digitalWrite\(([^)]*)\)", self.src)
@@ -79,6 +80,7 @@ class ListenOnlyContracts(unittest.TestCase):
 
     def test_off_until_configured(self) -> None:
         self.assertRegex(self.src, r"bool enabled = false;")
+        self.assertRegex(self.src, r"bool control = false;")
         self.assertIn('"/nasa.json"', self.src)
 
 
@@ -107,6 +109,7 @@ class BuildContracts(unittest.TestCase):
         self.assertIn("#if defined(ESP32) && defined(SAMSUNG_NASA_BUS)\n    samsungNasaLoop();", main)
         self.assertIn('ROUTE("/nasa/state")', web)
         self.assertIn('ROUTE("/nasa/config")', web)
+        self.assertIn('ROUTE("/nasa/command")', web)
         self.assertIn("samsungNasaUsesPin(pin)", cfg)
 
 

@@ -447,6 +447,7 @@ enum FlavorUiBit : uint8_t
   kFlavorUiIrrigation = 8,
   kFlavorUiDeye = 16,
   kFlavorUiMotor = 32, // Onofre Motor build only (ONOFRE_MOTOR)
+  kFlavorUiAc = 64, // Samsung bus with commands on (SAMSUNG_NASA_BUS)
 };
 uint8_t flavorUiMask();
 /** The mask as names, in tab order: led, boiler, thermostat, irrigation, deye, motor. */
