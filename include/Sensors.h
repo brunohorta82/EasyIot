@@ -2,6 +2,7 @@
 #include "Features.h"
 #include "MotionOutputs.h"
 #include "LevelMeter.h"
+#include "WaterCalibration.h"
 #ifdef ESP32
 #include "Ld24Config.h"
 #endif
@@ -356,6 +357,22 @@ public:
    */
   double waterLiters = 0.0;
   double litersPerTurn = 1.0;
+#ifdef WITH_WATER_CALIBRATION
+  /** The guided calibration (WaterCalibration.h): the amplitude with all water
+   *  shut and with a tap open, as the installer measured them on this meter.
+   *  0 is "never calibrated", and the detector keeps its built-in ceiling. */
+  long waterNoise = 0;
+  long waterSignal = 0;
+  /** The calibration in progress, if any. Not stored. */
+  watercal::Session waterCal;
+  bool waterCalWasFlowing = false;
+  bool waterCalibrated() const { return watercal::usable(waterNoise, waterSignal); }
+  /** Puts the stored calibration in force: the threshold and the quiet
+   *  ceiling it is learnt from. */
+  void applyWaterCalibration();
+  /** "start", "save", "cancel" or "clear". False when it does not apply now. */
+  bool waterCalibrate(const char *action);
+#endif
 #ifdef WITH_TANK_LEVEL
   /** Tank calibration of a level meter (TOFSense, SEN0676), in cm from the
    *  sensor to the surface: with the tank empty and with it full. 0 is "not

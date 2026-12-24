@@ -494,14 +494,104 @@ void Sensor::updateWaterFloor()
   // way; separating that from noise needs periodicity, not a threshold, and
   // guessing a number here instead would be exactly the mistake that has already
   // cost a litre in seven.
-  constexpr long kFloorMin = 300;
-  constexpr long kFloorMax = 600;
-  if (floor < kFloorMin)
-    floor = kFloorMin;
-  if (floor > kFloorMax)
-    floor = kFloorMax;
-  waterFloor = floor;
+  //
+  // 600 is one meter's number. A calibrated installation brings its own: three
+  // quarters of the amplitude measured with a tap open, which keeps the same
+  // promise on a mount whose silence alone is louder than 600.
+  (void)floor;
+#ifdef WITH_WATER_CALIBRATION
+  waterFloor = watercal::floorFor(quiet, waterCalibrated() ? waterSignal : 0);
+#else
+  waterFloor = watercal::floorFor(quiet, 0);
+#endif
 }
+
+#ifdef WITH_WATER_CALIBRATION
+void Sensor::applyWaterCalibration()
+{
+  if (!waterCalibrated())
+  {
+    // Back to learning from below the built-in ceiling.
+    waterFloor = watercal::kFloorMaxUncalibrated;
+    waterQuietNow = waterQuietPrev = -1;
+    waterQuietPeriodStart = 0ul;
+    return;
+  }
+  // The measured silence stands in for the last period, so the threshold is
+  // right from the first window instead of after a quarter of an hour.
+  waterQuietPrev = waterNoise;
+  waterQuietNow = -1;
+  waterQuietPeriodStart = 0ul;
+  waterFloor = watercal::floorFor(waterNoise, waterSignal);
+}
+
+bool Sensor::waterCalibrate(const char *action)
+{
+  if (action == nullptr || driver != SensorDriver::LDC1612)
+    return false;
+  if (strcmp(action, "start") == 0)
+  {
+    // Before the filter has settled there is no amplitude to measure.
+    if (!waterPrimed || waterWindowsSettled < 2)
+      return false;
+    waterCal.start(millis());
+    deviceLog("contador agua: calibracao iniciada");
+    return true;
+  }
+  if (strcmp(action, "cancel") == 0)
+  {
+    waterCal.cancel();
+    return true;
+  }
+  if (strcmp(action, "save") == 0)
+  {
+    if (waterCal.phase != watercal::Phase::DONE ||
+        !watercal::usable(waterCal.noise, waterCal.signal))
+      return false;
+    waterNoise = waterCal.noise;
+    waterSignal = waterCal.signal;
+    waterCal.cancel();
+    applyWaterCalibration();
+    deviceLog("contador agua: calibrado, parado %ld, agua %ld, limiar %ld",
+              waterNoise, waterSignal, waterFloor);
+    config.requestSaveConfiguration();
+    return true;
+  }
+  if (strcmp(action, "clear") == 0)
+  {
+    waterCal.cancel();
+    waterNoise = waterSignal = 0;
+    applyWaterCalibration();
+    deviceLog("contador agua: calibracao apagada");
+    config.requestSaveConfiguration();
+    return true;
+  }
+  return false;
+}
+
+/** Where a meter's calibration stands, for whoever is guiding the installer.
+ *  A free function so that Sensors.h does not need ArduinoJson. */
+void waterCalibrationJson(const Sensor &meter, JsonObject obj)
+{
+  obj[F("phase")] = watercal::phaseText(meter.waterCal.phase);
+  obj[F("ready")] = meter.waterPrimed && meter.waterWindowsSettled >= 2;
+  obj[F("amplitude")] = meter.waterAmplitude;
+  obj[F("floor")] = meter.waterFloor;
+  obj[F("calibrated")] = meter.waterCalibrated();
+  obj[F("savedNoise")] = meter.waterNoise;
+  obj[F("savedSignal")] = meter.waterSignal;
+  if (meter.waterCal.phase == watercal::Phase::IDLE)
+    return;
+  obj[F("windows")] = meter.waterCal.windows;
+  obj[F("windowsNeeded")] = watercal::kQuietWindows + 1;
+  obj[F("elapsed")] = (millis() - meter.waterCal.phaseStart) / 1000ul;
+  obj[F("turns")] = meter.waterCal.turns;
+  obj[F("turnsNeeded")] = watercal::kTurns;
+  obj[F("noise")] = meter.waterCal.noise;
+  obj[F("signal")] = meter.waterCal.signal;
+  obj[F("quality")] = watercal::qualityText(watercal::quality(meter.waterCal.noise, meter.waterCal.signal));
+}
+#endif // WITH_WATER_CALIBRATION
 
 /**
  * Times one crossing of the trigger and updates the flow from it. Returns true
@@ -1110,6 +1200,10 @@ void Sensor::loop()
     if (millis() - waterWindowStart > 8000ul)
     {
       waterAmplitude = waterResidualMax - waterResidualMin;
+#ifdef WITH_WATER_CALIBRATION
+      // A calibration measures whole windows, the figure the detector acts on.
+      waterCal.window(waterAmplitude, millis());
+#endif
       waterResidualMin = waterResidualMax = residual;
       waterWindowStart = millis();
       if (waterWindowsSettled < 2)
@@ -1163,9 +1257,35 @@ void Sensor::loop()
     if (waterWindowsSettled < 2)
       return;
 
+#ifdef WITH_WATER_CALIBRATION
+    // A calibration in progress. While the installer says the water is shut,
+    // whatever the coil sees is noise by definition and counts nothing; with
+    // the tap open the turns are real and are counted against twice the
+    // silence just measured, which is the only threshold known at that point.
+    waterCal.tick(millis());
+    if (waterCal.holdsCount())
+    {
+      waterAbove = false;
+      return;
+    }
+
+    // Below the threshold the window is the sensor breathing, not water. The
+    // threshold is measured, not compiled in: see updateWaterFloor().
+    if (waterCal.phase == watercal::Phase::FLOW)
+      waterFloor = watercal::provisionalFloor(waterCal.noise);
+    else
+    {
+      // The provisional threshold ends with the calibration.
+      if (waterCalWasFlowing)
+        applyWaterCalibration();
+      updateWaterFloor();
+    }
+    waterCalWasFlowing = waterCal.phase == watercal::Phase::FLOW;
+#else
     // Below the threshold the window is the sensor breathing, not water. The
     // threshold is measured, not compiled in: see updateWaterFloor().
     updateWaterFloor();
+#endif
 
     // An amplitude far above anything water can produce is a bus glitch or a
     // re-initialisation, not flow. Measured on an installed meter: the quiet
@@ -1210,6 +1330,9 @@ void Sensor::loop()
         waterLastTurn = now;
         waterLiters += litersPerTurn;
         waterUnsavedTurns++;
+#ifdef WITH_WATER_CALIBRATION
+        waterCal.turn(waterAmplitude);
+#endif
         publishWaterState();
         // A long continuous draw — filling a pool — would otherwise reach the next
         // checkpoint only when it stopped, and lose everything to a power cut.

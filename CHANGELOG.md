@@ -4,6 +4,21 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.301] - 2026-12-24
+
+### Added
+- Water meter (LDC1612, ESP32 boards): guided calibration. The board measures the signal with all water shut and then with a tap open over five turns, and from then on uses a threshold made for that installation instead of the built-in ceiling of 600 counts. A measurement whose signal is under three times the noise is reported and not stored.
+- `POST /water/calibrate {"id","action"}` with `status`, `start`, `save`, `cancel` and `clear`.
+- Local panel: «Calibração» in the water meter's editor, with the steps and the result.
+
+### Changed
+- Water meter: while a calibration says the water is shut, nothing is counted. A meter that was never calibrated counts exactly as before.
+
+### Para testers
+- Contador de água: em Funções › Contador de água › «Calibração», carregar em «Calibrar», fechar toda a água, confirmar, e depois abrir uma torneira até contar 5 voltas. Guardar se o sinal for bom ou fraco. Com «Sinal insuficiente» nada é guardado: aproximar o sensor da roda e repetir.
+- Depois de calibrar, com a água toda fechada o total não deve subir.
+- «Apagar calibração» volta à sensibilidade de origem.
+
 ## [9.300] - 2026-12-24
 
 ### Added

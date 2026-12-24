@@ -390,7 +390,7 @@ EIOT.editor = function (f, i) {
         '<p class="note" style="margin:0 2px 10px">Copia os dígitos tal como estão no ' +
         'mostrador: os <b>pretos</b> são metros cúbicos, os <b>vermelhos</b> são litros. ' +
         'Os litros por volta estão marcados na face do contador — no Itron Aquadis+ é ' +
-        '<b>HF 1L</b>.</p>' : "") +
+        '<b>HF 1L</b>.</p>' + waterCalBlock(f) : "") +
       (f.driver === "TOFSENSE" || f.driver === "SEN0676" ? tankEditor(f, i) : "") +
       (PRESENCE_DRIVERS.indexOf(f.driver) >= 0 ? motionEditor(f, i) : "") +
       (RADAR_DRIVERS.indexOf(f.driver) >= 0 ? radarEditor(f, i) : "") +
@@ -620,6 +620,110 @@ EIOT.editor = function (f, i) {
   window.addEventListener("hashchange", close);
   document.addEventListener("input", (ev) => { if (ev.target.id === "wz-q") { W.q = ev.target.value; const pos = ev.target.selectionStart; paint(); const q = $("wz-q"); q.focus(); q.setSelectionRange(pos, pos); } });
 })();
+
+/* ---------------- water meter: guided calibration ----------------
+   The board measures; the panel only says what to do with the taps and shows
+   where the board is. Three steps: all water shut (the noise), one tap open
+   (the signal, over five turns of the dial), then the verdict to save. */
+const WCAL = { id: null, open: false, st: null, busy: false, err: "", timer: null };
+const wcalNum = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+const wcalRatio = (noise, signal) => (noise > 0 && signal > 0 ? Math.floor(signal / noise) : 0);
+const wcalBar = (done, of) => '<div class="bar"><i style="width:' + Math.max(4, Math.min(100, Math.round(100 * done / of))) + '%"></i></div>';
+const wcalRows = (noise, signal) =>
+  '<div class="wcal-rows"><div><span>Parado</span><b>' + wcalNum(noise) + "</b></div>" +
+  "<div><span>Com água</span><b>" + wcalNum(signal) + "</b></div>" +
+  "<div><span>Margem</span><b>" + wcalRatio(noise, signal) + (wcalRatio(noise, signal) === 1 ? " vez" : " vezes") + "</b></div></div>";
+const wcalBtn = (act, label, cls) => '<button type="button" class="btn s' + (cls ? " " + cls : "") + '" data-wcal="' + act + '"' + (WCAL.busy ? " disabled" : "") + ">" + label + "</button>";
+
+function waterCalBody(f) {
+  const mine = WCAL.id === f.id, st = mine ? WCAL.st : null, phase = st ? st.phase : "idle";
+  const err = mine && WCAL.err ? '<p class="note bad" style="margin:10px 0 0">' + esc(WCAL.err) + "</p>" : "";
+  if (mine && WCAL.open && phase === "quiet")
+    return '<span class="wcal-k">Passo 1 de 3</span><b class="wcal-t">A medir com a água fechada</b>' +
+      "<p>Não abras nenhuma torneira. Demora cerca de 25 segundos.</p>" +
+      wcalBar(Math.min(st.elapsed || 0, 25), 25) + '<div class="btns">' + wcalBtn("cancel", "Cancelar") + "</div>" + err;
+  if (mine && WCAL.open && phase === "flow")
+    return '<span class="wcal-k">Passo 2 de 3</span><b class="wcal-t">Abre uma torneira</b>' +
+      "<p>Deixa correr até a roda do contador dar " + (st.turnsNeeded || 5) + " voltas. Voltas detetadas: <b>" + (st.turns || 0) + " de " + (st.turnsNeeded || 5) + "</b>.</p>" +
+      wcalBar(st.turns || 0, st.turnsNeeded || 5) + '<div class="btns">' + wcalBtn("cancel", "Cancelar") + "</div>" + err;
+  if (mine && WCAL.open && phase === "done") {
+    const ok = st.quality === "good" || st.quality === "weak";
+    return '<span class="wcal-k">Passo 3 de 3</span><b class="wcal-t">' +
+      (st.quality === "good" ? "Sinal bom" : st.quality === "weak" ? "Sinal fraco, mas chega" : "Sinal insuficiente") + "</b>" +
+      (st.quality === "good" ? "<p>O sensor distingue bem a roda do ruído.</p>" :
+        st.quality === "weak" ? "<p>Funciona, mas com pouca folga. Se puderes, aproxima o sensor da roda do contador e repete.</p>" :
+          "<p>O sensor não distingue a roda do ruído, por isso nada foi guardado. Aproxima o sensor da roda do contador, fixa-o bem, afasta o cabo de cabos elétricos e repete.</p>") +
+      wcalRows(st.noise, st.signal) +
+      '<div class="btns">' + (ok ? wcalBtn("save", "Guardar calibração", "p") : "") + wcalBtn("start", "Repetir") + wcalBtn("cancel", ok ? "Cancelar" : "Fechar") + "</div>" + err;
+  }
+  if (mine && WCAL.open && phase === "failed")
+    return '<span class="wcal-k">Passo 2 de 3</span><b class="wcal-t">Não vi a roda a rodar</b>' +
+      "<p>Com a torneira aberta o sensor não contou " + (st.turnsNeeded || 5) + " voltas. Confirma que o sensor está em cima da roda do contador e repete.</p>" +
+      '<div class="btns">' + wcalBtn("start", "Repetir") + wcalBtn("cancel", "Fechar") + "</div>" + err;
+  if (mine && WCAL.open)
+    return '<span class="wcal-k">Passo 1 de 3</span><b class="wcal-t">Fecha toda a água da casa</b>' +
+      "<p>Torneiras, máquinas e rega. O sensor vai ouvir o contador parado.</p>" +
+      '<div class="btns">' + wcalBtn("start", "A água está fechada", "p") + wcalBtn("close", "Cancelar") + "</div>" + err;
+  const done = f.waterNoise > 0 && f.waterSignal > 0;
+  return '<span class="wcal-k">Calibração</span>' +
+    (done ? "<p>Calibrado neste contador.</p>" + wcalRows(f.waterNoise, f.waterSignal) :
+      "<p>Por calibrar. O sensor usa a sensibilidade de origem; se contar água com tudo fechado, calibra-o.</p>") +
+    '<div class="btns">' + wcalBtn("open", done ? "Calibrar de novo" : "Calibrar", done ? "" : "p") + (done ? wcalBtn("clear", "Apagar calibração") : "") + "</div>" + err;
+}
+
+function waterCalBlock(f) {
+  return '<div class="wcal" data-wcal-id="' + esc(f.id) + '">' + waterCalBody(f) + "</div>";
+}
+
+function wcalPaint() {
+  const box = document.querySelector(".wcal[data-wcal-id]");
+  const f = box && config.features.find((x) => x.id === box.dataset.wcalId);
+  if (box && f) box.innerHTML = waterCalBody(f);
+  return !!(box && f);
+}
+
+async function wcalSend(action) {
+  const st = await api("/water/calibrate", { method: "POST", body: JSON.stringify({ id: WCAL.id, action: action }) });
+  WCAL.st = st;
+  const f = config.features.find((x) => x.id === WCAL.id);
+  if (f && st) { f.waterNoise = st.savedNoise || 0; f.waterSignal = st.savedSignal || 0; }
+  return st;
+}
+
+function wcalPoll() {
+  clearTimeout(WCAL.timer);
+  const active = WCAL.open && WCAL.st && (WCAL.st.phase === "quiet" || WCAL.st.phase === "flow");
+  if (!active) return;
+  WCAL.timer = setTimeout(async () => {
+    // The editor was closed: leave the board to finish or time out by itself.
+    if (!document.querySelector('.wcal[data-wcal-id="' + WCAL.id + '"]')) return;
+    try { await wcalSend("status"); WCAL.err = ""; } catch (e) { WCAL.err = "Sem resposta da placa. A tentar de novo."; }
+    wcalPaint(); wcalPoll();
+  }, 1000);
+}
+
+document.addEventListener("click", async (ev) => {
+  const b = ev.target instanceof Element ? ev.target.closest("[data-wcal]") : null;
+  const box = b && b.closest(".wcal[data-wcal-id]");
+  if (!box || WCAL.busy) return;
+  const act = b.dataset.wcal;
+  if (WCAL.id !== box.dataset.wcalId) { WCAL.id = box.dataset.wcalId; WCAL.st = null; }
+  WCAL.err = "";
+  if (act === "open") { WCAL.open = true; WCAL.st = null; wcalPaint(); return; }
+  if (act === "close") { WCAL.open = false; wcalPaint(); return; }
+  WCAL.busy = true; wcalPaint();
+  try {
+    const st = await wcalSend(act);
+    if (st && st.applied === false)
+      WCAL.err = act === "start" ? "O sensor ainda está a arrancar. Espera um minuto e tenta de novo." : "A placa não aceitou o pedido. Repete a calibração.";
+    else if (act === "save") { WCAL.open = false; toast("Calibração guardada"); }
+    else if (act === "clear") toast("Calibração apagada");
+    else if (act === "cancel") WCAL.open = false;
+  } catch (e) {
+    WCAL.err = e && e.status === 404 ? "Esta versão do firmware ainda não tem calibração." : "Sem resposta da placa.";
+  }
+  WCAL.busy = false; wcalPaint(); wcalPoll();
+});
 
 /* Edits inside an open function editor (Funções). */
 document.addEventListener("change", (ev) => {

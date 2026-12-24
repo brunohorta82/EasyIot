@@ -157,6 +157,13 @@
 #define WITH_TANK_LEVEL
 #endif
 
+// The guided calibration of the water meter (include/WaterCalibration.h).
+// ESP32 only: every water meter board is one, and on the ESP8266 its state
+// would cost static RAM that build has none of to spare.
+#if defined(ESP32) && defined(WITH_WATER_METER)
+#define WITH_WATER_CALIBRATION
+#endif
+
 // The SHT4x rides with the I2C sensors, except on a HAN image: no HAN board
 // has one anymore (Bruno, 16 Dec 2026). The lux sensor stays with the module.
 #if defined(WITH_SENSORS_I2C) && !defined(WITH_HAN)
