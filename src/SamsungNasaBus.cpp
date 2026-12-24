@@ -27,6 +27,16 @@ constexpr size_t kMaxUnits = 16;
 constexpr size_t kMaxValues = 160;
 constexpr size_t kRecent = 20;
 constexpr size_t kRecentMessages = 8;
+constexpr size_t kMaxNames = 8;
+constexpr size_t kNameSize = 41; // 40 bytes: 20 accented letters
+
+// The name someone gave an indoor unit; an empty text is a free slot.
+struct Name
+{
+  uint8_t channel = 0;
+  uint8_t addr = 0;
+  char text[kNameSize] = "";
+};
 
 struct Cfg
 {
@@ -34,6 +44,7 @@ struct Cfg
   bool control = false; // send commands: the idle pin becomes the UART TX
   int8_t rx = -1;
   int8_t idle = -1; // held high: keeps an auto-direction transceiver in receive
+  Name names[kMaxNames];
 };
 
 struct Unit
@@ -121,6 +132,8 @@ uint32_t sent = 0;
 uint32_t acked = 0;
 uint32_t unanswered = 0;
 
+nasa::Meter meter;
+
 Indoor *indoorFor(const nasa::Address &a)
 {
   for (size_t i = 0; i < indoorCount; i++)
@@ -177,6 +190,42 @@ String hex(const nasa::Address &a)
   return String(buf);
 }
 
+/** Names an indoor unit; an empty text goes back to «AC n». False: bad text or no room. */
+bool setName(Cfg &c, uint8_t channel, uint8_t addr, const char *text)
+{
+  const size_t len = strlen(text);
+  if (len >= kNameSize)
+    return false;
+  for (size_t i = 0; i < len; i++)
+    if (static_cast<uint8_t>(text[i]) < 0x20)
+      return false;
+  Name *slot = nullptr;
+  for (Name &n : c.names)
+  {
+    if (n.text[0] && n.channel == channel && n.addr == addr)
+    {
+      slot = &n;
+      break;
+    }
+    if (!n.text[0] && !slot)
+      slot = &n;
+  }
+  if (!slot)
+    return len == 0;
+  slot->channel = channel;
+  slot->addr = addr;
+  memcpy(slot->text, text, len + 1);
+  return true;
+}
+
+String unitName(const nasa::Address &a)
+{
+  for (const Name &n : cfg.names)
+    if (n.text[0] && n.channel == a.channel && n.addr == a.addr)
+      return String(n.text);
+  return String("AC ") + (a.addr + 1); // stable across reboots
+}
+
 void save()
 {
   JsonDocument doc;
@@ -184,6 +233,14 @@ void save()
   doc["control"] = cfg.control;
   doc["rx"] = cfg.rx;
   doc["idle"] = cfg.idle;
+  for (const Name &n : cfg.names)
+    if (n.text[0])
+    {
+      JsonObject o = doc["names"].add<JsonObject>();
+      o["channel"] = n.channel;
+      o["addr"] = n.addr;
+      o["text"] = n.text;
+    }
   File f = LittleFS.open(kTmp, "w");
   if (!f)
   {
@@ -217,6 +274,8 @@ void load()
     c.rx = -1;
   if (c.idle >= 0 && (!pinOk(c.idle) || c.idle == c.rx))
     c.idle = -1;
+  for (JsonObjectConst o : doc["names"].as<JsonArrayConst>())
+    setName(c, o["channel"] | 0, o["addr"] | 0, o["text"] | "");
   cfg = c;
 }
 
@@ -347,6 +406,9 @@ void record(const nasa::Packet &p, uint32_t now)
       for (uint8_t i = 0; i < p.count; i++)
         if (in->climate.apply(p.messages[i].number, p.messages[i].value))
           in->dirty = true;
+  if (p.source.cls == nasa::kClassOutdoor)
+    for (uint8_t i = 0; i < p.count; i++)
+      meter.apply(p.messages[i].number, p.messages[i].value);
   for (uint8_t i = 0; i < p.count; i++)
     remember(p.source, p.messages[i], now);
   Recent &r = recent[recentNext];
@@ -485,7 +547,7 @@ void announce(const Indoor &in)
   const String unique = String(config.chipId) + "_ac_" + id;
   const String state = acTopic(in.address, "state");
   JsonDocument doc;
-  doc["name"] = String("AC ") + (in.address.addr + 1); // stable across reboots
+  doc["name"] = unitName(in.address);
   doc["uniq_id"] = unique;
   doc["has_entity_name"] = true;
   JsonArray modes = doc["modes"].to<JsonArray>();
@@ -621,13 +683,19 @@ void samsungNasaLoop()
   if (hasPending)
   {
     hasPending = false;
-    cfg = pending;
+    // A new name needs no restart of the bus.
+    const bool restart = pending.enabled != cfg.enabled || pending.control != cfg.control ||
+                         pending.rx != cfg.rx || pending.idle != cfg.idle;
     {
       std::lock_guard<std::mutex> guard(lock);
-      queueCount = 0;
+      cfg = pending;
+      if (restart)
+        queueCount = 0;
     }
     save();
-    start();
+    if (restart)
+      start();
+    samsungNasaMqttReset(); // Home Assistant takes the names from the announcement
   }
   if (!listening)
     return;
@@ -648,7 +716,7 @@ void samsungNasaLoop()
 
 int samsungNasaQueueConfig(JsonVariantConst json)
 {
-  Cfg c = cfg;
+  Cfg c = hasPending ? pending : cfg;
   if (!json["enabled"].isNull())
     c.enabled = json["enabled"].as<bool>();
   if (!json["control"].isNull())
@@ -657,6 +725,13 @@ int samsungNasaQueueConfig(JsonVariantConst json)
     c.rx = json["rx"].as<int>();
   if (!json["idle"].isNull())
     c.idle = json["idle"].as<int>();
+  if (!json["name"].isNull())
+  {
+    nasa::Address unit;
+    if (!parseAddress(json["name"]["unit"] | "", unit) || unit.cls != nasa::kClassIndoor ||
+        !setName(c, unit.channel, unit.addr, json["name"]["text"] | ""))
+      return 2;
+  }
   if (c.rx >= 0 && !pinOk(c.rx))
     return 2;
   if (c.idle >= 0 && !pinOk(c.idle))
@@ -709,11 +784,16 @@ void samsungNasaStateJson(JsonVariant root)
   root["sent"] = sent;
   root["acked"] = acked;
   root["unanswered"] = unanswered;
+  if (meter.power >= 0)
+    root["outdoor"]["power"] = meter.power;
+  if (meter.energy >= 0)
+    root["outdoor"]["energy"] = meter.energy;
   JsonArray climate = root["climate"].to<JsonArray>();
   for (size_t i = 0; i < indoorCount; i++)
   {
     JsonObject o = climate.add<JsonObject>();
     o["unit"] = hex(indoor[i].address);
+    o["name"] = unitName(indoor[i].address);
     if (indoor[i].climate.known())
       climateJson(indoor[i], o);
   }

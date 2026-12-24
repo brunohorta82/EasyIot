@@ -98,6 +98,12 @@ void controlRequests()
   expect(c.apply(0x4000, 1) && c.apply(0x4001, 4), "power and mode");
   expect(c.known() && !c.apply(0x4001, 4), "no change, no publish");
   expect(c.apply(0x4203, 212) && c.room == 212, "room temperature");
+  nasa::Meter m;
+  expect(m.power == -1 && m.energy == -1, "meter unknown at first");
+  m.apply(0x8413, 1250);
+  m.apply(0x8414, 114779);
+  m.apply(0x8217, 7);
+  expect(m.power == 1250 && m.energy == 114779, "outdoor power and energy");
 }
 } // namespace
 

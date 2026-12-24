@@ -14,28 +14,45 @@
     ".ac-c button[aria-pressed=true]{background:var(--lime);border-color:var(--lime);color:var(--ink)}" +
     ".ac-c .sq{width:46px}.ac-t{font-size:44px;font-weight:900;letter-spacing:-.04em;line-height:1.1;margin-top:8px}.ac-t small{font-size:18px}" +
     ".ac-s{display:flex;align-items:center;justify-content:space-between;margin-top:14px;text-align:center}.ac-s b{font-size:22px;display:block}" +
+    ".ac-h{gap:10px}.ac-h h3{min-width:0}.ac-c .ac-n{display:flex;align-items:center;gap:8px;max-width:100%;padding:0;border:0;background:none;font:inherit}" +
+    ".ac-n span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ac-n svg{width:16px;height:16px;flex:none;color:var(--dim)}" +
+    ".ac-e{flex:1;min-width:0}.ac-eb{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}" +
+    ".ac-m{display:flex;flex-wrap:wrap;gap:10px 36px;margin-bottom:14px}.ac-m b{font-size:22px;display:block}" +
     ".ac-l{font-size:12px;font-weight:800;color:var(--dim);margin:14px 0 6px}.ac-b{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}";
   document.head.appendChild(css);
 
-  const unitName = (u) => "AC " + (parseInt(u.slice(-2), 16) + 1);
+  let editing = null; // {unit, text}: the name being written
+  const unitName = (c) => esc(c.name || "AC " + (parseInt(c.unit.slice(-2), 16) + 1));
+  const title = (c) => editing && editing.unit === c.unit
+    ? '<div class="ac-e"><input type="text" id="ac-name" maxlength="20" aria-label="Nome do ar condicionado" value="' + esc(editing.text) + '">' +
+      '<div class="ac-eb"><button type="button" data-fa="cancel:' + c.unit + '">Cancelar</button><button type="button" data-fa="save:' + c.unit + '" aria-pressed="true">Guardar</button></div></div>'
+    : '<h3><button type="button" class="ac-n" data-fa="edit:' + c.unit + '" aria-label="Mudar o nome de ' + unitName(c) + '"><span>' + unitName(c) + "</span>" + ic("i-edit") + "</button></h3>";
   const deg = (v) => (v == null ? "—" : fxN(v, v % 1 ? 1 : 0));
   const btn = (unit, act, val, label, on) => '<button type="button" data-fa="' + act + ":" + unit + ":" + val + '" aria-pressed="' + Boolean(on) + '">' + label + "</button>";
 
   function card(c) {
-    if (!c.mode) return '<div class="card ac-c"><div class="ac-h"><h3>' + unitName(c.unit) + '</h3></div><p class="dim">A ler…</p></div>';
+    if (!c.mode) return '<div class="card ac-c"><div class="ac-h">' + title(c) + '</div><p class="dim">A ler…</p></div>';
     const on = c.mode !== "off";
     const target = wanted[c.unit] ? wanted[c.unit].t : c.target;
-    let h = '<div class="card ac-c' + (on ? " on" : "") + '"><div class="ac-h"><h3>' + unitName(c.unit) + "</h3>" +
+    let h = '<div class="card ac-c' + (on ? " on" : "") + '"><div class="ac-h">' + title(c) +
       '<button type="button" class="sq" data-fa="power:' + c.unit + '" aria-pressed="' + on + '" aria-label="' +
-      (on ? "Desligar " : "Ligar ") + unitName(c.unit) + '">' + ic("i-power") + "</button></div>" +
+      (on ? "Desligar " : "Ligar ") + unitName(c) + '">' + ic("i-power") + "</button></div>" +
       '<div class="ac-t">' + (c.current == null ? "—" : fxN(c.current, 1)) + "<small>°C</small></div>" +
       '<div class="dim">na divisão' + (on ? "" : " · desligado") + "</div>" +
       '<div class="ac-s"><button type="button" class="sq" data-fa="temp:' + c.unit + ':-1" aria-label="Descer temperatura">−</button>' +
-      "<div><b>" + deg(target) + ' °C</b><span class="dim">pedidos</span></div>' +
+      "<div><b>" + deg(target) + ' °C</b><span class="dim">definida</span></div>' +
       '<button type="button" class="sq" data-fa="temp:' + c.unit + ':1" aria-label="Subir temperatura">+</button></div>';
-    if (on) h += '<div class="ac-l">Modo</div><div class="ac-b">' + MODES.map((m) => btn(c.unit, "mode", m[0], m[1], c.mode === m[0])).join("") + "</div>" +
-      '<div class="ac-l">Ventoinha</div><div class="ac-b">' + FANS.map((f) => btn(c.unit, "fan", f[0], f[1], c.fan === f[0])).join("") + "</div>";
+    h += '<div class="ac-l">Modo' + (on ? "" : " · escolher um liga") + '</div><div class="ac-b">' + MODES.map((m) => btn(c.unit, "mode", m[0], m[1], c.mode === m[0])).join("") + "</div>";
+    if (on) h += '<div class="ac-l">Ventoinha</div><div class="ac-b">' + FANS.map((f) => btn(c.unit, "fan", f[0], f[1], c.fan === f[0])).join("") + "</div>";
     return h + "</div>";
+  }
+
+  // The outdoor unit meters the whole system: there is no figure per indoor unit.
+  function meter(o) {
+    if (!o) return "";
+    const v = (n, u, l) => "<div><b>" + n + " " + u + '</b><span class="dim">' + l + "</span></div>";
+    return '<div class="card ac-m">' + (o.power == null ? "" : v(fxN0(o.power), "W", "consumo agora, os " + st.climate.length + " juntos")) +
+      (o.energy == null ? "" : v(fxN(o.energy / 1000, 1), "kWh", "total acumulado")) + "</div>";
   }
 
   function render() {
@@ -46,7 +63,7 @@
     if (st && !st.listening) h += fxNote("warn", "A escuta está parada", esc(st.reason || ""));
     else if (st && !st.control) h += fxNote("info", "Só leitura", "Os comandos estão desligados neste equipamento.");
     if (st && !units.length) h += '<div class="card"><p class="dim">À espera das unidades no barramento (F1/F2).</p></div>';
-    el.innerHTML = h + '<div class="ac-g">' + units.map(card).join("") + "</div>";
+    el.innerHTML = h + meter(st && st.outdoor) + '<div class="ac-g">' + units.map(card).join("") + "</div>";
   }
 
   function poll(delay) {
@@ -58,6 +75,14 @@
     }, delay);
   }
 
+  function saveName(c) {
+    const text = editing.text.trim();
+    api("/nasa/config", { method: "POST", body: JSON.stringify({ name: { unit: c.unit, text } }) })
+      .then(() => { editing = null; delete c.name; if (text) c.name = text; render(); toast("Nome guardado", "ok"); })
+      .catch(() => toast("Não foi possível guardar o nome", "err"))
+      .then(() => poll(1200));
+  }
+
   function send(body) {
     return api("/nasa/command", { method: "POST", body: JSON.stringify(body) })
       .catch(() => toast("O comando não foi aceite", "err"))
@@ -65,11 +90,31 @@
   }
 
   EIOT.registerFlavor("ac", {
-    mount(root) { el = root; render(); poll(0); },
-    unmount() { el = null; clearTimeout(timer); },
+    mount(root) {
+      el = root;
+      root.onkeydown = (ev) => {
+        if (!editing || ev.target.id !== "ac-name") return;
+        const c = st.climate.find((x) => x.unit === editing.unit);
+        if (ev.key === "Enter") saveName(c);
+        else if (ev.key === "Escape") { editing = null; render(); }
+      };
+      render(); poll(0);
+    },
+    unmount() { el = null; editing = null; clearTimeout(timer); },
+    input(t) { if (editing && t.id === "ac-name") editing.text = t.value; },
     act(k, p) {
       const c = st && st.climate.find((x) => x.unit === p[1]);
-      if (!c || !st.control) return;
+      if (!c) return;
+      if (k === "edit") {
+        editing = { unit: c.unit, text: c.name || "" };
+        render();
+        $("ac-name").focus();
+        $("ac-name").select();
+        return;
+      }
+      if (k === "cancel") { editing = null; render(); return; }
+      if (k === "save") { saveName(c); return; }
+      if (!st.control) return;
       if (k === "power") send({ unit: c.unit, mode: c.mode === "off" ? c.last || "auto" : "off" });
       else if (k === "mode") send({ unit: c.unit, mode: p[2] });
       else if (k === "fan") send({ unit: c.unit, fan: p[2] });

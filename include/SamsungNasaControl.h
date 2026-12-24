@@ -10,6 +10,7 @@
 namespace nasa
 {
 
+constexpr uint8_t kClassOutdoor = 0x10;
 constexpr uint8_t kClassIndoor = 0x20;
 constexpr uint8_t kClassController = 0x80; // the address a third party controller uses
 constexpr uint8_t kDataRequest = 3;
@@ -20,6 +21,8 @@ constexpr uint16_t kMsgMode = 0x4001;
 constexpr uint16_t kMsgFan = 0x4006;
 constexpr uint16_t kMsgTarget = 0x4201; // x0.1 C
 constexpr uint16_t kMsgRoom = 0x4203;   // x0.1 C
+constexpr uint16_t kMsgOutdoorPower = 0x8413;  // W
+constexpr uint16_t kMsgOutdoorEnergy = 0x8414; // Wh, running total
 
 constexpr int kMinTarget = 160;
 constexpr int kMaxTarget = 300;
@@ -84,6 +87,23 @@ inline size_t buildRequest(uint8_t *out, size_t cap, const Address &to, uint8_t 
 
 /** What one indoor unit last said. -1 / kUnknownTemp until it has said it. */
 constexpr int16_t kUnknownTemp = -32000;
+
+/** What the outdoor unit says the whole system draws; the bus has no figure per indoor unit. */
+struct Meter
+{
+  int32_t power = -1;  // W, -1 until heard
+  int32_t energy = -1; // Wh since the unit's counter started, -1 until heard
+
+  void apply(uint16_t number, int32_t value)
+  {
+    if (value < 0)
+      return;
+    if (number == kMsgOutdoorPower)
+      power = value;
+    else if (number == kMsgOutdoorEnergy)
+      energy = value;
+  }
+};
 
 struct Climate
 {

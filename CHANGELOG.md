@@ -7,11 +7,13 @@ All notable changes to this project are documented in this file.
 ### Added
 - Samsung air conditioners (`ESP32-ATOM-AC`): commands on the F1/F2 bus, off until `control` is turned on in `/nasa/config`. Power, mode, target temperature (16–30 °C) and fan per indoor unit, each confirmed by the unit's ack.
 - Home Assistant: one `climate` entity per indoor unit over MQTT (`onofre/<chip>/ac/<address>/…`).
-- `POST /nasa/command {"unit","mode","temperature","fan"}`; `/nasa/state` adds `control`, the command counters and the units' `climate`.
+- `POST /nasa/command {"unit","mode","temperature","fan"}`; `/nasa/state` adds `control`, the command counters, the units' `climate` and the `outdoor` meter (`power` W, `energy` Wh, whole system).
+- Each indoor unit can be named, in the panel or with `POST /nasa/config {"name":{"unit","text"}}`; Home Assistant takes the same name.
 - Local panel: «Ar condicionado» screen (flavor `ac`), shown while commands are on.
 
 ### Fixed
 - The bus listener refused to start after a software reset (OTA) with «UART1 ocupada» on the classic ESP32.
+- A firmware upload from the local panel no longer drops after 3 s without data, which a weak Wi-Fi signal reaches mid-file (now 30 s).
 
 ### Para testers
 - No Atom ligado ao F1/F2, com os comandos ligados: abram o painel local, ecrã «Ar condicionado». Cada interior mostra a temperatura da divisão e a pedida. Liguem uma unidade, mudem o modo, a ventoinha e a temperatura, e confirmem na máquina.

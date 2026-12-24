@@ -2266,6 +2266,9 @@ void loadAPI()
                 return;
 
               request->_tempObject = state;
+              // The server drops a connection after 3 s without data; on a weak
+              // signal one lost burst takes longer than that, mid-image.
+              request->client()->setRxTimeout(30);
               request->onDisconnect([request, state]()
                                     {
                 if (!state->ownsFeatureAccess)
