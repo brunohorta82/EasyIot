@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.301] - 2026-12-24
+
+### Added
+- Samsung air conditioners in CloudIO: while commands are on, each indoor unit is a `CLIMATE` / `SAMSUNG_AC` feature (`<chip>ac<channel><address>`). State as JSON on `<user>/<chip>/climate/<id>/status` (`mode`, `last`, `fan`, `target`, `current`, and `systemPower`, the W the whole system draws), commands on `.../set` (`mode`, `temperature`, `fan`; plain on/off from older apps also work). A change goes at once, the room's temperature and the power at most once a minute. Needs the CloudIO side first.
+- `/nasa.json` keeps the indoor units already heard, so the cloud sync lists them right after a restart: CloudIO drops the features a board no longer lists.
+- Mode `on`: back on in the mode the unit was left in.
+
+### Para testers
+- No Atom ligado ao F1/F2, com os comandos ligados: cada unidade interior passa a aparecer na conta como «Ar condicionado». Mudem o modo, a temperatura e a ventoinha na app e confirmem na unidade; reiniciem a placa e vejam que os nomes e as divisões se mantêm.
+
 ## [9.300] - 2026-12-24
 
 ### Added

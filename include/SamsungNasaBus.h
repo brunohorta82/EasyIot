@@ -36,4 +36,10 @@ bool samsungNasaHandleMqtt(const char *topic, const char *payload);
 /** Call on every new MQTT session. */
 void samsungNasaMqttReset();
 
+/** The same three for CloudIO: each indoor unit is a CLIMATE / SAMSUNG_AC feature
+ *  on <user>/<chip>/climate/<id>/{status,set}, listed only while commands are on. */
+void samsungNasaFeatureJson(JsonArray features);
+bool samsungNasaHandleCloud(const char *topic, const char *payload);
+void samsungNasaCloudReset();
+
 #endif

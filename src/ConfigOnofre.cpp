@@ -3579,6 +3579,10 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
   // accessory with no colour, and editable as if it owned a GPIO output.
   if (!allFields)
     ledStripFeatureJson(features);
+#if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
+  if (!allFields)
+    samsungNasaFeatureJson(features); // the air conditioner's indoor units
+#endif
 }
 
 void ConfigOnofre::requestWifiScan()
