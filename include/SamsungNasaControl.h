@@ -162,6 +162,12 @@ inline size_t modeCommands(const char *name, Command *out)
     out[0].value = 0;
     return 1;
   }
+  if (strcmp(name, "on") == 0) // back on in the mode it was left in
+  {
+    out[0].number = kMsgPower;
+    out[0].value = 1;
+    return 1;
+  }
   for (int m = 0; m <= 4; m++)
     if (strcmp(name, modeName(m)) == 0)
     {

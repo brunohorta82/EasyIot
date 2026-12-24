@@ -88,6 +88,8 @@ void controlRequests()
   expect(p.messages[2].number == 0x4201 && p.messages[2].value == 215, "21.5 C");
 
   expect(nasa::modeCommands("off", cmd) == 1 && cmd[0].value == 0, "off is power only");
+  expect(nasa::modeCommands("on", cmd) == 1 && cmd[0].number == nasa::kMsgPower && cmd[0].value == 1,
+         "on is power only, in the mode it was left in");
   expect(nasa::modeCommands("nonsense", cmd) == 0, "unknown mode refused");
   expect(nasa::targetCommands(15.0f, cmd) == 0 && nasa::targetCommands(31.0f, cmd) == 0, "range");
   expect(nasa::fanCommands("turbo", cmd) == 1 && cmd[0].value == 4, "fan");
