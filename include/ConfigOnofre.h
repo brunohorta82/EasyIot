@@ -358,6 +358,11 @@ public:
   ConfigUpdateResult controlFeature(StateOrigin origin, String uniqueId, int state);
   /** "<uniqueId>:<0|1>" from the cloud: read a gate's sensor the other way round. */
   ConfigUpdateResult setGarageSensorInverted(const char *argument);
+#ifdef WITH_TANK_LEVEL
+  /** "<uniqueId>:<TANK|DISTANCE>:<emptyCm>:<fullCm>" from the cloud: a level
+   *  meter's mode and tank distances (0 = not set). */
+  ConfigUpdateResult setLevelConfig(const char *argument);
+#endif
   void reportControlPersistenceFailure(StateOrigin origin, const char *featureId);
 
 private:
@@ -444,6 +449,7 @@ enum FlavorUiBit : uint8_t
   kFlavorUiIrrigation = 8,
   kFlavorUiDeye = 16,
   kFlavorUiMotor = 32, // Onofre Motor build only (ONOFRE_MOTOR)
+  kFlavorUiAc = 64, // Samsung bus with commands on (SAMSUNG_NASA_BUS)
 };
 uint8_t flavorUiMask();
 /** The mask as names, in tab order: led, boiler, thermostat, irrigation, deye, motor. */

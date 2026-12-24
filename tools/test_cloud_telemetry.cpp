@@ -90,17 +90,18 @@ int main()
     CHECK(strstr(out, "rssi") == nullptr);
   }
 
-  // The acknowledgement watch.
+  // The acknowledgement watch: never early, at most two of its ~1 s steps late.
+  constexpr uint32_t kLate = 2 * 1024;
   {
     AckWatch w;
     CHECK(!w.overdue(100000));
     w.sent(0, 1000); // never left: nothing to wait for
-    CHECK(!w.pending);
+    CHECK(w.packetId == 0);
     w.sent(7, 1000);
     CHECK(!w.overdue(1000 + kAckTimeoutMs - 1));
-    CHECK(w.overdue(1000 + kAckTimeoutMs));
+    CHECK(w.overdue(1000 + kAckTimeoutMs + kLate));
     w.acked(6); // someone else's PUBACK
-    CHECK(w.overdue(1000 + kAckTimeoutMs));
+    CHECK(w.overdue(1000 + kAckTimeoutMs + kLate));
     w.acked(7);
     CHECK(!w.overdue(1000 + 10 * kAckTimeoutMs));
   }
@@ -109,9 +110,10 @@ int main()
     AckWatch w;
     w.sent(3, 0xFFFFF000u);
     CHECK(!w.overdue(0x00000100u));
-    CHECK(w.overdue(0xFFFFF000u + kAckTimeoutMs));
+    CHECK(!w.overdue(0xFFFFF000u + kAckTimeoutMs - 1));
+    CHECK(w.overdue(0xFFFFF000u + kAckTimeoutMs + kLate));
     w.reset();
-    CHECK(!w.overdue(0xFFFFF000u + kAckTimeoutMs));
+    CHECK(!w.overdue(0xFFFFF000u + kAckTimeoutMs + kLate));
   }
 
   if (failures == 0)

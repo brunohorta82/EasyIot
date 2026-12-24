@@ -132,9 +132,11 @@ namespace cloudtelemetry
    */
   struct AckWatch
   {
+    /** millis() >> 10, so about a second a step; it wraps cleanly with millis(). */
+    uint16_t sentAt{0};
+    /** The id waiting for its PUBACK; 0 when nothing is (MQTT never uses 0).
+     *  No separate flag: static RAM is counted in bytes on the ESP8266. */
     uint16_t packetId{0};
-    uint32_t sentAt{0};
-    bool pending{false};
 
     /** A telemetry left with this id (0: it never left, nothing to wait for). */
     void sent(uint16_t id, uint32_t nowMs)
@@ -142,21 +144,22 @@ namespace cloudtelemetry
       if (id == 0)
         return;
       packetId = id;
-      sentAt = nowMs;
-      pending = true;
+      sentAt = static_cast<uint16_t>(nowMs >> 10);
     }
     /** The broker acknowledged this id. */
     void acked(uint16_t id)
     {
-      if (pending && id == packetId)
-        pending = false;
+      if (id == packetId)
+        packetId = 0;
     }
     /** The link dropped: whatever was in flight is gone with it. */
-    void reset() { pending = false; }
+    void reset() { packetId = 0; }
     /** True once the acknowledgement is later than timeoutMs. */
     bool overdue(uint32_t nowMs, uint32_t timeoutMs = kAckTimeoutMs) const
     {
-      return pending && static_cast<uint32_t>(nowMs - sentAt) >= timeoutMs;
+      // Rounded up: never early, at most two seconds late.
+      const uint16_t steps = static_cast<uint16_t>((nowMs >> 10) - sentAt);
+      return packetId != 0 && steps > (timeoutMs >> 10) + 1;
     }
   };
 } // namespace cloudtelemetry

@@ -4,14 +4,44 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.300] - 2026-12-24
+
 ### Added
 - Cloud: periodic telemetry next to the presence. Right after connecting and then every five minutes, with the presence renewal, the board publishes `<user>/<chip>/telemetry` (QoS 1, not retained): `{"v":1,"up":19161,"rssi":-62,"ch":11,"ip":"10.1.0.36","heap":215344,"heapMin":180220,"fw":"9.298","reset":"Software reset","features":0}` — uptime, Wi-Fi signal and channel, IP, free and lowest free heap, firmware, reset reason and feature count. Nothing secret (no SSID, password or token); a value the board does not know is left out. The presence itself (`<user>/<chip>/available`, retained `1`/`0`) is unchanged. Contract in `include/CloudTelemetry.h`.
+- Samsung air conditioners (`ESP32-ATOM-AC`): commands on the F1/F2 bus, off until `control` is turned on in `/nasa/config`. Power, mode, target temperature (16–30 °C) and fan per indoor unit, each confirmed by the unit's ack.
+- Home Assistant: one `climate` entity per indoor unit over MQTT (`onofre/<chip>/ac/<address>/…`).
+- `POST /nasa/command {"unit","mode","temperature","fan"}`; `/nasa/state` adds `control`, the command counters, the units' `climate` and the `outdoor` meter (`power` W, `energy` Wh, whole system).
+- Each indoor unit can be named, in the panel or with `POST /nasa/config {"name":{"unit","text"}}`; Home Assistant takes the same name.
+- Local panel: «Ar condicionado» screen (flavor `ac`), shown while commands are on.
+
+### Fixed
+- The bus listener refused to start after a software reset (OTA) with «UART1 ocupada» on the classic ESP32.
+- A firmware upload from the local panel no longer drops after 3 s without data, which a weak Wi-Fi signal reaches mid-file (now 30 s).
+
+### Para testers
+- No Atom ligado ao F1/F2, com os comandos ligados: abram o painel local, ecrã «Ar condicionado». Cada interior mostra a temperatura da divisão e a definida, e pode mudar de nome no lápis. Liguem uma unidade, mudem o modo, a ventoinha e a temperatura, e confirmem na máquina.
+
+## [9.299] - 2026-12-23
+
+### Fixed
+- Local panel: on boards whose screen is a flavor (Fita LED, Caldeira, Clima, Rega, Inversor, Motor) the «versão disponível» notice never showed, because it only existed in Início and in Sistema. The flavor headers now carry the same chip, and a lime dot marks «Sistema» in the menu (and «Mais», when Sistema is inside it).
+
+### Para testers
+- Numa placa com flavor (fita LED, caldeira, rega, inversor ou motor) e firmware anterior ao publicado: abram o painel local. No ecrã do flavor deve aparecer «9.x disponível» e um ponto lima em «Sistema». Tocar no aviso abre «Sistema», onde se instala. Depois de atualizar, o aviso e o ponto desaparecem.
+
+## [9.298] - 2026-12-22
+
+### Added
+- Level meters (TOFSense, SEN0676): each sensor is a «Tanque» or a «Distância» (`levelMode`: `TANK` / `DISTANCE`). A tank shows its fill in % once both tank distances are set; a distance shows only the cm. `level` in the state and the Home Assistant «<nome> nivel» entity are there only for a calibrated tank; a distance keeps its calibration stored but unused. A configuration saved before this version gets `TANK` when it is calibrated, `DISTANCE` otherwise. Local panel: «Tipo de sensor» in the sensor settings, the tank distances only for «Tanque», and the card shows the % big with the cm small for a tank, only the cm for a distance.
+- The cloud sync and the backup now send `levelMode`, `levelEmptyCm` and `levelFullCm`, so CloudIO and the apps know the type and the calibration (brunohorta82/cloudio#226).
+- New cloud command `LEVEL_CONFIG:<uniqueId>:<TANK|DISTANCE>:<emptyCm>:<fullCm>` (cm, up to one decimal kept, 0 = unset), sent by the apps (iOS 2.4.9, Android onofre_android#114): the board checks it, saves it, refreshes Home Assistant and syncs the cloud again. Images without level meters ignore it.
 
 ### Fixed
 - Cloud: a board could stay "connected" for hours while its presence renewals no longer reached the cloud, so the cloud showed it offline (22 Dec 2026, an ESP32-C6 on a weak, roaming Wi-Fi: the renewals landed for ~15 minutes after each connection, then none, with no disconnect logged on the board and no last will at the broker). QoS 0 cannot tell. The telemetry goes at QoS 1, and when its PUBACK is more than 45 s late the board closes the cloud session (`cloud mqtt sem confirmacao da telemetria, a religar`) and the usual reconnect announces the presence again.
 - ESP32-C6: two boards could get the same device id. The id (chipId: the board's name in CloudIO, the MQTT topics, Home Assistant, the apps and the Bluetooth name `ONOFRE<id>`) is the low 24 bits of the MAC, but on the C6 the core hands over the 8-byte EUI-64 (`MAC[0..2] FF FE MAC[3..5]`), so every C6 got `16776704 + MAC[3]` — only 256 possible ids (16776704–16776959). Two real boards already shared 16776783. Boards already in use keep their id: on the first boot with this version, a board with a stored configuration keeps the id it had. Only a board that was never set up (no configuration) takes the id from the real 6-byte MAC, as the classic ESP32 always did (e.g. A0:F2:62:4F:4E:74 → 5197428). The id chosen is kept in NVS (namespace `onofre_id`), which survives updates and a reset to defaults: the reset and a failed Wi-Fi provisioning erase NVS and now write the id back. Only an erase of the whole flash (cable) gives a board a new id. Chips whose id was not in that range (classic ESP32, C3) and the ESP8266 are not changed at all.
 
 ### Para testers
+- Sensor de nível (TOFSense ou SEN0676): na app (iOS ou Android) ou no painel local, escolham «Tipo de sensor» › «Tanque» e indiquem as distâncias com o tanque vazio e cheio: o cartão passa a mostrar a percentagem grande e os cm pequenos, e o Home Assistant ganha a entidade de nível. Mudem para «Distância»: fica só a distância em cm e a percentagem desaparece. Um sensor que já tinha as distâncias configuradas antes desta versão deve aparecer como «Tanque».
 - Placa C6 já em uso: atualizem e confirmem que o dispositivo continua com o mesmo id (na app, no painel da CloudIO e no Home Assistant não aparece nenhum dispositivo novo). Façam um repor de fábrica: depois de reconfigurada, a placa deve voltar com o mesmo id.
 - Placa C6 nova (ou apagada por cabo): o id deixa de ficar entre 16776704 e 16776959 e passa a ser os últimos 3 bytes do MAC em decimal (ex.: MAC …:4F:4E:74 → 5197428). O nome Bluetooth é `ONOFRE<id>`.
 

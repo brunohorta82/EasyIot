@@ -269,6 +269,7 @@ body[data-screen=pins] #s-pins,body[data-screen=flavor] #s-flavor{display:block}
 .tabbar button[aria-current=page]{color:var(--ink);background:var(--lime);box-shadow:0 8px 22px -8px var(--glow)}
 .side hr{border:0;border-top:1px solid var(--ln);margin:8px 6px}
 .edot{position:absolute;top:6px;right:calc(50% - 18px);width:9px;height:9px;border-radius:50%;background:var(--bad);box-shadow:0 0 0 2px var(--bg)}.side .edot{position:static;margin-left:auto}
+.udot{position:absolute;top:6px;right:calc(50% - 18px);width:9px;height:9px;border-radius:50%;background:var(--lime);box-shadow:0 0 0 2px var(--bg)}.side .udot{position:static;margin-left:auto}.side a[aria-current=page] .udot{background:var(--ink);box-shadow:none}.tabbar [aria-current=page] .udot{background:var(--ink);box-shadow:none}.upd-slot:empty{display:none}
 .more{display:grid;gap:6px;margin-top:14px}.more a{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;background:var(--s2);font-weight:800;min-height:48px}.more a[aria-current=page]{background:var(--lime);color:var(--ink)}
 .skel{background:linear-gradient(90deg,var(--s2),var(--ln),var(--s2))!important;background-size:200% 100%!important;animation:sh 1.3s infinite linear;border-color:transparent!important;box-shadow:none!important}
 .tile-skel,.sensor-skel{min-height:132px;border-radius:22px}
@@ -289,6 +290,7 @@ body[data-screen=pins] #s-pins,body[data-screen=flavor] #s-flavor{display:block}
 .tile.sx{grid-column:1/-1;cursor:default}@media(min-width:760px){.tile.sx{grid-column:auto}.tile.sx.wide{grid-column:span 2}}
 .tile.sx h4{margin:0 0 8px;font-size:14px;color:var(--dim);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .tile.sx .fval{font-size:clamp(26px,5vw,36px);font-weight:900;letter-spacing:-.04em;line-height:1.05}
+.fval small{font-size:17px;font-weight:700;color:var(--dim);margin-left:2px;letter-spacing:0}.fval .lvl-cm{font-size:15px;margin-left:10px}
 .tile .cfg{position:absolute;top:10px;right:10px}
 .fr .bd .field{margin:14px 0 0}.fr .bd .field label{display:block;font-size:12.5px;color:var(--dim);margin:0 0 6px;font-weight:700;letter-spacing:0}
 .fr .bd .field input:not([type=checkbox]),.fr .bd .field select{width:100%;min-height:46px;padding:0 14px;border-radius:14px;border:1.5px solid var(--ln);background:var(--s2);font-weight:600}

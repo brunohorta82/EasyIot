@@ -3,7 +3,9 @@
 #if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
 #include "ConfigOnofre.h"
 #include "DeviceLog.h"
-#include "SamsungNasa.h"
+#include "Constants.h"
+#include "Mqtt.h"
+#include "SamsungNasaControl.h"
 #include <LittleFS.h>
 #include <mutex>
 #include "esp32-hal-uart.h"
@@ -25,12 +27,24 @@ constexpr size_t kMaxUnits = 16;
 constexpr size_t kMaxValues = 160;
 constexpr size_t kRecent = 20;
 constexpr size_t kRecentMessages = 8;
+constexpr size_t kMaxNames = 8;
+constexpr size_t kNameSize = 41; // 40 bytes: 20 accented letters
+
+// The name someone gave an indoor unit; an empty text is a free slot.
+struct Name
+{
+  uint8_t channel = 0;
+  uint8_t addr = 0;
+  char text[kNameSize] = "";
+};
 
 struct Cfg
 {
   bool enabled = false;
+  bool control = false; // send commands: the idle pin becomes the UART TX
   int8_t rx = -1;
   int8_t idle = -1; // held high: keeps an auto-direction transceiver in receive
+  Name names[kMaxNames];
 };
 
 struct Unit
@@ -83,6 +97,61 @@ Recent recent[kRecent];
 size_t recentNext = 0;
 size_t recentCount = 0;
 
+// ---- control ----
+constexpr size_t kMaxIndoor = 8;
+constexpr size_t kQueue = 8;
+constexpr uint32_t kSilenceMs = 100; // quiet bus before sending
+constexpr uint32_t kRetryMs = 500;
+constexpr uint32_t kGiveUpMs = 4000;
+
+struct Indoor
+{
+  nasa::Address address;
+  nasa::Climate climate;
+  bool dirty = false;
+  bool announced = false;
+};
+
+struct Request
+{
+  nasa::Address to;
+  nasa::Command commands[nasa::kMaxRequestMessages];
+  uint8_t count = 0;
+  uint8_t number = 0;
+  uint32_t firstMs = 0; // 0: not sent yet
+  uint32_t lastMs = 0;
+};
+
+Indoor indoor[kMaxIndoor];
+size_t indoorCount = 0;
+Request queue[kQueue];
+size_t queueCount = 0;
+uint8_t packetCounter = 1;
+uint32_t lastByteMs = 0;
+uint32_t sent = 0;
+uint32_t acked = 0;
+uint32_t unanswered = 0;
+
+nasa::Meter meter;
+
+Indoor *indoorFor(const nasa::Address &a)
+{
+  for (size_t i = 0; i < indoorCount; i++)
+    if (nasa::sameAddress(indoor[i].address, a))
+      return &indoor[i];
+  if (indoorCount >= kMaxIndoor)
+    return nullptr;
+  indoor[indoorCount].address = a;
+  return &indoor[indoorCount++];
+}
+
+void dequeue()
+{
+  for (size_t i = 1; i < queueCount; i++)
+    queue[i - 1] = queue[i];
+  queueCount--;
+}
+
 // ESP32-C6 GPIOs free for an input or a plain output: 8/9 strap the boot,
 // 12/13 are the USB, 16/17 the console UART, 24-30 the flash.
 // Whether UART1 has a TX or an RX pin attached. Core 3.x keeps the pins it
@@ -98,16 +167,6 @@ bool uartTxAttached()
     if ((REG_READ(GPIO_FUNC0_OUT_SEL_CFG_REG + 4 * p) & 0x1FF) == U1TXD_OUT_IDX)
       return true;
   return false;
-#endif
-}
-
-bool uartRxAttached()
-{
-#if ESP_ARDUINO_VERSION_MAJOR >= 3
-  return uart_get_RxPin(1) >= 0;
-#else
-  const uint32_t r = REG_READ(GPIO_FUNC0_IN_SEL_CFG_REG + 4 * U1RXD_IN_IDX);
-  return (r & GPIO_SIG0_IN_SEL) && (r & 0x3F) < 40;
 #endif
 }
 
@@ -131,12 +190,57 @@ String hex(const nasa::Address &a)
   return String(buf);
 }
 
+/** Names an indoor unit; an empty text goes back to «AC n». False: bad text or no room. */
+bool setName(Cfg &c, uint8_t channel, uint8_t addr, const char *text)
+{
+  const size_t len = strlen(text);
+  if (len >= kNameSize)
+    return false;
+  for (size_t i = 0; i < len; i++)
+    if (static_cast<uint8_t>(text[i]) < 0x20)
+      return false;
+  Name *slot = nullptr;
+  for (Name &n : c.names)
+  {
+    if (n.text[0] && n.channel == channel && n.addr == addr)
+    {
+      slot = &n;
+      break;
+    }
+    if (!n.text[0] && !slot)
+      slot = &n;
+  }
+  if (!slot)
+    return len == 0;
+  slot->channel = channel;
+  slot->addr = addr;
+  memcpy(slot->text, text, len + 1);
+  return true;
+}
+
+String unitName(const nasa::Address &a)
+{
+  for (const Name &n : cfg.names)
+    if (n.text[0] && n.channel == a.channel && n.addr == a.addr)
+      return String(n.text);
+  return String("AC ") + (a.addr + 1); // stable across reboots
+}
+
 void save()
 {
   JsonDocument doc;
   doc["enabled"] = cfg.enabled;
+  doc["control"] = cfg.control;
   doc["rx"] = cfg.rx;
   doc["idle"] = cfg.idle;
+  for (const Name &n : cfg.names)
+    if (n.text[0])
+    {
+      JsonObject o = doc["names"].add<JsonObject>();
+      o["channel"] = n.channel;
+      o["addr"] = n.addr;
+      o["text"] = n.text;
+    }
   File f = LittleFS.open(kTmp, "w");
   if (!f)
   {
@@ -163,12 +267,15 @@ void load()
     return;
   Cfg c;
   c.enabled = doc["enabled"] | false;
+  c.control = doc["control"] | false;
   c.rx = doc["rx"] | -1;
   c.idle = doc["idle"] | -1;
   if (c.rx >= 0 && !pinOk(c.rx))
     c.rx = -1;
   if (c.idle >= 0 && (!pinOk(c.idle) || c.idle == c.rx))
     c.idle = -1;
+  for (JsonObjectConst o : doc["names"].as<JsonArrayConst>())
+    setName(c, o["channel"] | 0, o["addr"] | 0, o["text"] | "");
   cfg = c;
 }
 
@@ -191,27 +298,36 @@ void start()
     return;
   }
   // Serial1 is also the UART of the HAN, PZEM and radar drivers. If one of them
-  // already holds it, do not take it over.
-  if (uartRxAttached() || uartTxAttached())
+  // already holds it, do not take it over. Ask the driver, not the GPIO matrix:
+  // on the classic ESP32 the pin routing survives a software reset (an OTA).
+  if (Serial1)
   {
     stopReason = "UART1 ocupada por outra funcao";
     deviceLog("nasa: UART1 ja em uso, nao comeca");
     return;
   }
-  if (cfg.idle >= 0)
-  {
-    pinMode(cfg.idle, OUTPUT);
-    digitalWrite(cfg.idle, HIGH);
-  }
   Serial1.setRxBufferSize(2048);
-  Serial1.begin(kBaud, SERIAL_8E1, cfg.rx, -1);
-  // Listen only: if the core attached a TX pin anyway, give the UART back.
-  if (uartTxAttached())
+  if (cfg.control && cfg.idle >= 0)
   {
-    Serial1.end();
-    stopReason = "UART com TX: recusado";
-    deviceLog("nasa: a UART ficou com TX, parado (so escuta)");
-    return;
+    // An auto-direction transceiver receives while TX idles high.
+    Serial1.begin(kBaud, SERIAL_8E1, cfg.rx, cfg.idle);
+  }
+  else
+  {
+    if (cfg.idle >= 0)
+    {
+      pinMode(cfg.idle, OUTPUT);
+      digitalWrite(cfg.idle, HIGH);
+    }
+    Serial1.begin(kBaud, SERIAL_8E1, cfg.rx, -1);
+    // Listen only: if the core attached a TX pin anyway, give the UART back.
+    if (uartTxAttached())
+    {
+      Serial1.end();
+      stopReason = "UART com TX: recusado";
+      deviceLog("nasa: a UART ficou com TX, parado (so escuta)");
+      return;
+    }
   }
   listening = true;
   stopReason = "";
@@ -266,11 +382,33 @@ void record(const nasa::Packet &p, uint32_t now)
 {
   std::lock_guard<std::mutex> guard(lock);
   packetsOk++;
+  // The transceiver may hand our own requests back: they are not a unit.
+  if (p.source.cls == nasa::kClassController)
+    return;
   if (Unit *u = unitFor(p.source, now))
   {
     u->lastMs = now;
     u->packets++;
   }
+  if (p.dataType == nasa::kDataAck)
+  {
+    if (queueCount && queue[0].firstMs && p.packetNumber == queue[0].number &&
+        nasa::sameAddress(p.destination, nasa::controllerAddress()) &&
+        nasa::sameAddress(p.source, queue[0].to))
+    {
+      acked++;
+      dequeue();
+    }
+    return;
+  }
+  if (p.source.cls == nasa::kClassIndoor)
+    if (Indoor *in = indoorFor(p.source))
+      for (uint8_t i = 0; i < p.count; i++)
+        if (in->climate.apply(p.messages[i].number, p.messages[i].value))
+          in->dirty = true;
+  if (p.source.cls == nasa::kClassOutdoor)
+    for (uint8_t i = 0; i < p.count; i++)
+      meter.apply(p.messages[i].number, p.messages[i].value);
   for (uint8_t i = 0; i < p.count; i++)
     remember(p.source, p.messages[i], now);
   Recent &r = recent[recentNext];
@@ -311,7 +449,228 @@ void handle(bool ready, uint32_t now)
     }
   }
 }
+/** Sends the head of the queue once the bus is quiet; repeats it until the unit answers. */
+void transmit(uint32_t now)
+{
+  if (!cfg.control || cfg.idle < 0)
+    return;
+  uint8_t frame[nasa::kMaxRequest];
+  size_t len = 0;
+  {
+    std::lock_guard<std::mutex> guard(lock);
+    if (!queueCount)
+      return;
+    Request &r = queue[0];
+    if (r.firstMs && now - r.firstMs >= kGiveUpMs)
+    {
+      unanswered++;
+      deviceLog("nasa: %s nao respondeu ao comando", hex(r.to).c_str());
+      dequeue();
+      return;
+    }
+    if (now - lastByteMs < kSilenceMs || (r.firstMs && now - r.lastMs < kRetryMs))
+      return;
+    if (!r.firstMs)
+    {
+      r.number = packetCounter++;
+      if (!packetCounter)
+        packetCounter = 1;
+      r.firstMs = now ? now : 1;
+    }
+    r.lastMs = now;
+    len = nasa::buildRequest(frame, sizeof(frame), r.to, r.number, r.commands, r.count);
+    sent++;
+  }
+  if (len)
+  {
+    Serial1.write(frame, len);
+    lastByteMs = now;
+  }
+}
+
+/** Adds a request for one indoor unit. False: control off, unknown unit or queue full. */
+bool enqueue(const nasa::Address &to, const nasa::Command *commands, size_t count)
+{
+  std::lock_guard<std::mutex> guard(lock);
+  if (!listening || !cfg.control || !count || queueCount >= kQueue)
+    return false;
+  bool seen = false;
+  for (size_t i = 0; i < indoorCount; i++)
+    seen = seen || nasa::sameAddress(indoor[i].address, to);
+  if (!seen)
+    return false;
+  Request &r = queue[queueCount++];
+  r = Request();
+  r.to = to;
+  r.count = static_cast<uint8_t>(count);
+  for (size_t i = 0; i < count; i++)
+    r.commands[i] = commands[i];
+  return true;
+}
+
+/** "20.00.01" as three bytes. */
+bool parseAddress(const char *text, nasa::Address &out)
+{
+  unsigned int c, ch, a;
+  if (!text || sscanf(text, "%2x.%2x.%2x", &c, &ch, &a) != 3)
+    return false;
+  out.cls = c;
+  out.channel = ch;
+  out.addr = a;
+  return true;
+}
+
+// onofre/<chip>/ac/<channel><address>/{state,mode/set,temperature/set,fan/set}
+String acTopic(const nasa::Address &a, const char *leaf)
+{
+  char id[5];
+  snprintf(id, sizeof(id), "%02X%02X", a.channel, a.addr);
+  return String("onofre/") + config.chipId + "/ac/" + id + "/" + leaf;
+}
+
+void climateJson(const Indoor &in, JsonObject o)
+{
+  const nasa::Climate &c = in.climate;
+  o["mode"] = c.power == 0 ? "off" : nasa::modeName(c.mode);
+  o["last"] = nasa::modeName(c.mode); // the mode to come back to when switched on
+  o["fan"] = nasa::fanName(c.fan);
+  if (c.target != nasa::kUnknownTemp)
+    o["target"] = c.target / 10.0f;
+  if (c.room != nasa::kUnknownTemp)
+    o["current"] = c.room / 10.0f;
+}
+
+void announce(const Indoor &in)
+{
+  char id[5];
+  snprintf(id, sizeof(id), "%02X%02X", in.address.channel, in.address.addr);
+  const String unique = String(config.chipId) + "_ac_" + id;
+  const String state = acTopic(in.address, "state");
+  JsonDocument doc;
+  doc["name"] = unitName(in.address);
+  doc["uniq_id"] = unique;
+  doc["has_entity_name"] = true;
+  JsonArray modes = doc["modes"].to<JsonArray>();
+  modes.add("off");
+  for (int m = 0; m <= 4; m++)
+    modes.add(nasa::modeName(m));
+  JsonArray fans = doc["fan_modes"].to<JsonArray>();
+  for (int f = 0; f <= 4; f++)
+    fans.add(nasa::fanName(f));
+  doc["mode_cmd_t"] = acTopic(in.address, "mode/set");
+  doc["mode_stat_t"] = state;
+  doc["mode_stat_tpl"] = "{{value_json.mode}}";
+  doc["temp_cmd_t"] = acTopic(in.address, "temperature/set");
+  doc["temp_stat_t"] = state;
+  doc["temp_stat_tpl"] = "{{value_json.target}}";
+  doc["curr_temp_t"] = state;
+  doc["curr_temp_tpl"] = "{{value_json.current}}";
+  doc["fan_mode_cmd_t"] = acTopic(in.address, "fan/set");
+  doc["fan_mode_stat_t"] = state;
+  doc["fan_mode_stat_tpl"] = "{{value_json.fan}}";
+  doc["min_temp"] = nasa::kMinTarget / 10;
+  doc["max_temp"] = nasa::kMaxTarget / 10;
+  doc["temp_step"] = 1;
+  doc["avty_t"] = config.healthTopic;
+  JsonObject dev = doc["dev"].to<JsonObject>();
+  dev["ids"] = String("OnOfre-") + config.chipId;
+  dev["name"] = config.nodeId;
+  dev["mf"] = "OnOfre Portugal";
+  dev["sw"] = String(VERSION);
+  String payload;
+  serializeJson(doc, payload);
+  const String topic = String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/climate/" + unique + "/config";
+  publishOnMqtt(topic.c_str(), payload.c_str(), false);
+}
+
+void subscribeUnit(const nasa::Address &a)
+{
+  subscribeOnMqtt(acTopic(a, "mode/set").c_str());
+  subscribeOnMqtt(acTopic(a, "temperature/set").c_str());
+  subscribeOnMqtt(acTopic(a, "fan/set").c_str());
+}
+
+/** Tells the broker about units that are new or changed. */
+void publishClimate()
+{
+  if (!cfg.control || !mqttConnected())
+    return;
+  bool due = false;
+  for (size_t i = 0; i < indoorCount; i++)
+    due = due || (indoor[i].climate.known() && (indoor[i].dirty || !indoor[i].announced));
+  if (!due || !config.tryBeginFeatureAccess("nasa"))
+    return;
+  for (size_t i = 0; i < indoorCount; i++)
+  {
+    Indoor &in = indoor[i];
+    if (!in.climate.known())
+      continue;
+    if (!in.announced)
+    {
+      announce(in);
+      subscribeUnit(in.address);
+      in.announced = true;
+      in.dirty = true;
+    }
+    if (in.dirty)
+    {
+      JsonDocument doc;
+      climateJson(in, doc.to<JsonObject>());
+      String payload;
+      serializeJson(doc, payload);
+      if (publishOnMqtt(acTopic(in.address, "state").c_str(), payload.c_str(), true))
+        in.dirty = false;
+    }
+  }
+  config.endFeatureAccess();
+}
 } // namespace
+
+void samsungNasaMqttReset()
+{
+  // A new session knows nothing: announce, subscribe and publish again.
+  for (size_t i = 0; i < indoorCount; i++)
+    indoor[i].announced = false;
+}
+
+bool samsungNasaControlEnabled() { return cfg.enabled && cfg.control; }
+
+bool samsungNasaHandleMqtt(const char *topic, const char *payload)
+{
+  for (size_t i = 0; i < indoorCount; i++)
+  {
+    const nasa::Address a = indoor[i].address;
+    nasa::Command commands[nasa::kMaxRequestMessages];
+    size_t count = 0;
+    if (acTopic(a, "mode/set") == topic)
+      count = nasa::modeCommands(payload, commands);
+    else if (acTopic(a, "temperature/set") == topic)
+      count = nasa::targetCommands(atof(payload), commands);
+    else if (acTopic(a, "fan/set") == topic)
+      count = nasa::fanCommands(payload, commands);
+    else
+      continue;
+    enqueue(a, commands, count);
+    return true;
+  }
+  return false;
+}
+
+int samsungNasaCommand(JsonVariantConst json)
+{
+  nasa::Address to;
+  if (!parseAddress(json["unit"] | "", to))
+    return 2;
+  nasa::Command commands[nasa::kMaxRequestMessages];
+  size_t count = 0;
+  if (!json["mode"].isNull())
+    count += nasa::modeCommands(json["mode"] | "", commands);
+  if (!json["temperature"].isNull())
+    count += nasa::targetCommands(json["temperature"] | 0.0f, commands + count);
+  if (!json["fan"].isNull() && count < nasa::kMaxRequestMessages)
+    count += nasa::fanCommands(json["fan"] | "", commands + count);
+  return enqueue(to, commands, count) ? 0 : 3;
+}
 
 void samsungNasaSetup()
 {
@@ -324,9 +683,19 @@ void samsungNasaLoop()
   if (hasPending)
   {
     hasPending = false;
-    cfg = pending;
+    // A new name needs no restart of the bus.
+    const bool restart = pending.enabled != cfg.enabled || pending.control != cfg.control ||
+                         pending.rx != cfg.rx || pending.idle != cfg.idle;
+    {
+      std::lock_guard<std::mutex> guard(lock);
+      cfg = pending;
+      if (restart)
+        queueCount = 0;
+    }
     save();
-    start();
+    if (restart)
+      start();
+    samsungNasaMqttReset(); // Home Assistant takes the names from the announcement
   }
   if (!listening)
     return;
@@ -338,25 +707,39 @@ void samsungNasaLoop()
     if (c < 0)
       break;
     bytes++;
+    lastByteMs = now;
     handle(framer.push(static_cast<uint8_t>(c)), now);
   }
+  transmit(now);
+  publishClimate();
 }
 
 int samsungNasaQueueConfig(JsonVariantConst json)
 {
-  Cfg c = cfg;
+  Cfg c = hasPending ? pending : cfg;
   if (!json["enabled"].isNull())
     c.enabled = json["enabled"].as<bool>();
+  if (!json["control"].isNull())
+    c.control = json["control"].as<bool>();
   if (!json["rx"].isNull())
     c.rx = json["rx"].as<int>();
   if (!json["idle"].isNull())
     c.idle = json["idle"].as<int>();
+  if (!json["name"].isNull())
+  {
+    nasa::Address unit;
+    if (!parseAddress(json["name"]["unit"] | "", unit) || unit.cls != nasa::kClassIndoor ||
+        !setName(c, unit.channel, unit.addr, json["name"]["text"] | ""))
+      return 2;
+  }
   if (c.rx >= 0 && !pinOk(c.rx))
     return 2;
   if (c.idle >= 0 && !pinOk(c.idle))
     return 2;
   if (c.rx >= 0 && c.rx == c.idle)
     return 5;
+  if (c.control && c.idle < 0)
+    return 2;
   for (int p : {static_cast<int>(c.rx), static_cast<int>(c.idle)})
   {
     if (p < 0 || p == cfg.rx || p == cfg.idle)
@@ -386,7 +769,8 @@ void samsungNasaStateJson(JsonVariant root)
   root["listening"] = listening;
   if (!listening)
     root["reason"] = stopReason;
-  root["line"] = "9600 8E1, so escuta";
+  root["control"] = cfg.control;
+  root["line"] = cfg.control ? "9600 8E1, escuta e comandos" : "9600 8E1, so escuta";
 
   std::lock_guard<std::mutex> guard(lock);
   root["bytes"] = bytes;
@@ -396,6 +780,23 @@ void samsungNasaStateJson(JsonVariant root)
   for (size_t i = 1; i < sizeof(errors) / sizeof(errors[0]); i++)
     if (errors[i])
       err[nasa::parseName(static_cast<nasa::Parse>(i))] = errors[i];
+
+  root["sent"] = sent;
+  root["acked"] = acked;
+  root["unanswered"] = unanswered;
+  if (meter.power >= 0)
+    root["outdoor"]["power"] = meter.power;
+  if (meter.energy >= 0)
+    root["outdoor"]["energy"] = meter.energy;
+  JsonArray climate = root["climate"].to<JsonArray>();
+  for (size_t i = 0; i < indoorCount; i++)
+  {
+    JsonObject o = climate.add<JsonObject>();
+    o["unit"] = hex(indoor[i].address);
+    o["name"] = unitName(indoor[i].address);
+    if (indoor[i].climate.known())
+      climateJson(indoor[i], o);
+  }
 
   JsonArray u = root["units"].to<JsonArray>();
   for (size_t i = 0; i < unitCount; i++)

@@ -1,4 +1,5 @@
 #include "Features.h"
+#include "SamsungNasaBus.h"
 #include "HomeAssistantMqttDiscovery.h"
 #include "Mqtt.h"
 #include "ConfigOnofre.h"
@@ -216,12 +217,12 @@ void removeDeyeFromHomeAssistant(const Sensor &s)
 
 #ifdef WITH_TANK_LEVEL
 // The tank's fill in percent, beside a level meter's distance: announced while
-// both distances are set, taken away (an empty config) once they are not.
+// it is a TANK with both distances set, taken away (an empty config) otherwise.
 // `object` is the distance entity just announced; it is changed here.
 static void announceTankLevel(Sensor &s, JsonObject object, const String &uniqueId)
 {
   const String topic = String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + F("/sensor/level") + uniqueId + F("/config");
-  if (!s.levelCalibrated())
+  if (!s.levelShown())
   {
     publishOnMqtt(topic.c_str(), "", false);
     return;
@@ -1075,6 +1076,9 @@ void initHomeAssistantDiscovery()
   createHaIrrigation();
   publishIrrigationHomeAssistantState();
   ledStripDiscovery();
+#if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
+  samsungNasaMqttReset();
+#endif
 #if defined(ESP32) && defined(BOILER_SUPPORT)
   boilerDiscovery();
 #endif

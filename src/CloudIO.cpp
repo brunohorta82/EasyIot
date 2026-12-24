@@ -1,3 +1,4 @@
+#include "Features.h"
 #include "RestartReport.h"
 #include "CloudIO.h"
 #include "LedStrip.h"
@@ -103,21 +104,21 @@ std::atomic<uint32_t> overflowedCloudCommandCount{0};
 CloudMqttTransportEvent cloudMqttTransportEvent = CloudMqttTransportEvent::NONE;
 bool cloudMqttConnectedState = false;
 bool cloudIOWatchdogDue = false;
-uint32_t rejectedCloudCommandCount = 0;
-uint32_t overflowedCloudCommandCount = 0;
+// Taken and zeroed every loop pass; 16 bits, as static RAM is scarce here.
+uint16_t rejectedCloudCommandCount = 0;
+uint16_t overflowedCloudCommandCount = 0;
 #endif
 
 // The telemetry is the one QoS 1 message on the cloud link, so the broker's
-// PUBACK says the link still delivers. The callback runs on the network task
+// PUBACK says the link still delivers. On the ESP32 the callback runs on the network task
 // and only records the id; the main loop compares it (serviceCloudIOWatchdog).
 cloudtelemetry::AckWatch cloudTelemetryAck;
 #ifdef ESP32
 std::atomic<uint16_t> cloudPublishAckId{0};
 #else
-volatile uint16_t cloudPublishAckId = 0;
 // The ESP8266 core keeps no low-water mark of the heap: this is the lowest the
-// watchdog saw, sampled once a minute.
-uint32_t cloudTelemetryMinFreeHeap = 0;
+// watchdog saw, sampled once a minute. 80 KB at most, kept in 4-byte words.
+uint16_t cloudTelemetryMinFreeHeapWords = 0;
 #endif
 
 void signalCloudMqttTransportEvent(CloudMqttTransportEvent event, bool connected)
@@ -535,20 +536,26 @@ void onMqttPublishAck(uint16_t packetId)
 #ifdef ESP32
   cloudPublishAckId.store(packetId, std::memory_order_release);
 #else
-  cloudPublishAckId = packetId;
+  // The ESP8266 runs this between turns of the main loop, never inside one.
+  cloudTelemetryAck.acked(packetId);
 #endif
 }
 
+#ifdef ESP32
 static uint16_t takeCloudPublishAckId()
 {
-#ifdef ESP32
   return cloudPublishAckId.exchange(0, std::memory_order_acq_rel);
-#else
-  const uint16_t id = cloudPublishAckId;
-  cloudPublishAckId = 0;
-  return id;
-#endif
 }
+#endif
+
+#ifdef ESP8266
+static void noteCloudTelemetryFreeHeap(uint32_t freeHeap)
+{
+  const uint16_t words = static_cast<uint16_t>(freeHeap / 4);
+  if (cloudTelemetryMinFreeHeapWords == 0 || words < cloudTelemetryMinFreeHeapWords)
+    cloudTelemetryMinFreeHeapWords = words;
+}
+#endif
 
 /** Features configured on the board. The caller holds the feature lease. */
 static int cloudFeatureCountLocked()
@@ -583,9 +590,8 @@ static void publishCloudTelemetry(int features)
   sample.ip = ip;
   sample.freeHeap = ESP.getFreeHeap();
 #ifdef ESP8266
-  if (cloudTelemetryMinFreeHeap == 0 || sample.freeHeap < cloudTelemetryMinFreeHeap)
-    cloudTelemetryMinFreeHeap = sample.freeHeap;
-  sample.minFreeHeap = cloudTelemetryMinFreeHeap;
+  noteCloudTelemetryFreeHeap(sample.freeHeap);
+  sample.minFreeHeap = cloudTelemetryMinFreeHeapWords * 4UL;
 #else
   sample.minFreeHeap = ESP.getMinFreeHeap();
 #endif
@@ -905,6 +911,16 @@ void drainCloudIOCommands()
           ConfigUpdateResult::PERSISTENCE_FAILED)
         config.reportControlPersistenceFailure(StateOrigin::CLOUDIO, command.payload);
     }
+#ifdef WITH_TANK_LEVEL
+    else if (strncmp(command.payload, "LEVEL_CONFIG:", 13) == 0)
+    {
+      // LEVEL_CONFIG:<uniqueId>:<TANK|DISTANCE>:<emptyCm>:<fullCm>, sent by
+      // the apps through the cloud. Builds without level meters ignore it.
+      if (config.setLevelConfig(command.payload + 13) ==
+          ConfigUpdateResult::PERSISTENCE_FAILED)
+        config.reportControlPersistenceFailure(StateOrigin::CLOUDIO, command.payload);
+    }
+#endif
   }
   else if (strcmp(command.topic, config.cloudIOIrrigationWriteTopic()) == 0)
   {
@@ -978,13 +994,11 @@ void serviceCloudIOWatchdog()
     return;
   }
 #ifdef ESP8266
-  {
-    const uint32_t freeHeap = ESP.getFreeHeap();
-    if (cloudTelemetryMinFreeHeap == 0 || freeHeap < cloudTelemetryMinFreeHeap)
-      cloudTelemetryMinFreeHeap = freeHeap;
-  }
+  noteCloudTelemetryFreeHeap(ESP.getFreeHeap());
 #endif
+#ifdef ESP32
   cloudTelemetryAck.acked(takeCloudPublishAckId());
+#endif
   if (cloudIOConnected())
   {
     // A session the board believes is up can stop delivering: the presence

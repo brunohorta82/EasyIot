@@ -633,6 +633,28 @@ function sensorText(state, driver) {
   return bits.length ? bits.join(" · ") : "—";
 }
 
+/* A level meter (TOFSense, SEN0676) is a «Tanque» or a «Distância». The
+   firmware always sends the mode; the fallback mirrors its default for a
+   configuration saved before the mode existed: calibrated means a tank. */
+const LEVEL_DRIVERS = ["TOFSENSE", "SEN0676"];
+const isLevelMeter = (f) => LEVEL_DRIVERS.indexOf(f.driver) >= 0;
+function levelModeOf(f) {
+  if (f.levelMode === "TANK" || f.levelMode === "DISTANCE") return f.levelMode;
+  const e = Number(f.levelEmptyCm), u = Number(f.levelFullCm);
+  const ok = (x) => x > 0 && x <= 5000;
+  return ok(e) && ok(u) && Math.abs(e - u) >= 1 ? "TANK" : "DISTANCE";
+}
+
+/* A tank shows its fill big and the distance small; a distance only the cm. */
+function levelHtml(f, state) {
+  const o = parseState(state);
+  if (!o) return esc(sensorText(state, f.driver));
+  const cm = o.distance != null && isFinite(Number(o.distance)) ? Math.round(Number(o.distance)) + " cm" : "";
+  if (levelModeOf(f) === "TANK" && o.level != null && isFinite(Number(o.level)))
+    return Math.round(Number(o.level)) + "<small>%</small>" + (cm ? '<small class="lvl-cm">' + cm + "</small>" : "");
+  return cm ? esc(cm) : esc(sensorText(state, f.driver));
+}
+
 /* Numeric readings deserve the width; binary states do not. */
 const MEASURE_DRIVERS = ["LTR303", "HCSR04", "LD2410", "LD2420", "LD2412", "TMF882X", "LDC1612", "TOFSENSE", "SEN0676"];
 
@@ -1281,13 +1303,13 @@ const NAV = [["dashboard", "Início", "i-home"], ["features", "Funções", "i-gr
   ["wifi", "Wi-Fi", "i-wifi"], ["mqtt", "MQTT", "i-link"], ["sistema", "Sistema", "i-cpu"]];
 const FLAVORS = {
   led: ["Fita LED", "i-strip"], boiler: ["Caldeira", "i-flame"], thermostat: ["Clima", "i-temp"],
-  irrigation: ["Rega", "i-drop"], deye: ["Inversor", "i-sun"], motor: ["Motor", "i-gate"],
+  irrigation: ["Rega", "i-drop"], deye: ["Inversor", "i-sun"], motor: ["Motor", "i-gate"], ac: ["Ar condicionado", "i-snow"],
 };
 /* Flavor screens this build of the panel carries, and the /js/ file each one
    lives in (after flavor-base.js, the shared helpers and styles). The firmware
    only routes the files its build needs; a flavor without a file shows the
    generic Início under the flavor's name. */
-const FLAVOR_FILES = { led: "flavor-led", boiler: "flavor-heat", thermostat: "flavor-heat", irrigation: "flavor-irrigation", deye: "flavor-deye", motor: "flavor-motor" };
+const FLAVOR_FILES = { led: "flavor-led", boiler: "flavor-heat", thermostat: "flavor-heat", irrigation: "flavor-irrigation", deye: "flavor-deye", motor: "flavor-motor", ac: "flavor-ac" };
 function loadFlavor(name) {
   // The strip and the boiler reuse the assistant's pin and KNX helpers.
   // The motor screen carries its own styles and helpers: no flavor-base.
@@ -1334,9 +1356,21 @@ function navItems() {
   return items;
 }
 function currentKey() { return screen === "flavor" ? "f:" + activeFlavor : screen; }
+/* A newer firmware is published for this board. */
+function updateAvailable() { return Boolean(fwLatest) && isNewer(fwLatest, config.firmware); }
+function updateChip() {
+  return updateAvailable()
+    ? '<a class="chip ac" href="#/sistema"><i class="dot"></i>' + esc(fwLatest) + " disponível</a>" : "";
+}
+/* Flavor screens stand in for Início, so their headers carry the notice too.
+   The slot is filled on render and refreshed once the version check answers. */
+function updateSlot() { return '<span class="upd-slot">' + updateChip() + "</span>"; }
+const UPDATE_DOT = '<i class="udot" aria-label="atualização disponível"></i>';
 function navLink(it, cur, err) {
+  const dot = err ? '<i class="edot" aria-label="com erro"></i>'
+    : it.key === "sistema" && updateAvailable() ? UPDATE_DOT : "";
   return '<a href="' + it.href + '"' + (it.key === cur ? ' aria-current="page"' : "") + ">" + ic(it.icon) +
-    "<span>" + esc(it.label) + "</span>" + (err ? '<i class="edot" aria-label="com erro"></i>' : "") + "</a>";
+    "<span>" + esc(it.label) + "</span>" + dot + "</a>";
 }
 function flavorError(f) { return !!(EIOT.flavorErrors && EIOT.flavorErrors[f]); }
 function renderNav() {
@@ -1361,7 +1395,8 @@ function renderNav() {
   tab.className = "tabbar t6";
   tab.innerHTML = bar.map((i) => navLink(i, cur, i.flavor && flavorError(i.flavor))).join("") +
     (more.length ? '<button type="button" data-more' + (moreOn ? ' aria-current="page"' : "") + ">" + ic("i-more") +
-      "<span>Mais</span>" + (moreErr ? '<i class="edot" aria-label="com erro"></i>' : "") + "</button>" : "");
+      "<span>Mais</span>" + (moreErr ? '<i class="edot" aria-label="com erro"></i>'
+        : updateAvailable() && more.some((i) => i.key === "sistema") ? UPDATE_DOT : "") + "</button>" : "");
   $("nav-more").innerHTML = more.map((i) => navLink(i, cur, i.flavor && flavorError(i.flavor))).join("");
 }
 function parseRoute() {
@@ -1497,7 +1532,7 @@ function renderChips() {
     '<i class="dot"></i>' + txt + (href ? "</a>" : "</span>");
   let h = chip(!mq ? "" : config.mqttConnected ? "ok" : "bad", "MQTT", "#/mqtt");
   h += chip(!config.cloudConfigured ? "" : config.cloudConnected ? "ok" : "bad", "Cloud");
-  if (fwLatest && isNewer(fwLatest, config.firmware)) h += '<a class="chip ac" href="#/sistema">' + esc(fwLatest) + " disponível</a>";
+  h += updateChip();
   $("hv-chips").innerHTML = h;
 }
 function setMqttPill(on) {
@@ -1565,7 +1600,8 @@ function sensorTile(f) {
   if (isEnergy(f)) return asTile(energyCard(f));
   if (isClimate(f)) return asTile(climateCard(f, true));
   return '<div class="tile sx lg sens' + (MEASURE_DRIVERS.indexOf(f.driver) >= 0 ? " wide" : "") + '"><h4>' + ic(sensIc(f)) + esc(f.name) +
-    '</h4><div class="fval" id="sv-' + esc(f.id) + '">' + esc(sensorText(f.state, f.driver)) + "</div></div>";
+    '</h4><div class="fval" id="sv-' + esc(f.id) + '">' +
+    (isLevelMeter(f) ? levelHtml(f, f.state) : esc(sensorText(f.state, f.driver))) + "</div></div>";
 }
 function renderOverview() {
   const feats = config.features || [];
@@ -1962,6 +1998,8 @@ async function checkForUpdate() {
     $("fw").classList.remove("hot");
   }
   renderChips();
+  renderNav();
+  document.querySelectorAll(".upd-slot").forEach((el) => { el.innerHTML = updateChip(); });
 }
 
 /* ---------------- live updates ---------------- */
@@ -2046,7 +2084,8 @@ function wireFeatureEvents() {
           if (card) card.outerHTML = asTile(climateCard(current, false));
         } else {
           const el = $("sv-" + current.id);
-          if (el) el.textContent = sensorText(e.data, current.driver);
+          if (el && isLevelMeter(current)) el.innerHTML = levelHtml(current, e.data);
+          else if (el) el.textContent = sensorText(e.data, current.driver);
         }
         // A flavor screen may want the same events (e.g. a Deye feature).
         const mod = mountedFlavor && EIOT.flavors[mountedFlavor];
