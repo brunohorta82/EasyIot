@@ -108,6 +108,7 @@ struct DeyeEntity
   const char *deviceClass;
   const char *stateClass;
   uint8_t minPhases; // 3: three-phase map only (L3, internal CT, UPS)
+  bool gen;          // GEN port: announced once the inverter shows it in use
 };
 const char *const kW = "W";
 const char *const kWh = "kWh";
@@ -171,6 +172,17 @@ const DeyeEntity deyeEntities[] = {
     {"load_l1_power", "detail.loadP[0]", "Load L1 Power", kW, kPower, kMeasurement, 1},
     {"load_l2_power", "detail.loadP[1]", "Load L2 Power", kW, kPower, kMeasurement, 2},
     {"load_l3_power", "detail.loadP[2]", "Load L3 Power", kW, kPower, kMeasurement, 3},
+    // The GEN port, only for an inverter that uses it (Sensor::deyeGenSeen).
+    // A message without these keys (the optional read failed) reads unknown.
+    {"daily_gen_energy", "detail.today[6]", "Daily Gen Energy", kWh, kEnergy, kIncreasing, 1, true},
+    {"total_gen_energy", "detail.total[6]", "Total Gen Energy", kWh, kEnergy, kIncreasing, 1, true},
+    {"gen_power", "detail.genW", "Gen Power", kW, kPower, kMeasurement, 1, true},
+    {"gen_l1_voltage", "detail.genV[0]", "Gen L1 Voltage", kV, kVoltage, kMeasurement, 1, true},
+    {"gen_l2_voltage", "detail.genV[1]", "Gen L2 Voltage", kV, kVoltage, kMeasurement, 3, true},
+    {"gen_l3_voltage", "detail.genV[2]", "Gen L3 Voltage", kV, kVoltage, kMeasurement, 3, true},
+    {"gen_l1_power", "detail.genP[0]", "Gen L1 Power", kW, kPower, kMeasurement, 3, true},
+    {"gen_l2_power", "detail.genP[1]", "Gen L2 Power", kW, kPower, kMeasurement, 3, true},
+    {"gen_l3_power", "detail.genP[2]", "Gen L3 Power", kW, kPower, kMeasurement, 3, true},
     {"pv1_power", "detail.pvP[0]", "PV1 Power", kW, kPower, kMeasurement, 1},
     {"pv2_power", "detail.pvP[1]", "PV2 Power", kW, kPower, kMeasurement, 1},
     {"pv3_power", "detail.pvP[2]", "PV3 Power", kW, kPower, kMeasurement, 1},
@@ -189,10 +201,12 @@ struct DeyeFlag
   const char *key;
   const char *label;
   const char *deviceClass;
+  bool gen; // as DeyeEntity::gen
 };
 const DeyeFlag deyeFlags[] = {
     {"gridStop", "Grid Stop", "problem"},
     {"gridRelay", "Grid Relay", "power"},
+    {"genRelay", "Gen Relay", "power", true},
 };
 
 uint8_t deyePhases(const Sensor &s)
@@ -953,7 +967,7 @@ void addToHomeAssistant(Sensor &s)
     object["exp_aft"] = expireSeconds < 300ul ? 300ul : expireSeconds;
     for (const auto &entity : deyeEntities)
     {
-      if (entity.minPhases > phases)
+      if (entity.minPhases > phases || (entity.gen && !s.deyeGenSeen))
         continue;
       object["name"] = String(s.name) + " " + entity.label;
       object["uniq_id"] = String(entity.id) + uniqueId;
@@ -966,7 +980,19 @@ void addToHomeAssistant(Sensor &s)
         object["dev_cla"] = entity.deviceClass;
       if (entity.stateClass != nullptr)
         object["stat_cla"] = entity.stateClass;
-      if (strncmp(entity.path, "detail.", 7) == 0)
+      if (entity.gen)
+      {
+        // A GEN key may be missing from a good message too (the optional read
+        // failed, or the port stopped showing): unknown, never a template error.
+        const String key(entity.path + 7);
+        const int bracket = key.indexOf('[');
+        if (bracket < 0)
+          object["val_tpl"] = String("{{ (value_json.detail | default({})).") + key + " | default('None') }}";
+        else
+          object["val_tpl"] = String("{{ ((value_json.detail | default({})).") + key.substring(0, bracket) +
+                              " | default([]))" + key.substring(bracket) + " | default('None') }}";
+      }
+      else if (strncmp(entity.path, "detail.", 7) == 0)
         // A failed poll carries no "detail": "None" makes the state unknown
         // instead of a template error on every such message.
         object["val_tpl"] = String("{{ value_json.") + entity.path +
@@ -985,6 +1011,8 @@ void addToHomeAssistant(Sensor &s)
     object.remove("stat_cla");
     for (const auto &flag : deyeFlags)
     {
+      if (flag.gen && !s.deyeGenSeen)
+        continue;
       object["name"] = String(s.name) + " " + flag.label;
       object["uniq_id"] = String(flag.key) + uniqueId;
       object["dev_cla"] = flag.deviceClass;

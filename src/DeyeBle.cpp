@@ -332,6 +332,9 @@ bool readBlock(const PollRequest &job, const solarman::RegisterBlock &block,
   return true;
 }
 
+// Spaces the retries of a GEN read that keeps failing (SolarmanV5.h).
+solarman::ReadBackoff genBackoff;
+
 void runPoll(const PollRequest &job, deye::PollResult &out)
 {
   memset(&out, 0, sizeof(out));
@@ -373,6 +376,10 @@ void runPoll(const PollRequest &job, deye::PollResult &out)
     offset += blocks[i].count;
   }
 
+  // Decoded here: the figures say whether the GEN port is worth one more
+  // request on a stick that is slow to answer each one.
+  const bool decoded = solarman::decodeDeye(job.model, registers, offset, out.reading);
+
   // Run state, relay and alarm/fault words, then the serial number when asked
   // for: a best effort that never fails the poll.
   deye::PollResult ignored; // scratch for the failure text
@@ -395,17 +402,40 @@ void runPoll(const PollRequest &job, deye::PollResult &out)
       solarman::decodeDeyeSerial(serial, solarman::kDeyeSerialBlock.count, out.inverterSerial);
   }
 
+  out.hasInverterState = decoded && statusOk &&
+                         solarman::decodeDeyeStatus(job.model, statusRegisters, statusOffset,
+                                                    out.inverterState);
+  // The GEN port's own registers, only while it is in use (SolarmanV5.h).
+  bool genOk = true;
+  if (decoded && statusOk && serialOk &&
+      solarman::deyeWantsGen(job.model, out.reading.detail,
+                             out.hasInverterState ? &out.inverterState : nullptr) &&
+      genBackoff.due())
+  {
+    uint16_t genRegisters[solarman::kMaxDeyeGenRegisters];
+    const solarman::RegisterBlock *genBlocks = solarman::deyeGenBlocks(job.model, blockCount);
+    size_t genOffset = 0;
+    for (size_t i = 0; genOk && i < blockCount; i++)
+    {
+      genOk = genOffset + genBlocks[i].count <= solarman::kMaxDeyeGenRegisters &&
+              readBlock(job, genBlocks[i], genRegisters + genOffset, ignored);
+      genOffset += genBlocks[i].count;
+    }
+    genBackoff.result(genOk);
+    if (genOk)
+      solarman::decodeDeyeGen(job.model, genRegisters, genOffset, out.reading.detail,
+                              out.inverterState);
+  }
+
   // Read and disconnect: hand the stick back to the Deye cloud and app.
-  if (!job.keepConnected || !statusOk || !serialOk)
+  if (!job.keepConnected || !statusOk || !serialOk || !genOk)
     disconnectLogger();
 
-  if (!solarman::decodeDeye(job.model, registers, offset, out.reading))
+  if (!decoded)
   {
     setStatus(out, "mapa de registos inválido");
     return;
   }
-  out.hasInverterState = statusOk && solarman::decodeDeyeStatus(job.model, statusRegisters,
-                                                                statusOffset, out.inverterState);
   out.ok = true;
   setStatus(out, "OK");
 }

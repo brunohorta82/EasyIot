@@ -4,6 +4,11 @@
 #include "HomeAssistantMqttDiscovery.h"
 #include <cstdlib>
 #include <memory>
+#ifdef ESP32
+#include <atomic>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+#endif
 #include <DNSServer.h>
 #include "AsyncJson.h"
 #include <ESPAsyncWebServer.h>
@@ -2558,15 +2563,108 @@ void setupWebPanel()
   panelHandlersConfigured = true;
 }
 
+#ifdef ESP32
+// Panel events on the ESP32 are queued and sent from the main loop. Features
+// publish from their own task (Features-Task), and AsyncEventSource is not
+// safe to call from two tasks at once: a contributor's Deye board restarted
+// (Panic) with the panel open. What the panel needs is each feature's latest
+// state, so an event waiting for the same topic is replaced, not added.
+namespace
+{
+constexpr size_t kSseQueueCapacity = 12;
+// Under this much free heap, or with this many packets already waiting on the
+// clients, the event is dropped rather than sent: the panel misses a refresh,
+// the board keeps its memory for MQTT and the features.
+constexpr uint32_t kMinFreeHeapForSse = 16384;
+constexpr size_t kMaxSseAvgPacketsWaiting = 6;
+
+struct PendingSseEvent
+{
+  String topic;
+  String payload;
+};
+
+// Created before the scheduler runs anything of ours (static initialisation),
+// so no two tasks can race to create it.
+SemaphoreHandle_t sseQueueMutex = xSemaphoreCreateMutex();
+PendingSseEvent sseQueue[kSseQueueCapacity];
+size_t sseCount = 0;
+std::atomic<bool> sseHasClients{false};
+std::atomic<uint32_t> sseDropped{0};
+
+bool lockSseQueue()
+{
+  return sseQueueMutex != nullptr && xSemaphoreTake(sseQueueMutex, pdMS_TO_TICKS(20)) == pdTRUE;
+}
+} // namespace
+
+uint32_t serverEventsDropped() { return sseDropped.load(std::memory_order_relaxed); }
+#endif
+
 void sendToServerEvents(String topic, String payload)
 {
+#ifdef ESP32
+  if (!sseHasClients.load(std::memory_order_acquire))
+    return;
+  if (!lockSseQueue())
+  {
+    sseDropped++;
+    return;
+  }
+  size_t slot = sseCount;
+  for (size_t i = 0; i < sseCount; i++)
+    if (sseQueue[i].topic == topic)
+      slot = i;
+  if (slot == kSseQueueCapacity)
+  {
+    // Full of other topics: the oldest goes.
+    for (size_t i = 1; i < sseCount; i++)
+      sseQueue[i - 1] = std::move(sseQueue[i]);
+    slot = --sseCount;
+    sseDropped++;
+  }
+  if (slot == sseCount)
+  {
+    sseQueue[slot].topic = std::move(topic);
+    sseCount++;
+  }
+  sseQueue[slot].payload = std::move(payload);
+  xSemaphoreGive(sseQueueMutex);
+#else
   if (events.count() > 0)
     events.send(payload.c_str(), topic.c_str(), millis());
+#endif
 }
 
 void webserverServicesLoop()
 {
 #ifdef ESP32
+  sseHasClients.store(events.count() > 0, std::memory_order_release);
+  for (;;)
+  {
+    PendingSseEvent pending;
+    if (!lockSseQueue())
+      break;
+    const bool hasPending = sseCount > 0;
+    if (hasPending)
+    {
+      pending = std::move(sseQueue[0]);
+      for (size_t i = 1; i < sseCount; i++)
+        sseQueue[i - 1] = std::move(sseQueue[i]);
+      sseCount--;
+    }
+    xSemaphoreGive(sseQueueMutex);
+    if (!hasPending)
+      break;
+    if (events.count() == 0)
+      continue;
+    if (ESP.getFreeHeap() < kMinFreeHeapForSse || events.avgPacketsWaiting() >= kMaxSseAvgPacketsWaiting)
+    {
+      sseDropped++;
+      continue;
+    }
+    events.send(pending.payload.c_str(), pending.topic.c_str(), millis());
+  }
   if (WiFi.getMode() == WIFI_MODE_APSTA || WiFi.getMode() == WIFI_MODE_AP)
 #endif
 #ifdef ESP8266

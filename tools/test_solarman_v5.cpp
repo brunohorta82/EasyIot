@@ -614,7 +614,123 @@ static void testStatusMap(DeyeModel model, uint16_t runState, uint16_t alarm,
     regs[at] = c.word;
     CHECK(decodeDeyeStatus(model, regs.data(), regs.size(), st));
     CHECK(st.gridRelay == (single ? c.singlePhase : c.threePhase));
+    // GEN relay: bit 3 of the same word on the 3P; not in these blocks on the 1P.
+    CHECK(st.hasGenRelay == !single);
+    CHECK(st.genRelay == (!single && (c.word & 8) != 0));
   }
+}
+
+// The GEN port: nothing of it reaches an inverter that never used it, and
+// its own registers are a separate, optional read.
+static void testGenPort()
+{
+  // The main maps: no extra block for anybody, every block one BLE request,
+  // and nothing the reference maps leave undefined (1P 93 and 94).
+  size_t n = 0;
+  const RegisterBlock *blocks = deyeBlocks(DeyeModel::THREE_PHASE, n);
+  CHECK(n == 9);
+  CHECK(deyeRegisterCount(DeyeModel::THREE_PHASE) <= kMaxDeyeRegisters);
+  blocks = deyeBlocks(DeyeModel::SINGLE_PHASE, n);
+  CHECK(n == 6);
+  for (size_t b = 0; b < n; b++)
+    for (uint16_t undefined : {93, 94})
+      CHECK(!(undefined >= blocks[b].start && undefined < blocks[b].start + blocks[b].count));
+
+  for (DeyeModel model : {DeyeModel::THREE_PHASE, DeyeModel::SINGLE_PHASE})
+  {
+    const bool single = model == DeyeModel::SINGLE_PHASE;
+    std::vector<uint16_t> regs;
+    fillWithAddresses(model, regs);
+    DeyeReading r;
+    CHECK(decodeDeye(model, regs.data(), regs.size(), r));
+    // Every register holds its address: the GEN counters are not zero.
+    CHECK(r.detail.hasGen && !r.detail.hasGenExtras);
+    CHECK(r.detail.genPhases == (single ? 1 : 3));
+    CHECK(deyeWantsGen(model, r.detail, nullptr));
+    if (single)
+    {
+      CHECK(near(r.detail.total[COUNTER_GEN], (92 | (95 << 16)) / 10.0));
+      CHECK(near(r.detail.genVoltage[0], 181 / 10.0));
+      CHECK(r.detail.genPowerTotal == 166);
+    }
+    else
+    {
+      CHECK(near(r.detail.today[COUNTER_GEN], 0x0218 / 10.0));
+      CHECK(near(r.detail.total[COUNTER_GEN], (0x0219 | (0x021A << 16)) / 10.0));
+    }
+
+    // An unused port: counters and power at zero, whatever the voltage says.
+    for (uint16_t address : {0x0218, 0x0219, 0x021A, 92, 95, 166})
+      for (auto &v : regs)
+        if (v == address)
+          v = 0;
+    CHECK(decodeDeye(model, regs.data(), regs.size(), r));
+    CHECK(!r.detail.hasGen);
+    CHECK(!deyeWantsGen(model, r.detail, nullptr));
+    DeyeStatus st;
+    memset(&st, 0, sizeof(st));
+    CHECK(!deyeWantsGen(model, r.detail, &st));
+    // 3P: the relay closes before any energy is counted.
+    st.hasGenRelay = true;
+    st.genRelay = true;
+    CHECK(deyeWantsGen(model, r.detail, &st) == !single);
+
+    // The optional read.
+    size_t genBlockCount = 0;
+    const RegisterBlock *gen = deyeGenBlocks(model, genBlockCount);
+    std::vector<uint16_t> genRegs;
+    for (size_t b = 0; b < genBlockCount; b++)
+    {
+      CHECK(gen[b].count <= 14);
+      for (uint16_t i = 0; i < gen[b].count; i++)
+        genRegs.push_back(static_cast<uint16_t>(gen[b].start + i));
+    }
+    CHECK(genRegs.size() == deyeGenRegisterCount(model));
+    CHECK(genRegs.size() <= kMaxDeyeGenRegisters);
+    memset(&st, 0, sizeof(st));
+    CHECK(!decodeDeyeGen(model, genRegs.data(), genRegs.size() - 1, r.detail, st));
+    CHECK(!r.detail.hasGen);
+    CHECK(decodeDeyeGen(model, genRegs.data(), genRegs.size(), r.detail, st));
+    CHECK(r.detail.hasGen && r.detail.hasGenExtras);
+    if (single)
+    {
+      CHECK(near(r.detail.today[COUNTER_GEN], 62 / 10.0));
+      CHECK(st.hasGenRelay && !st.genRelay); // 195 = 0x00C3: bit 8 clear
+      genRegs.back() = 0x0100;
+      CHECK(decodeDeyeGen(model, genRegs.data(), genRegs.size(), r.detail, st));
+      CHECK(st.genRelay);
+    }
+    else
+    {
+      for (int p = 0; p < 3; p++)
+      {
+        CHECK(near(r.detail.genVoltage[p], (0x0295 + p) / 10.0));
+        CHECK(r.detail.genPower[p] == 0x0298 + p);
+      }
+      CHECK(r.detail.genPowerTotal == 0x029B);
+      genRegs[6] = static_cast<uint16_t>(-900); // feeding a smart load
+      CHECK(decodeDeyeGen(model, genRegs.data(), genRegs.size(), r.detail, st));
+      CHECK(r.detail.genPowerTotal == -900);
+    }
+  }
+
+  // A read that keeps failing is tried three times, then left alone for 60 polls.
+  ReadBackoff backoff;
+  for (int i = 0; i < 2; i++)
+  {
+    CHECK(backoff.due());
+    backoff.result(false);
+  }
+  CHECK(backoff.due());
+  backoff.result(true); // a success in between starts the count again
+  for (int i = 0; i < 3; i++)
+  {
+    CHECK(backoff.due());
+    backoff.result(false);
+  }
+  for (int i = 0; i < ReadBackoff::kSkipPolls; i++)
+    CHECK(!backoff.due());
+  CHECK(backoff.due());
 }
 
 static void testFaultCodes()
@@ -685,6 +801,7 @@ int main()
   testSerial();
   testStatusMap(DeyeModel::THREE_PHASE, 0x01F4, 0x0229, 0x0228);
   testStatusMap(DeyeModel::SINGLE_PHASE, 59, 101, 194);
+  testGenPort();
   testFaultCodes();
   testModelText();
   if (failures)

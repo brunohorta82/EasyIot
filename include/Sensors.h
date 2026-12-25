@@ -614,6 +614,9 @@ public:
   bool deyeLastFailed = false;
   // Failed polls in a row; 0 after a good one. errorCounter only ever grows.
   uint16_t deyeFailStreak = 0;
+  /** A poll since boot showed the GEN port in use: Home Assistant gets its
+   *  entities then, and an inverter that never used the port never does. */
+  bool deyeGenSeen = false;
   /** The inverter's serial number, read once (DEYE_SOLARMAN and DEYE_BLE),
    *  so the cloud can attach this board to the inverter it already knows. */
   char deyeInverterSerial[11] = {0};

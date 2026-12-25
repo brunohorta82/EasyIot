@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.302] - 2026-12-25
+
+### Added
+- Deye inverters (1P and 3P, over Wi-Fi and Bluetooth): the GEN port. Energy today and in total, power, voltage (per phase on the 3P) and the port's relay, in the MQTT message (`detail.today[6]`, `detail.total[6]`, `detail.genW`, `detail.genV`, `detail.genP`, `genRelay`), in Home Assistant and on the local panel's «Inversor» screen. Based on a community contribution.
+- Only an inverter that uses the port gets any of it: one whose GEN counters are zero and whose GEN relay is open publishes the same message, the same Home Assistant entities and reads the same number of registers as before. The port's own registers (3P 0x0295..0x029B; 1P 62 and 195) are an extra, optional read made only while the port is in use; if it keeps failing it is retried once every 60 polls.
+- `/config` on the ESP32: `featStack` (bytes of the features task's stack never used) and `sseDropped` (panel events not delivered since boot).
+
+### Changed
+- ESP32: the panel's live events are queued and sent from the main loop instead of from the features task, with the newest state per function kept when several wait. Sending them from two tasks could restart the board (Panic) with the panel open.
+- ESP32: the features task's stack goes from 4048 to 8192 bytes.
+- Deye 1P register map: block 90..97 became 90..92 and 95..97, and 167..193 became 166..193 (same number of requests).
+
+### Para testers
+- Inversores Deye com alguma coisa ligada à porta GEN (gerador, carga inteligente ou microinversores): no painel local, ecrã «Inversor», aparece o cartão «Porta GEN» com tensão, potência e o estado do relé, e a linha «Porta GEN» nos contadores de hoje e de sempre. No Home Assistant aparecem as entidades «Gen …». Digam se os valores batem com os do ecrã do inversor ou da app da Deye, sobretudo nos monofásicos, que não foram testados em bancada.
+- Inversores Deye sem nada na porta GEN: não deve mudar nada, nem no painel nem no Home Assistant.
+- Quem tinha a placa a reiniciar com o painel local aberto: digam se deixou de acontecer.
+
 ## [9.301] - 2026-12-24
 
 ### Added
