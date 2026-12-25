@@ -3321,6 +3321,12 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
     // Diagnostics for the local panel. Deliberately not sent to the cloud sync,
     // which has no use for them and is posted far more often.
     root[F("freeHeap")] = ESP.getFreeHeap();
+#ifdef ESP32
+    // Bytes of the features task's stack never used, and panel events dropped
+    // (queue full, or no memory to send them) since boot.
+    root[F("featStack")] = featuresTaskStackLeft();
+    root[F("sseDropped")] = serverEventsDropped();
+#endif
 #ifdef ESP8266
     root[F("heapFrag")] = ESP.getHeapFragmentation();
     root[F("maxFreeBlock")] = ESP.getMaxFreeBlockSize();

@@ -4,7 +4,9 @@
    good reading stays on screen, dated. */
 let dyEl = null;
 const dyGood = {};    // feature id -> { o: last reading with figures, at: ms }
-const DY_COUNTERS = ["Produção", "Consumo", "Comprada", "Injetada", "Bateria carga", "Bateria descarga"];
+// "Porta GEN" only comes from an inverter that uses the port: the firmware
+// then sends a seventh counter.
+const DY_COUNTERS = ["Produção", "Consumo", "Comprada", "Injetada", "Bateria carga", "Bateria descarga", "Porta GEN"];
 
 function dyFeatures() { return (config.features || []).filter(isDeye); }
 function dyAgo(ms) {
@@ -53,27 +55,37 @@ function dyScreen(f) {
   if (stopped && !bad) h += fxNote("warn", "O inversor diz que está " + esc(run), "O consumo e a rede a zero não são medições." +
     (Array.isArray(o.faults) && o.faults.length ? " Falhas: " + o.faults.map((c) => "F" + (c < 10 ? "0" : "") + c).join(", ") + "." : ""));
   const pv = Number(o.pv) || 0, load = Number(o.power) || 0, grid = Number(o.grid) || 0, bat = Number(o.batteryPower) || 0;
-  const mx = Math.max(pv, Math.abs(load), Math.abs(grid), Math.abs(bat), 1000);
+  // GEN port: shown when the inverter reports it in use (seven totals). The
+  // live figures (genW, genV, genP) may be missing from a reading.
+  const hasGen = (d.total || []).length > 6, genLive = d.genW != null, genW = Number(d.genW) || 0;
+  const genV = d.genV || [], genP = d.genP || [];
+  const mx = Math.max(pv, Math.abs(load), Math.abs(grid), Math.abs(bat), Math.abs(genW), 1000);
   const mppt = (d.pvP || []).map((p, i) => [p, (d.pvV || [])[i], (d.pvI || [])[i], i]).filter((x, i) => i < 2 || Number(x[0]) || Number(x[1]));
   h += '<div class="fx-in"><div class="card fx-card"><div class="fx-g3">' + fxK("Casa", fxN0(load), "W", "", "ok", "i-home") + fxK("Painéis", fxN0(pv), "W", "", "", "i-sun") +
     fxK("Bateria", o.soc == null ? "—" : esc(o.soc), "%", "", "", "i-bat") + "</div>" +
     '<div style="' + (bad ? "opacity:.55" : "") + '">' +
     dyFlow("i-sun", "Painéis", mppt.length + (mppt.length === 1 ? " conjunto" : " conjuntos"), pv, 0, pv ? "a produzir" : "sem sol", mx) +
     dyFlow("i-bat", "Bateria", dyNum(o.batteryVoltage, 1, "V") + " · " + dyNum(o.batteryCurrent, 1, "A"), bat, 1, bat < 0 ? "a carregar" : bat > 0 ? "a descarregar" : "parada", mx, "bt") +
-    dyFlow("i-pylon", "Rede", dyNum(o.voltage, 0, "V") + " · " + dyNum(o.frequency, 1, "Hz"), grid, 1, grid < 0 ? "a injetar" : grid > 0 ? "a comprar" : "parada", mx) + "</div>" +
-    '<p class="sub" style="margin-top:6px">Rede: compra à direita, injeção à esquerda. Bateria: descarga à direita, carga à esquerda.</p>' +
+    dyFlow("i-pylon", "Rede", dyNum(o.voltage, 0, "V") + " · " + dyNum(o.frequency, 1, "Hz"), grid, 1, grid < 0 ? "a injetar" : grid > 0 ? "a comprar" : "parada", mx) +
+    (hasGen && genLive ? dyFlow("i-bolt", "Porta GEN", genV.length ? dyNum(genV[0], 0, "V") : "gerador / auxiliar", genW, 1, genW > 0 ? "a entrar" : genW < 0 ? "a sair" : "parada", mx) : "") + "</div>" +
+    '<p class="sub" style="margin-top:6px">Rede: compra à direita, injeção à esquerda. Bateria: descarga à direita, carga à esquerda.' +
+    (hasGen && genLive ? " Porta GEN: entrada à direita, saída à esquerda." : "") + "</p>" +
     (bad ? '<p class="sub" style="color:var(--warn);font-weight:800">Dados de há ' + dyAgo(g.at) + "</p>" : "") + "</div>";
   const today = d.today || [], total = d.total || [];
   const hoje = fxCard("Hoje", '<span class="chip">repõe à meia-noite</span>',
-    (today.length ? '<div class="fx-g3">' + DY_COUNTERS.map((n, i) => fxK(n, dyNum(today[i], 1), "kWh")).join("") + "</div>" : '<p class="sub">Este inversor não envia os contadores do dia.</p>') +
+    (today.length ? '<div class="fx-g3">' + DY_COUNTERS.slice(0, today.length).map((n, i) => fxK(n, dyNum(today[i], 1), "kWh")).join("") + "</div>" : '<p class="sub">Este inversor não envia os contadores do dia.</p>') +
     '<div class="fx-lbl" style="margin-top:18px">Desde sempre</div>' + dyKv([["Produzido", fxN0(total[0] != null ? total[0] : o.production) + " kWh"],
-      ["Comprado", fxN0(total[2] != null ? total[2] : o.powerImport) + " kWh"], ["Injetado", fxN0(total[3] != null ? total[3] : o.powerExport) + " kWh"]]));
+      ["Comprado", fxN0(total[2] != null ? total[2] : o.powerImport) + " kWh"], ["Injetado", fxN0(total[3] != null ? total[3] : o.powerExport) + " kWh"]].concat(hasGen ? [["Porta GEN", fxN0(total[6]) + " kWh"]] : [])));
   const pan = mppt.length ? fxCard("Painéis", '<span class="chip">MPPT ' + mppt.map((x) => x[3] + 1).join(" e ") + "</span>",
     dyTable(["Conjunto", "Tensão", "Corrente", "Potência"], mppt.map((x) => ["MPPT " + (x[3] + 1), dyNum(x[1], 0, "V"), dyNum(x[2], 1, "A"), fxN0(x[0]) + " W"]))) : "";
   const gv = d.gridV || [];
   const fas = gv.length ? fxCard("Fases", '<span class="chip">' + (gv.length === 3 ? "trifásico" : gv.length + (gv.length === 1 ? " fase" : " fases")) + "</span>",
     dyTable(["", "Tensão", "Casa", "Rede (− injeta)"], gv.map((v, i) => ["L" + (i + 1), dyNum(v, 0, "V"), (d.loadP || [])[i] == null ? "—" : fxN0(d.loadP[i]) + " W",
       (d.gridP || [])[i] == null ? "—" : fxN0(d.gridP[i]) + " W"])), "dy-ph") : "";
+  const gen = hasGen ? fxCard("Porta GEN", '<span class="chip">' + (o.genRelay == null ? "gerador / auxiliar" : o.genRelay ? "relé fechado" : "relé aberto") + "</span>",
+    !genLive ? '<p class="sub">O inversor não respondeu aos valores da porta nesta leitura.</p>' :
+    genV.length > 1 ? dyTable(["", "Tensão", "Potência"], genV.map((v, i) => ["L" + (i + 1), dyNum(v, 0, "V"), genP[i] == null ? "—" : fxN0(genP[i]) + " W"]).concat([["Total", "", fxN0(genW) + " W"]])) :
+    '<div class="fx-g2">' + fxK("Potência", fxN0(genW), "W", "", genW ? "ok" : "", "i-bolt") + fxK("Tensão", dyNum(genV[0], 0), "V") + "</div>") : "";
   const t = d.temp || [];
   const est = fxCard("Estado do inversor", fxBdg("i-cpu"), '<div class="fx-g2">' + fxK("Funcionamento", run ? esc(run.charAt(0).toUpperCase() + run.slice(1)) : "—", "", "", stopped ? "warn" : "ok") +
     fxK("Ligado à rede", o.gridRelay == null ? "—" : o.gridRelay ? "Sim" : "Não", "", "", o.gridRelay === false ? "warn" : "ok") + "</div>" +
@@ -81,7 +93,7 @@ function dyScreen(f) {
       ["Alarmes e falhas", Array.isArray(o.faults) && o.faults.length ? o.faults.map((c) => "F" + (c < 10 ? "0" : "") + c).join(", ") : "Nenhum"]]) + "</div>" +
     '<p class="sub" style="margin-top:12px">' + (o.serial ? "Nº de série " + esc(o.serial) + " · " : "") + "última leitura há " + dyAgo(g.at) +
     (o.pollMs ? " · demorou " + fxN0(o.pollMs) + " ms" : "") + "</p>");
-  h += '<div class="fx-cols"><div class="fx-col">' + hoje + pan + '</div><div class="fx-col">' + fas + est + "</div></div></div>";
+  h += '<div class="fx-cols"><div class="fx-col">' + hoje + pan + '</div><div class="fx-col">' + fas + gen + est + "</div></div></div>";
   return h;
 }
 function dyRender() {

@@ -148,6 +148,7 @@ enum DeyeCounter : uint8_t
   COUNTER_SOLD,
   COUNTER_BATTERY_CHARGE,
   COUNTER_BATTERY_DISCHARGE,
+  COUNTER_GEN, // energy through the GEN port; published only when it is in use
   kDeyeCounters,
 };
 
@@ -183,6 +184,16 @@ struct DeyeDetail
   int32_t upsPower;
   double loadVoltage[kMaxDeyePhases];
   int32_t loadPower[kMaxDeyePhases];
+  // The GEN port (generator, smart load or micro-inverter input). hasGen: it
+  // has carried energy, or its relay is closed; an inverter that never used
+  // the port publishes none of this. hasGenExtras: deyeGenBlocks were read on
+  // this poll (3P: the live voltages and powers; 1P: today's energy).
+  bool hasGen;
+  bool hasGenExtras;
+  uint8_t genPhases;                 // 3 on 3P, 1 on 1P
+  double genVoltage[kMaxDeyePhases]; // V
+  int32_t genPower[kMaxDeyePhases];  // W, 3P only
+  int32_t genPowerTotal;             // W
   int32_t pvPower[kDeyeMppts];
   double pvVoltage[kDeyeMppts];
   double pvCurrent[kDeyeMppts];
@@ -254,6 +265,64 @@ bool decodeDeyeSerial(const uint16_t *registers, size_t count,
                       char out[kDeyeSerialSize]);
 
 // ---------------------------------------------------------------------------
+// The GEN port
+// ---------------------------------------------------------------------------
+//
+// Most inverters have nothing on the GEN port, so what only it needs is kept
+// out of deyeBlocks: one more request per poll matters on a Bluetooth stick.
+// The poll reads the main blocks, decodes them, and reads these blocks only
+// when deyeWantsGen() says the port is in use. A failed read costs the GEN
+// figures of that poll, never the poll. Addresses from ha-solarman
+// (deye_p3.yaml / deye_hybrid.yaml), NOT verified on hardware.
+
+struct DeyeStatus;
+
+/** The GEN-only blocks, in order: 3P the live voltages and powers
+ *  (0x0295..0x029B); 1P today's energy (62) and the relay word (195). */
+const RegisterBlock *deyeGenBlocks(DeyeModel model, size_t &blockCount);
+size_t deyeGenRegisterCount(DeyeModel model);
+constexpr size_t kMaxDeyeGenRegisters = 8;
+
+/** Whether this poll should read deyeGenBlocks: the main blocks already show
+ *  the port in use, or (3P) the status word says its relay is closed.
+ *  `status` may be null when the status read failed. */
+bool deyeWantsGen(DeyeModel model, const DeyeDetail &detail, const DeyeStatus *status);
+
+/** Decodes deyeGenBlocks (back to back) into `detail`, and on the 1P the GEN
+ *  relay into `status`. Marks the port in use. False when the buffer is short. */
+bool decodeDeyeGen(DeyeModel model, const uint16_t *registers, size_t count,
+                   DeyeDetail &detail, DeyeStatus &status);
+
+/** Spaces out an optional read that keeps failing, so an inverter that
+ *  refuses it does not pay the timeout on every poll: after kMisses failures
+ *  in a row the next kSkipPolls polls do not try. */
+struct ReadBackoff
+{
+  static constexpr uint8_t kMisses = 3;
+  static constexpr uint16_t kSkipPolls = 60;
+  uint8_t misses = 0;
+  uint16_t skip = 0;
+
+  bool due()
+  {
+    if (skip == 0)
+      return true;
+    skip--;
+    return false;
+  }
+  void result(bool ok)
+  {
+    if (ok)
+      misses = 0;
+    else if (++misses >= kMisses)
+    {
+      misses = 0;
+      skip = kSkipPolls;
+    }
+  }
+};
+
+// ---------------------------------------------------------------------------
 // Run state, alarms and faults
 // ---------------------------------------------------------------------------
 //
@@ -283,6 +352,11 @@ struct DeyeStatus
   // register 194 non-zero (ha-solarman deye_hybrid "Grid").
   uint16_t relay; // the raw register
   bool gridRelay;
+  // Whether the GEN port relay is closed. 3P: bit 3 of the same relay word.
+  // 1P: bit 8 of register 195, which is one of deyeGenBlocks, so it is only
+  // known (hasGenRelay) on a poll that read them.
+  bool hasGenRelay;
+  bool genRelay;
 };
 
 /** The holding-register blocks of the status read, in order. */
