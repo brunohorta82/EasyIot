@@ -6,6 +6,7 @@
 #include "Irrigation.h"
 #include "HomeAssistantMqttDiscovery.h"
 #include "ConfigOnofre.h"
+#include "CloudTelemetry.h"
 #include "CoreWiFi.h"
 #include <Ticker.h>
 #ifndef ESP8266
@@ -103,8 +104,21 @@ std::atomic<uint32_t> overflowedCloudCommandCount{0};
 CloudMqttTransportEvent cloudMqttTransportEvent = CloudMqttTransportEvent::NONE;
 bool cloudMqttConnectedState = false;
 bool cloudIOWatchdogDue = false;
-uint32_t rejectedCloudCommandCount = 0;
-uint32_t overflowedCloudCommandCount = 0;
+// Taken and zeroed every loop pass; 16 bits, as static RAM is scarce here.
+uint16_t rejectedCloudCommandCount = 0;
+uint16_t overflowedCloudCommandCount = 0;
+#endif
+
+// The telemetry is the one QoS 1 message on the cloud link, so the broker's
+// PUBACK says the link still delivers. On the ESP32 the callback runs on the network task
+// and only records the id; the main loop compares it (serviceCloudIOWatchdog).
+cloudtelemetry::AckWatch cloudTelemetryAck;
+#ifdef ESP32
+std::atomic<uint16_t> cloudPublishAckId{0};
+#else
+// The ESP8266 core keeps no low-water mark of the heap: this is the lowest the
+// watchdog saw, sampled once a minute. 80 KB at most, kept in 4-byte words.
+uint16_t cloudTelemetryMinFreeHeapWords = 0;
 #endif
 
 void signalCloudMqttTransportEvent(CloudMqttTransportEvent event, bool connected)
@@ -517,6 +531,107 @@ bool cloudIOConnected()
   return loadCloudMqttConnectedState();
 }
 
+void onMqttPublishAck(uint16_t packetId)
+{
+#ifdef ESP32
+  cloudPublishAckId.store(packetId, std::memory_order_release);
+#else
+  // The ESP8266 runs this between turns of the main loop, never inside one.
+  cloudTelemetryAck.acked(packetId);
+#endif
+}
+
+#ifdef ESP32
+static uint16_t takeCloudPublishAckId()
+{
+  return cloudPublishAckId.exchange(0, std::memory_order_acq_rel);
+}
+#endif
+
+#ifdef ESP8266
+static void noteCloudTelemetryFreeHeap(uint32_t freeHeap)
+{
+  const uint16_t words = static_cast<uint16_t>(freeHeap / 4);
+  if (cloudTelemetryMinFreeHeapWords == 0 || words < cloudTelemetryMinFreeHeapWords)
+    cloudTelemetryMinFreeHeapWords = words;
+}
+#endif
+
+/** Features configured on the board. The caller holds the feature lease. */
+static int cloudFeatureCountLocked()
+{
+  return static_cast<int>(config.actuatores.size() + config.sensors.size());
+}
+
+/**
+ * Uptime, signal, heap and firmware, next to the presence: what the cloud
+ * panel shows of a board without asking it, and the message whose PUBACK
+ * proves the link delivers. QoS 1, not retained: a stale reading must not
+ * greet the next subscriber as if it were current. Contract in CloudTelemetry.h.
+ */
+static void publishCloudTelemetry(int features)
+{
+  if (!loadCloudMqttConnectedState())
+    return;
+  cloudtelemetry::Sample sample;
+#ifdef ESP8266
+  sample.uptimeSeconds = (uint32_t)(micros64() / 1000000ULL);
+#else
+  sample.uptimeSeconds = (uint32_t)(esp_timer_get_time() / 1000000LL);
+#endif
+  char ip[16] = "";
+  if (WiFi.status() == WL_CONNECTED)
+  {
+    sample.rssi = WiFi.RSSI();
+    sample.channel = WiFi.channel();
+    const IPAddress address = WiFi.localIP();
+    snprintf_P(ip, sizeof(ip), PSTR("%u.%u.%u.%u"), address[0], address[1], address[2], address[3]);
+  }
+  sample.ip = ip;
+  sample.freeHeap = ESP.getFreeHeap();
+#ifdef ESP8266
+  noteCloudTelemetryFreeHeap(sample.freeHeap);
+  sample.minFreeHeap = cloudTelemetryMinFreeHeapWords * 4UL;
+#else
+  sample.minFreeHeap = ESP.getMinFreeHeap();
+#endif
+  sample.firmware = VERSION;
+  const String resetReason = deviceResetReason();
+  sample.resetReason = resetReason.c_str();
+  sample.features = features;
+
+  char payload[cloudtelemetry::kMaxPayload];
+  const size_t length = cloudtelemetry::format(payload, sizeof(payload), sample);
+  if (length == 0)
+    return;
+  const uint16_t packetId = mqttClient.publish(config.cloudIOtelemetryTopic(), 1, false, payload, length);
+  if (packetId == 0)
+    deviceLogP(PSTR("cloud telemetria NAO enviada (publish falhou)"));
+  cloudTelemetryAck.sent(packetId, millis());
+}
+
+/**
+ * Close a cloud session that no longer delivers, so the usual reconnect path
+ * opens a new one and announces the presence again. The same steps as a
+ * runtime change (serviceCloudIOMqtt): gate the feature publishers, mark the
+ * link down, then close it outside the lease. False when it could not start
+ * now; the next watchdog tick tries again.
+ */
+static bool forceCloudMqttReconnect()
+{
+  if (cloudMqttTransportState != CloudMqttTransportState::CONNECTED || stagedCloudMqttRuntimePending)
+    return false;
+  if (!config.tryBeginFeatureAccess("cloudio"))
+    return false;
+  enterCloudMqttTransportState(CloudMqttTransportState::DISCONNECTING);
+  cloudMqttSubscriptionsPending = false;
+  storeCloudMqttConnectedState(false);
+  config.endFeatureAccess();
+  cloudTelemetryAck.reset();
+  mqttClient.disconnect(true);
+  return true;
+}
+
 void disconnectCloudIOForUpdate()
 {
   // performUpdate() blocks the main service loop. Make the transport unavailable
@@ -569,6 +684,7 @@ void configureCloudMqttCallbacksOnce()
   mqttClient.onConnect(onMqttConnect);
   mqttClient.onDisconnect(onMqttDisconnect);
   mqttClient.onMessage(onMqttMessage);
+  mqttClient.onPublish(onMqttPublishAck);
   mqttClient.setCleanSession(true);
   mqttClient.setKeepAlive(36);
   mqttClient.setServer(constanstsCloudIO::mqttDns, constanstsCloudIO::mqttPort);
@@ -619,6 +735,9 @@ void serviceCloudMqttSubscriptions()
   }
   if (ledStripCloudWriteTopic()[0] != '\0')
     subscribeOnMqttCloudIO(ledStripCloudWriteTopic());
+  // Once right after connecting, so the panel has fresh numbers at once and
+  // the first PUBACK proves the new session delivers.
+  publishCloudTelemetry(cloudFeatureCountLocked());
   config.endFeatureAccess();
   // After the valve states, so an app that reconnects reads the cycle against
   // states it already has rather than against the ones it is about to receive.
@@ -667,6 +786,7 @@ void serviceCloudIOMqtt()
     enterCloudMqttTransportState(CloudMqttTransportState::DISCONNECTED);
     cloudMqttSubscriptionsPending = false;
     cloudMqttReconnectPending = activeCloudMqttRuntimeValid && !stagedCloudMqttRuntimePending;
+    cloudTelemetryAck.reset();
 #ifdef DEBUG_ONOFRE
     Log.warning("%s Disconnected from MQTT." CR, tags::cloudIO);
 #endif
@@ -873,18 +993,43 @@ void serviceCloudIOWatchdog()
 #endif
     return;
   }
+#ifdef ESP8266
+  noteCloudTelemetryFreeHeap(ESP.getFreeHeap());
+#endif
+#ifdef ESP32
+  cloudTelemetryAck.acked(takeCloudPublishAckId());
+#endif
   if (cloudIOConnected())
   {
+    // A session the board believes is up can stop delivering: the presence
+    // renewals of a board on a weak, roaming Wi-Fi reached the cloud for a
+    // quarter of an hour after each connection and then for hours not at all,
+    // with no disconnect on either side, so the cloud showed it offline
+    // (22 Dec 2026). QoS 0 cannot tell; the telemetry's PUBACK can. When it is
+    // overdue, close the session and let the reconnect announce the presence.
+    if (cloudTelemetryAck.overdue(millis()))
+    {
+      if (forceCloudMqttReconnect())
+        deviceLogP(PSTR("cloud mqtt sem confirmacao da telemetria, a religar"));
+      return;
+    }
     // Presence (a retained "1") used to be sent once, when the connection opened. If the
     // server loses it — broker restart, retained messages cleared — the cloud panel shows
     // the device offline until it reconnects, even with the connection up. Renew it every
-    // five minutes (1 tick = 60 s): it is one small message.
+    // five minutes (1 tick = 60 s): it is one small message. The telemetry goes with it.
     static uint8_t presenceTicks = 0;
     if (++presenceTicks >= 5 && config.cloudIOhealthTopic()[0] != '\0')
     {
       presenceTicks = 0;
       if (mqttClient.publish(config.cloudIOhealthTopic(), 0, true, "1") == 0)
         deviceLogP(PSTR("cloud presenca NAO renovada (publish falhou)"));
+      int features = -1;
+      if (config.tryBeginFeatureAccess("cloudio"))
+      {
+        features = cloudFeatureCountLocked();
+        config.endFeatureAccess();
+      }
+      publishCloudTelemetry(features);
     }
 #ifdef DEBUG_ONOFRE
     Log.info("%s CloudIO OK." CR, tags::cloudIO);

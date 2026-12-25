@@ -39,6 +39,7 @@ All notable changes to this project are documented in this file.
 ## [9.300] - 2026-12-24
 
 ### Added
+- Cloud: periodic telemetry next to the presence. Right after connecting and then every five minutes, with the presence renewal, the board publishes `<user>/<chip>/telemetry` (QoS 1, not retained): `{"v":1,"up":19161,"rssi":-62,"ch":11,"ip":"10.1.0.36","heap":215344,"heapMin":180220,"fw":"9.298","reset":"Software reset","features":0}` — uptime, Wi-Fi signal and channel, IP, free and lowest free heap, firmware, reset reason and feature count. Nothing secret (no SSID, password or token); a value the board does not know is left out. The presence itself (`<user>/<chip>/available`, retained `1`/`0`) is unchanged. Contract in `include/CloudTelemetry.h`.
 - Samsung air conditioners (`ESP32-ATOM-AC`): commands on the F1/F2 bus, off until `control` is turned on in `/nasa/config`. Power, mode, target temperature (16–30 °C) and fan per indoor unit, each confirmed by the unit's ack.
 - Home Assistant: one `climate` entity per indoor unit over MQTT (`onofre/<chip>/ac/<address>/…`).
 - `POST /nasa/command {"unit","mode","temperature","fan"}`; `/nasa/state` adds `control`, the command counters, the units' `climate` and the `outdoor` meter (`power` W, `energy` Wh, whole system).
@@ -46,10 +47,12 @@ All notable changes to this project are documented in this file.
 - Local panel: «Ar condicionado» screen (flavor `ac`), shown while commands are on.
 
 ### Fixed
+- Cloud: a board could stay "connected" for hours while its presence renewals no longer reached the cloud, so the cloud showed it offline (22 Dec 2026, an ESP32-C6 on a weak, roaming Wi-Fi: the renewals landed for ~15 minutes after each connection, then none, with no disconnect logged on the board and no last will at the broker). QoS 0 cannot tell. The telemetry goes at QoS 1, and when its PUBACK is more than 45 s late the board closes the cloud session (`cloud mqtt sem confirmacao da telemetria, a religar`) and the usual reconnect announces the presence again.
 - The bus listener refused to start after a software reset (OTA) with «UART1 ocupada» on the classic ESP32.
 - A firmware upload from the local panel no longer drops after 3 s without data, which a weak Wi-Fi signal reaches mid-file (now 30 s).
 
 ### Para testers
+- Qualquer placa ligada à cloud: depois de atualizar, no painel da CloudIO o detalhe do dispositivo mostra por baixo do «Sinal» o canal e a memória livre, renovados de 5 em 5 minutos, e a placa mantém-se online.
 - No Atom ligado ao F1/F2, com os comandos ligados: abram o painel local, ecrã «Ar condicionado». Cada interior mostra a temperatura da divisão e a definida, e pode mudar de nome no lápis. Liguem uma unidade, mudem o modo, a ventoinha e a temperatura, e confirmem na máquina.
 
 ## [9.299] - 2026-12-23
