@@ -8,6 +8,19 @@
 #if defined(ONOFRE_WIFI_AP)
 #include <JustWifi.h>
 #endif
+
+#if defined(ONOFRE_WIFI_AP)
+// Modem sleep is off on the access-point images: it is what a weak, slow link
+// looks like. An image that also reads over Bluetooth (DEYE_BLE_SUPPORT) has
+// one radio for both, and the Bluetooth side only gets its share of it while
+// the station sleeps between beacons: with sleep off, connections to the
+// logger time out about half the time (OnOfre Bridge, 9.278 to 9.302).
+#if defined(ESP32) && defined(DEYE_BLE_SUPPORT)
+constexpr bool kStationModemSleep = true;
+#else
+constexpr bool kStationModemSleep = false;
+#endif
+#endif
 #if defined(ONOFRE_WIFI_BLE)
 #include "nvs_flash.h"
 #include "esp_wifi.h"
@@ -716,7 +729,7 @@ void infoCallback(justwifi_messages_t code, char *parameter)
   case MESSAGE_CONNECTED:
     // JustWifi's disconnect() drops STA, and coming back up can restore the
     // default sleep setting, so this is asserted again where the link is real.
-    WiFi.setSleep(false);
+    WiFi.setSleep(kStationModemSleep);
     // RSSI and channel are the two numbers every signal complaint needs, and the
     // only place they exist is the moment the link comes up.
     // The BSSID says which access point of the SSID was picked. The format is
@@ -1147,7 +1160,7 @@ void setupWiFi()
   // On the Bridge, beginBleProvison() already started the radio; this still
   // turns modem sleep off and subscribes JustWifi before the access point.
   WiFi.enableSTA(true);
-  WiFi.setSleep(false);
+  WiFi.setSleep(kStationModemSleep);
   jw.subscribe(infoCallback);
   jw.subscribe(mdnsCallback);
 #endif

@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.303] - 2026-12-26
+
+### Fixed
+- OnOfre Bridge (ESP32-C6-DEYE-8M): Wi-Fi modem sleep is on again. Since 9.278, when this image gained the access point, it was turned off; Wi-Fi and Bluetooth share the C6's one radio, and about half of the connections to the Deye logger timed out («sem ligação ao logger»), with a 60 s wait after each. Every image that reads over Bluetooth (`DEYE_BLE_SUPPORT`) now keeps modem sleep on; the others are unchanged.
+
+### Para testers
+- OnOfre Bridge com inversor Deye por Bluetooth: as leituras devem voltar a chegar de 30 em 30 segundos, sem os buracos de 1 a 2 minutos. No registo do painel local, «sem ligação ao logger» deve passar a ser raro.
+- As outras imagens não mudam.
+
 ## [9.302] - 2026-12-25
 
 ### Added

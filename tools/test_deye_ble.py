@@ -192,6 +192,18 @@ class DeyeBleDriverContracts(unittest.TestCase):
         self.assertNotRegex(workflow, r"env:\s*ESP32C6_DEYE\s*,")
         self.assertNotIn("[env:ESP32C6_DEYE]", self.ini)
 
+    def test_station_sleeps_where_bluetooth_shares_the_radio(self) -> None:
+        # Wi-Fi and Bluetooth share one radio. With modem sleep off the logger
+        # connection timed out about half the time (Bridge, 9.278 to 9.302).
+        wifi = (ROOT / "src/CoreWiFi.cpp").read_text(encoding="utf-8")
+        self.assertRegex(
+            wifi,
+            r"#if defined\(ESP32\) && defined\(DEYE_BLE_SUPPORT\)\s*"
+            r"constexpr bool kStationModemSleep = true;\s*#else\s*"
+            r"constexpr bool kStationModemSleep = false;")
+        self.assertNotIn("WiFi.setSleep(false)", wifi)
+        self.assertEqual(wifi.count("WiFi.setSleep(kStationModemSleep)"), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
