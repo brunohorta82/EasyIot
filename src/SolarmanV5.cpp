@@ -48,7 +48,7 @@ bool modbusCrcMatches(const uint8_t *modbus, size_t length)
 // 3P: the nine blocks of the ESPHome bridge, verified on a SUN-10K-SG05LP3.
 const RegisterBlock kThreePhaseBlocks[] = {
     {0x0202, 12}, // battery charge/discharge, bought/sold: today and total
-    {0x020E, 10}, // load and production: today and total
+    {0x020E, 13}, // load and production: today and total; GEN energy today (0x0218) and total (0x0219..0x021A)
     {0x021C, 2},  // DC / AC temperature
     {0x024A, 6},  // battery temperature, voltage, SOC, power, current
     {0x0256, 12}, // grid L1..L3 voltage, internal CT, frequency (0x0261)
@@ -61,11 +61,20 @@ const RegisterBlock kThreePhaseBlocks[] = {
 // hardware yet; the grid and battery signs are assumed to match the 3P.
 const RegisterBlock kSinglePhaseBlocks[] = {
     {70, 17},  // battery charge/discharge, bought/sold (79 frequency), load
-    {90, 2},   // DC / AC temperature
-    {96, 2},   // total production
+    {90, 3},   // DC / AC temperature, GEN energy total low word (92)
+    {95, 3},   // GEN energy total high word (95), total production (96..97)
     {108, 9},  // today's production, PV1..PV4 voltage and current
     {150, 9},  // grid L1/L2, output L1/L2 and load L1/L2 voltage
-    {167, 27}, // grid, CT, inverter, load power .. battery .. output frequency
+    {166, 28}, // GEN power (166), grid, CT, inverter, load power, GEN voltage (181) .. battery .. output frequency
+};
+
+// Read only while the GEN port is in use (see SolarmanV5.h).
+const RegisterBlock kThreePhaseGenBlocks[] = {
+    {0x0295, 7}, // GEN L1..L3 voltage (0x0295..0x0297), L1..L3 and total power (0x0298..0x029B)
+};
+const RegisterBlock kSinglePhaseGenBlocks[] = {
+    {62, 1},  // GEN energy today
+    {195, 1}, // bit 8: GEN relay
 };
 
 // Status blocks (ha-solarman deye_p3 / deye_hybrid, unverified on hardware):
@@ -385,6 +394,12 @@ bool decodeDeye(DeyeModel model, const uint16_t *registers, size_t count,
     d.total[COUNTER_SOLD] = r.u32(0x020C, 0x020D) / 10.0;
     d.total[COUNTER_BATTERY_CHARGE] = r.u32(0x0204, 0x0205) / 10.0;
     d.total[COUNTER_BATTERY_DISCHARGE] = r.u32(0x0206, 0x0207) / 10.0;
+    d.today[COUNTER_GEN] = r.u16(0x0218) / 10.0;
+    d.total[COUNTER_GEN] = r.u32(0x0219, 0x021A) / 10.0;
+    // The live GEN figures are in deyeGenBlocks; energy is what tells, from
+    // the blocks every poll reads, that the port has ever been used.
+    d.genPhases = 3;
+    d.hasGen = r.u16(0x0218) != 0 || r.u32(0x0219, 0x021A) != 0;
     d.dcTemperature = r.temperature(0x021C);
     d.acTemperature = r.temperature(0x021D);
     d.batteryTemperature = r.temperature(0x024A);
@@ -477,6 +492,13 @@ bool decodeDeye(DeyeModel model, const uint16_t *registers, size_t count,
     d.total[COUNTER_SOLD] = out.energyExport;
     d.total[COUNTER_BATTERY_CHARGE] = r.u32(72, 73) / 10.0;
     d.total[COUNTER_BATTERY_DISCHARGE] = r.u32(74, 75) / 10.0;
+    // Today's GEN energy (62) is one of deyeGenBlocks. The voltage (181) is
+    // not taken as a sign of use: nothing says it reads 0 on an empty port.
+    d.total[COUNTER_GEN] = r.u32(92, 95) / 10.0;
+    d.genPhases = 1;
+    d.genVoltage[0] = r.u16(181) / 10.0;
+    d.genPowerTotal = r.s16(166);
+    d.hasGen = r.u32(92, 95) != 0 || d.genPowerTotal != 0;
     d.dcTemperature = r.temperature(90);
     d.acTemperature = r.temperature(91);
     d.batteryTemperature = r.temperature(182);
@@ -558,6 +580,60 @@ bool decodeDeyeSerial(const uint16_t *registers, size_t count,
   return true;
 }
 
+const RegisterBlock *deyeGenBlocks(DeyeModel model, size_t &blockCount)
+{
+  if (model == DeyeModel::SINGLE_PHASE)
+  {
+    blockCount = sizeof(kSinglePhaseGenBlocks) / sizeof(kSinglePhaseGenBlocks[0]);
+    return kSinglePhaseGenBlocks;
+  }
+  blockCount = sizeof(kThreePhaseGenBlocks) / sizeof(kThreePhaseGenBlocks[0]);
+  return kThreePhaseGenBlocks;
+}
+
+size_t deyeGenRegisterCount(DeyeModel model)
+{
+  return model == DeyeModel::SINGLE_PHASE ? blockTotal(kSinglePhaseGenBlocks)
+                                          : blockTotal(kThreePhaseGenBlocks);
+}
+
+bool deyeWantsGen(DeyeModel model, const DeyeDetail &detail, const DeyeStatus *status)
+{
+  if (detail.hasGen)
+    return true;
+  // 3P: a closed GEN relay before the port has counted any energy.
+  return model != DeyeModel::SINGLE_PHASE && status != nullptr && status->hasGenRelay &&
+         status->genRelay;
+}
+
+bool decodeDeyeGen(DeyeModel model, const uint16_t *registers, size_t count,
+                   DeyeDetail &detail, DeyeStatus &status)
+{
+  if (registers == nullptr || count < deyeGenRegisterCount(model))
+    return false;
+  size_t blockCount = 0;
+  const RegisterBlock *blocks = deyeGenBlocks(model, blockCount);
+  const RegisterView r(blocks, blockCount, registers);
+  if (model == DeyeModel::SINGLE_PHASE)
+  {
+    detail.today[COUNTER_GEN] = r.u16(62) / 10.0;
+    status.hasGenRelay = true;
+    status.genRelay = (r.u16(195) & 0x0100) != 0;
+  }
+  else
+  {
+    for (uint16_t p = 0; p < 3; p++)
+    {
+      detail.genVoltage[p] = r.u16(0x0295 + p) / 10.0;
+      detail.genPower[p] = r.s16(0x0298 + p);
+    }
+    detail.genPowerTotal = r.s16(0x029B);
+  }
+  detail.hasGen = true;
+  detail.hasGenExtras = true;
+  return true;
+}
+
 const RegisterBlock *deyeStatusBlocks(DeyeModel model, size_t &blockCount)
 {
   if (model == DeyeModel::SINGLE_PHASE)
@@ -595,6 +671,9 @@ bool decodeDeyeStatus(DeyeModel model, const uint16_t *registers, size_t count,
   // bit 3 the generator). 1P: a plain on/off register.
   out.relay = r.u16(single ? 194 : 0x0228);
   out.gridRelay = single ? out.relay != 0 : (out.relay & 0x0004) != 0;
+  // 3P: bit 3 of the same word. 1P: register 195, see decodeDeyeGen.
+  out.hasGenRelay = !single;
+  out.genRelay = !single && (out.relay & 0x0008) != 0;
   return true;
 }
 

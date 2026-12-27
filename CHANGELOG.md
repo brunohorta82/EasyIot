@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
-## [9.301] - 2026-12-24
+## [9.304] - 2026-12-27
 
 ### Added
 - Samsung air conditioners in CloudIO: while commands are on, each indoor unit is a `CLIMATE` / `SAMSUNG_AC` feature (`<chip>ac<channel><address>`). State as JSON on `<user>/<chip>/climate/<id>/status` (`mode`, `last`, `fan`, `target`, `current`, and `systemPower`, the W the whole system draws), commands on `.../set` (`mode`, `temperature`, `fan`; plain on/off from older apps also work). A change goes at once, the room's temperature and the power at most once a minute. Needs the CloudIO side first.
@@ -13,6 +13,47 @@ All notable changes to this project are documented in this file.
 
 ### Para testers
 - No Atom ligado ao F1/F2, com os comandos ligados: cada unidade interior passa a aparecer na conta como «Ar condicionado». Mudem o modo, a temperatura e a ventoinha na app e confirmem na unidade; reiniciem a placa e vejam que os nomes e as divisões se mantêm.
+
+## [9.303] - 2026-12-26
+
+### Fixed
+- OnOfre Bridge (ESP32-C6-DEYE-8M): Wi-Fi modem sleep is on again. Since 9.278, when this image gained the access point, it was turned off; Wi-Fi and Bluetooth share the C6's one radio, and about half of the connections to the Deye logger timed out («sem ligação ao logger»), with a 60 s wait after each. Every image that reads over Bluetooth (`DEYE_BLE_SUPPORT`) now keeps modem sleep on; the others are unchanged.
+
+### Para testers
+- OnOfre Bridge com inversor Deye por Bluetooth: as leituras devem voltar a chegar de 30 em 30 segundos, sem os buracos de 1 a 2 minutos. No registo do painel local, «sem ligação ao logger» deve passar a ser raro.
+- As outras imagens não mudam.
+
+## [9.302] - 2026-12-25
+
+### Added
+- Deye inverters (1P and 3P, over Wi-Fi and Bluetooth): the GEN port. Energy today and in total, power, voltage (per phase on the 3P) and the port's relay, in the MQTT message (`detail.today[6]`, `detail.total[6]`, `detail.genW`, `detail.genV`, `detail.genP`, `genRelay`), in Home Assistant and on the local panel's «Inversor» screen. Based on a community contribution.
+- Only an inverter that uses the port gets any of it: one whose GEN counters are zero and whose GEN relay is open publishes the same message, the same Home Assistant entities and reads the same number of registers as before. The port's own registers (3P 0x0295..0x029B; 1P 62 and 195) are an extra, optional read made only while the port is in use; if it keeps failing it is retried once every 60 polls.
+- `/config` on the ESP32: `featStack` (bytes of the features task's stack never used) and `sseDropped` (panel events not delivered since boot).
+
+### Changed
+- ESP32: the panel's live events are queued and sent from the main loop instead of from the features task, with the newest state per function kept when several wait. Sending them from two tasks could restart the board (Panic) with the panel open.
+- ESP32: the features task's stack goes from 4048 to 8192 bytes.
+- Deye 1P register map: block 90..97 became 90..92 and 95..97, and 167..193 became 166..193 (same number of requests).
+
+### Para testers
+- Inversores Deye com alguma coisa ligada à porta GEN (gerador, carga inteligente ou microinversores): no painel local, ecrã «Inversor», aparece o cartão «Porta GEN» com tensão, potência e o estado do relé, e a linha «Porta GEN» nos contadores de hoje e de sempre. No Home Assistant aparecem as entidades «Gen …». Digam se os valores batem com os do ecrã do inversor ou da app da Deye, sobretudo nos monofásicos, que não foram testados em bancada.
+- Inversores Deye sem nada na porta GEN: não deve mudar nada, nem no painel nem no Home Assistant.
+- Quem tinha a placa a reiniciar com o painel local aberto: digam se deixou de acontecer.
+
+## [9.301] - 2026-12-24
+
+### Added
+- Water meter (LDC1612, ESP32 boards): guided calibration. The board measures the signal with all water shut and then with a tap open over five turns, and from then on uses a threshold made for that installation instead of the built-in ceiling of 600 counts. A measurement whose signal is under three times the noise is reported and not stored.
+- `POST /water/calibrate {"id","action"}` with `status`, `start`, `save`, `cancel` and `clear`.
+- Local panel: «Calibração» in the water meter's editor, with the steps and the result.
+
+### Changed
+- Water meter: while a calibration says the water is shut, nothing is counted. A meter that was never calibrated counts exactly as before.
+
+### Para testers
+- Contador de água: em Funções › Contador de água › «Calibração», carregar em «Calibrar», fechar toda a água, confirmar, e depois abrir uma torneira até contar 5 voltas. Guardar se o sinal for bom ou fraco. Com «Sinal insuficiente» nada é guardado: aproximar o sensor da roda e repetir.
+- Depois de calibrar, com a água toda fechada o total não deve subir.
+- «Apagar calibração» volta à sensibilidade de origem.
 
 ## [9.300] - 2026-12-24
 

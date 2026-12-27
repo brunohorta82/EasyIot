@@ -125,7 +125,7 @@ class DeyeDriverContracts(unittest.TestCase):
                     "batteryCurrent", "voltage", "frequency", "powerImport",
                     "powerExport", "production", "status", "errorCount", "model",
                     "runState", "faults", "faultWords", "alarmWords", "gridRelay",
-                    "gridStop", "serial", "pollMs", "detail"):
+                    "genRelay", "gridStop", "serial", "pollMs", "detail"):
             self.assertIn(f'obj["{key}"]', publish, key)
 
     def test_every_discovery_path_is_in_the_payload(self) -> None:

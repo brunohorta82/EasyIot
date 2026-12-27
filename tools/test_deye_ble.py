@@ -115,7 +115,7 @@ class DeyeBleDriverContracts(unittest.TestCase):
         defaults = _block(self.worker, "void defaultSettings(Settings &settings)")
         self.assertIn("settings.keepConnected = false;", defaults)
         poll = _block(self.worker, "void runPoll(const PollRequest &job, deye::PollResult &out)")
-        self.assertIn("if (!job.keepConnected || !statusOk || !serialOk)", poll)
+        self.assertIn("if (!job.keepConnected || !statusOk || !serialOk || !genOk)", poll)
 
     def test_panel_offers_it_only_where_it_runs(self) -> None:
         self.assertIn('{ v: 99, t: "DEYE_BLE", n: "Inversor Deye (por Bluetooth)", pins: 0 }', self.panel)
@@ -191,6 +191,18 @@ class DeyeBleDriverContracts(unittest.TestCase):
         # The removed 4 MB image must not come back in the OTA matrix nor the build file.
         self.assertNotRegex(workflow, r"env:\s*ESP32C6_DEYE\s*,")
         self.assertNotIn("[env:ESP32C6_DEYE]", self.ini)
+
+    def test_station_sleeps_where_bluetooth_shares_the_radio(self) -> None:
+        # Wi-Fi and Bluetooth share one radio. With modem sleep off the logger
+        # connection timed out about half the time (Bridge, 9.278 to 9.302).
+        wifi = (ROOT / "src/CoreWiFi.cpp").read_text(encoding="utf-8")
+        self.assertRegex(
+            wifi,
+            r"#if defined\(ESP32\) && defined\(DEYE_BLE_SUPPORT\)\s*"
+            r"constexpr bool kStationModemSleep = true;\s*#else\s*"
+            r"constexpr bool kStationModemSleep = false;")
+        self.assertNotIn("WiFi.setSleep(false)", wifi)
+        self.assertEqual(wifi.count("WiFi.setSleep(kStationModemSleep)"), 2)
 
 
 if __name__ == "__main__":

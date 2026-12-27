@@ -421,6 +421,18 @@ void startFileSystem()
 }
 
 #ifdef ESP32
+// Kept so the panel's diagnostics can report how much of its stack was never
+// used (featuresTaskStackLeft).
+static TaskHandle_t featuresTaskHandle = nullptr;
+// 8192 since the Deye GEN port work: a contributor's ESP32 restarted (Panic)
+// with the 4048 this task had, publishing the larger inverter message.
+static constexpr uint32_t kFeaturesTaskStack = 8192;
+
+uint32_t featuresTaskStackLeft()
+{
+  return featuresTaskHandle == nullptr ? 0 : uxTaskGetStackHighWaterMark(featuresTaskHandle);
+}
+
 void featuresTask(void *pvParameters)
 {
   for (;;)
@@ -519,9 +531,9 @@ void setup()
   // setup() and reboots, which looks exactly like a device that never brings its
   // access point up. HAN_MODE keeps the unpinned task it always had.
 #if defined(CONFIG_FREERTOS_UNICORE) || defined(HAN_MODE)
-  xTaskCreate(featuresTask, "Features-Task", 4048, NULL, FEATURES_TASK_PRIORITY, NULL);
+  xTaskCreate(featuresTask, "Features-Task", kFeaturesTaskStack, NULL, FEATURES_TASK_PRIORITY, &featuresTaskHandle);
 #else
-  xTaskCreatePinnedToCore(featuresTask, "Features-Task", 4048, NULL, FEATURES_TASK_PRIORITY, NULL, 1);
+  xTaskCreatePinnedToCore(featuresTask, "Features-Task", kFeaturesTaskStack, NULL, FEATURES_TASK_PRIORITY, &featuresTaskHandle, 1);
 #endif
 #endif
 }

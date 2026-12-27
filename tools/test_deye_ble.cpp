@@ -47,7 +47,7 @@ static void testCommands()
     const char *expected;
   } cases[] = {
       {0x0202, 12, "AT+INVDATA=8,01030202000CE5B7\r\n"},
-      {0x020E, 10, "AT+INVDATA=8,0103020E000AA5B6\r\n"},
+      {0x020E, 13, "AT+INVDATA=8,0103020E000DE474\r\n"},
       {0x021C, 2, "AT+INVDATA=8,0103021C00020475\r\n"},
       {0x024A, 6, "AT+INVDATA=8,0103024A0006E5A6\r\n"},
       {0x0256, 12, "AT+INVDATA=8,01030256000CA467\r\n"},
@@ -59,6 +59,7 @@ static void testCommands()
       {0x0229, 6, "AT+INVDATA=8,01030229000615B8\r\n"},
       {0x0228, 7, "AT+INVDATA=8,01030228000785B8\r\n"}, // relay + alarms + faults
       {0x0003, 5, "AT+INVDATA=8,01030003000575C9\r\n"}, // serial number
+      {0x0295, 7, "AT+INVDATA=8,010302950007159C\r\n"}, // GEN port, only while in use
   };
   for (const auto &c : cases)
   {
@@ -263,7 +264,7 @@ static void testPollThroughTheSharedMap(solarman::DeyeModel model)
   CHECK(solarman::decodeDeye(model, regs.data(), regs.size(), d));
   if (model == solarman::DeyeModel::THREE_PHASE)
   {
-    CHECK(commands == 9); // the bridge's nine blocks, one request each
+    CHECK(commands == 9); // the bridge's nine blocks, one request each: the GEN port adds none
     CHECK(d.detail.phases == 3);
     CHECK(d.detail.gridPowerTotal == 0x0271);
     CHECK(d.detail.inverterPowerTotal == 0x027C);
@@ -278,7 +279,7 @@ static void testPollThroughTheSharedMap(solarman::DeyeModel model)
   }
   else
   {
-    CHECK(commands == 8); // six blocks; 17 goes as 14 + 3 and 27 as 14 + 13
+    CHECK(commands == 8); // six blocks; 17 goes as 14 + 3 and 28 as 14 + 14
     CHECK(d.detail.phases == 2);
     CHECK(d.detail.externalCtPowerTotal == 172);
     CHECK(near(d.detail.outputFrequency, 193 / 100.0));

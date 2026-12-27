@@ -964,8 +964,12 @@ class ConfigUpdateSourceContracts(unittest.TestCase):
         # The cap comes from the measured flowing amplitude (806), so the
         # threshold can never climb above a real signal — which is what keeps a
         # steady leak from teaching the minimum its own level and silencing it.
-        self.assertIn("kFloorMax = 600;", floor)
-        self.assertIn("kFloorMin = 300;", floor)
+        # Since the guided calibration both bounds live in WaterCalibration.h,
+        # where a calibrated meter replaces 600 with its own flowing amplitude.
+        self.assertIn("watercal::floorFor(quiet, waterCalibrated() ? waterSignal : 0)", floor)
+        calibration = (ROOT / "include" / "WaterCalibration.h").read_text(encoding="utf-8")
+        self.assertIn("kFloorMaxUncalibrated = 600;", calibration)
+        self.assertIn("kFloorMin = 300;", calibration)
         # The chosen threshold travels with the reading, so an installation can be
         # judged from its own numbers.
         self.assertIn('obj["floor"] = waterFloor;', sensors)

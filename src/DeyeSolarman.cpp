@@ -8,6 +8,7 @@
 #include <string.h>
 #include "Sensors.h"
 #include "DeviceLog.h"
+#include "HomeAssistantMqttDiscovery.h"
 #include "ConfigOnofre.h" // brings ArduinoLog for the debug build
 
 namespace deye
@@ -226,6 +227,37 @@ bool readBlockRetry(WiFiClient &client, const PollRequest &job,
 // run state, relay, alarms and faults, and the serial number when asked for.
 // A logger or an inverter firmware that refuses them costs these fields,
 // never the poll.
+void readExtras(WiFiClient &client, const PollRequest &job, PollResult &out);
+
+// One board reads one inverter as a rule; with more they share this, which
+// only spaces the retries of a GEN read that fails.
+solarman::ReadBackoff genBackoff;
+
+// The GEN port's own registers, only while the port is in use (SolarmanV5.h):
+// best effort, like the status read.
+void readGen(WiFiClient &client, const PollRequest &job, PollResult &out)
+{
+  if (!solarman::deyeWantsGen(job.model, out.reading.detail,
+                              out.hasInverterState ? &out.inverterState : nullptr) ||
+      !genBackoff.due())
+    return;
+  PollResult ignored;
+  uint16_t registers[solarman::kMaxDeyeGenRegisters];
+  size_t blockCount = 0;
+  const solarman::RegisterBlock *blocks = solarman::deyeGenBlocks(job.model, blockCount);
+  size_t offset = 0;
+  bool ok = true;
+  for (size_t i = 0; ok && i < blockCount; i++)
+  {
+    ok = offset + blocks[i].count <= solarman::kMaxDeyeGenRegisters &&
+         readBlock(client, job, blocks[i], registers + offset, ignored);
+    offset += blocks[i].count;
+  }
+  genBackoff.result(ok);
+  if (ok)
+    solarman::decodeDeyeGen(job.model, registers, offset, out.reading.detail, out.inverterState);
+}
+
 void readExtras(WiFiClient &client, const PollRequest &job, PollResult &out)
 {
   // Scratch for the failure text these reads do not report.
@@ -288,13 +320,17 @@ void runPoll(const PollRequest &job, PollResult &out)
     }
     offset += blocks[i].count;
   }
-  readExtras(client, job, out);
-  client.stop();
+  // Decoded before the connection closes: the figures say whether the GEN
+  // port's own registers are worth one more request.
   if (!solarman::decodeDeye(job.model, registers, offset, out.reading))
   {
+    client.stop();
     setStatus(out, "mapa de registos inválido");
     return;
   }
+  readExtras(client, job, out);
+  readGen(client, job, out);
+  client.stop();
   out.ok = true;
   setStatus(out, "OK");
 }
@@ -514,8 +550,14 @@ void addPhases(JsonObject out, const char *key, const T *values, uint8_t count)
 // these by index (see HomeAssistantMqttDiscovery.cpp).
 void addDeyeDetail(JsonObject out, const solarman::DeyeDetail &d)
 {
-  addPhases(out, "today", d.today, solarman::kDeyeCounters);
-  addPhases(out, "total", d.total, solarman::kDeyeCounters);
+  // The GEN counter (the last one) only when the port is in use: a seventh
+  // "total" is how the panel and the apps know to show it.
+  const uint8_t counters = d.hasGen ? solarman::kDeyeCounters : solarman::kDeyeCounters - 1;
+  addPhases(out, "today", d.today, counters);
+  // 1P: today's GEN energy is one of the optional registers.
+  if (d.hasGen && d.genPhases == 1 && !d.hasGenExtras)
+    out["today"][solarman::COUNTER_GEN] = nullptr;
+  addPhases(out, "total", d.total, counters);
   const double temperatures[] = {d.dcTemperature, d.acTemperature, d.batteryTemperature};
   addPhases(out, "temp", temperatures, 3);
   addPhases(out, "gridV", d.gridVoltage, d.phases);
@@ -533,6 +575,15 @@ void addDeyeDetail(JsonObject out, const solarman::DeyeDetail &d)
     out["ups"] = d.upsPower;
   addPhases(out, "loadV", d.loadVoltage, d.phases);
   addPhases(out, "loadP", d.loadPower, d.phases);
+  // 3P: live GEN figures come from the optional registers; without them the
+  // counters above still stand.
+  if (d.hasGen && (d.genPhases == 1 || d.hasGenExtras))
+  {
+    addPhases(out, "genV", d.genVoltage, d.genPhases);
+    if (d.genPhases == 3)
+      addPhases(out, "genP", d.genPower, 3);
+    out["genW"] = d.genPowerTotal;
+  }
   addPhases(out, "pvP", d.pvPower, solarman::kDeyeMppts);
   addPhases(out, "pvV", d.pvVoltage, solarman::kDeyeMppts);
   addPhases(out, "pvI", d.pvCurrent, solarman::kDeyeMppts);
@@ -564,6 +615,11 @@ void Sensor::publishDeyeState(const deye::PollResult &result)
     deyeFailStreak = 0;
   }
   deyeLastFailed = !result.ok;
+  if (result.ok && result.reading.detail.hasGen && !deyeGenSeen)
+  {
+    deyeGenSeen = true;
+    addToHomeAssistant(*this);
+  }
 
   JsonDocument doc;
   JsonObject obj = doc.to<JsonObject>();
@@ -606,6 +662,8 @@ void Sensor::publishDeyeState(const deye::PollResult &result)
       for (size_t i = 0; i < n; i++)
         faults.add(codes[i]);
       obj["gridRelay"] = s.gridRelay;
+      if (r.detail.hasGen && s.hasGenRelay)
+        obj["genRelay"] = s.genRelay;
     }
     // Run state stays "normal" while the inverter is off grid on overvoltage;
     // this is the flag that tells.

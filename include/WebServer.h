@@ -25,6 +25,12 @@ void stopCaptivePortal();
 void setupCors();
 void webserverServicesLoop();
 void sendToServerEvents(String topic, String payload);
+#ifdef ESP32
+/** Panel events not delivered since boot (see sendToServerEvents). */
+uint32_t serverEventsDropped();
+/** Free bytes the features task's stack never went below (main.cpp). */
+uint32_t featuresTaskStackLeft();
+#endif
 AutoUpdateResult performUpdate();
 bool storeOtaFailureForRestart();
 #ifndef ESP8266
