@@ -291,18 +291,24 @@ jobs:
           ls -l "webflash/$NAME"
 
       - name: Upload build artifact
+        # Keeping a copy on GitHub is a convenience: a full artifact quota must not stop the OTA publish below.
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.bin.outputs.name }}
           path: out/${{ steps.bin.outputs.name }}
 
       - name: Upload full-flash artifact
+        # Keeping a copy on GitHub is a convenience: a full artifact quota must not stop the OTA publish below.
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.webflash.outputs.name }}
           path: webflash/${{ steps.webflash.outputs.name }}
 
       - name: Upload debug symbols
+        # Keeping a copy on GitHub is a convenience: a full artifact quota must not stop the OTA publish below.
+        continue-on-error: true
         # A crash report (RestartReport) carries code addresses; only the .elf of
         # exactly this build turns them into function and line.
         uses: actions/upload-artifact@v4
