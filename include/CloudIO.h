@@ -15,6 +15,7 @@ bool cloudIOConnected();
     a restart, which reconnects it. */
 void disconnectCloudIOForUpdate();
 void notifyStateToCloudIO(const char *topic, const char *state);
+void subscribeOnMqttCloudIO(const char *topic);
 /** Publishes the whole irrigation picture — schedule, running cycle, and the
     countdown of every open valve — as one retained message. Cheap enough to call
     on every valve change; there is nothing to publish while the cloud is down. */

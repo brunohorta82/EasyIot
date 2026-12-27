@@ -5,6 +5,7 @@
 #include "DeviceLog.h"
 #include "Constants.h"
 #include "Mqtt.h"
+#include "CloudIO.h"
 #include "SamsungNasaControl.h"
 #include <LittleFS.h>
 #include <mutex>
@@ -110,6 +111,10 @@ struct Indoor
   nasa::Climate climate;
   bool dirty = false;
   bool announced = false;
+  bool cloudSubscribed = false;
+  bool cloudDirty = false;
+  uint32_t cloudMs = 0;        // when the cloud was last told
+  nasa::Climate cloudClimate;  // and what
 };
 
 struct Request
@@ -124,6 +129,7 @@ struct Request
 
 Indoor indoor[kMaxIndoor];
 size_t indoorCount = 0;
+bool indoorAdded = false; // a unit heard for the first time: to be stored
 Request queue[kQueue];
 size_t queueCount = 0;
 uint8_t packetCounter = 1;
@@ -142,6 +148,7 @@ Indoor *indoorFor(const nasa::Address &a)
   if (indoorCount >= kMaxIndoor)
     return nullptr;
   indoor[indoorCount].address = a;
+  indoorAdded = true;
   return &indoor[indoorCount++];
 }
 
@@ -188,6 +195,18 @@ String hex(const nasa::Address &a)
   char buf[10];
   snprintf(buf, sizeof(buf), "%02X.%02X.%02X", a.cls, a.channel, a.addr);
   return String(buf);
+}
+
+/** "20.00.01" as three bytes. */
+bool parseAddress(const char *text, nasa::Address &out)
+{
+  unsigned int c, ch, a;
+  if (!text || sscanf(text, "%2x.%2x.%2x", &c, &ch, &a) != 3)
+    return false;
+  out.cls = c;
+  out.channel = ch;
+  out.addr = a;
+  return true;
 }
 
 /** Names an indoor unit; an empty text goes back to «AC n». False: bad text or no room. */
@@ -241,6 +260,13 @@ void save()
       o["addr"] = n.addr;
       o["text"] = n.text;
     }
+  // The units themselves, so that the cloud is told about them from the first
+  // sync after a restart: it drops the features a board no longer lists.
+  {
+    std::lock_guard<std::mutex> guard(lock);
+    for (size_t i = 0; i < indoorCount; i++)
+      doc["units"].add(hex(indoor[i].address));
+  }
   File f = LittleFS.open(kTmp, "w");
   if (!f)
   {
@@ -276,6 +302,13 @@ void load()
     c.idle = -1;
   for (JsonObjectConst o : doc["names"].as<JsonArrayConst>())
     setName(c, o["channel"] | 0, o["addr"] | 0, o["text"] | "");
+  for (JsonVariantConst u : doc["units"].as<JsonArrayConst>())
+  {
+    nasa::Address a;
+    if (parseAddress(u | "", a) && a.cls == nasa::kClassIndoor)
+      indoorFor(a);
+  }
+  indoorAdded = false;
   cfg = c;
 }
 
@@ -405,10 +438,16 @@ void record(const nasa::Packet &p, uint32_t now)
     if (Indoor *in = indoorFor(p.source))
       for (uint8_t i = 0; i < p.count; i++)
         if (in->climate.apply(p.messages[i].number, p.messages[i].value))
-          in->dirty = true;
+          in->dirty = in->cloudDirty = true;
   if (p.source.cls == nasa::kClassOutdoor)
+  {
+    const auto before = meter.power;
     for (uint8_t i = 0; i < p.count; i++)
       meter.apply(p.messages[i].number, p.messages[i].value);
+    if (meter.power != before)
+      for (size_t i = 0; i < indoorCount; i++)
+        indoor[i].cloudDirty = true;
+  }
   for (uint8_t i = 0; i < p.count; i++)
     remember(p.source, p.messages[i], now);
   Recent &r = recent[recentNext];
@@ -505,18 +544,6 @@ bool enqueue(const nasa::Address &to, const nasa::Command *commands, size_t coun
   r.count = static_cast<uint8_t>(count);
   for (size_t i = 0; i < count; i++)
     r.commands[i] = commands[i];
-  return true;
-}
-
-/** "20.00.01" as three bytes. */
-bool parseAddress(const char *text, nasa::Address &out)
-{
-  unsigned int c, ch, a;
-  if (!text || sscanf(text, "%2x.%2x.%2x", &c, &ch, &a) != 3)
-    return false;
-  out.cls = c;
-  out.channel = ch;
-  out.addr = a;
   return true;
 }
 
@@ -624,7 +651,143 @@ void publishClimate()
   }
   config.endFeatureAccess();
 }
+
+/** The feature's id in the cloud: 5027560ac0001. */
+String cloudId(const nasa::Address &a)
+{
+  char id[8];
+  snprintf(id, sizeof(id), "ac%02x%02x", a.channel, a.addr);
+  return String(config.chipId) + id;
+}
+
+String cloudTopic(const nasa::Address &a, const char *leaf)
+{
+  return String(config.cloudIOUsername) + "/" + config.chipId + "/climate/" + cloudId(a) + "/" + leaf;
+}
+
+/** What the cloud is told: the unit, and what the whole system draws (the bus
+ *  has no figure per unit). */
+String cloudState(const Indoor &in)
+{
+  JsonDocument doc;
+  climateJson(in, doc.to<JsonObject>());
+  if (meter.power >= 0)
+    doc["systemPower"] = meter.power;
+  String payload;
+  serializeJson(doc, payload);
+  return payload;
+}
+
+/** Tells CloudIO about units that are new to the session or changed. The room's
+ *  temperature and the power drawn move all day long: they go at most once a minute. */
+void publishCloud(uint32_t now)
+{
+  constexpr uint32_t kReadingsMs = 60000;
+  if (!cfg.control || !cloudIOConnected())
+    return;
+  auto due = [now](const Indoor &in)
+  {
+    if (!in.cloudSubscribed)
+      return true;
+    if (!in.cloudDirty || !in.climate.known())
+      return false;
+    const nasa::Climate &a = in.climate, &b = in.cloudClimate;
+    return a.power != b.power || a.mode != b.mode || a.fan != b.fan || a.target != b.target ||
+           now - in.cloudMs >= kReadingsMs;
+  };
+  bool any = false;
+  for (size_t i = 0; i < indoorCount; i++)
+    any = any || due(indoor[i]);
+  if (!any || !config.tryBeginFeatureAccess("nasa"))
+    return;
+  for (size_t i = 0; i < indoorCount && config.cloudIOUsername[0]; i++)
+  {
+    Indoor &in = indoor[i];
+    if (!due(in))
+      continue;
+    if (!in.cloudSubscribed)
+    {
+      subscribeOnMqttCloudIO(cloudTopic(in.address, "set").c_str());
+      in.cloudSubscribed = true;
+    }
+    if (!in.climate.known())
+      continue;
+    notifyStateToCloudIO(cloudTopic(in.address, "status").c_str(), cloudState(in).c_str());
+    in.cloudDirty = false;
+    in.cloudClimate = in.climate;
+    in.cloudMs = now;
+  }
+  config.endFeatureAccess();
+}
+
+/** The bus commands of {"mode","temperature","fan"}, any of them absent. */
+size_t commandsFrom(JsonVariantConst json, nasa::Command *commands)
+{
+  size_t count = 0;
+  if (!json["mode"].isNull())
+    count += nasa::modeCommands(json["mode"] | "", commands);
+  if (!json["temperature"].isNull())
+    count += nasa::targetCommands(json["temperature"] | 0.0f, commands + count);
+  if (!json["fan"].isNull() && count < nasa::kMaxRequestMessages)
+    count += nasa::fanCommands(json["fan"] | "", commands + count);
+  return count;
+}
 } // namespace
+
+void samsungNasaCloudReset()
+{
+  for (size_t i = 0; i < indoorCount; i++)
+  {
+    indoor[i].cloudSubscribed = false;
+    indoor[i].cloudDirty = true;
+    indoor[i].cloudMs = millis() - 60000; // the first state of a session goes at once
+  }
+}
+
+void samsungNasaFeatureJson(JsonArray features)
+{
+  if (!samsungNasaControlEnabled())
+    return;
+  std::lock_guard<std::mutex> guard(lock);
+  for (size_t i = 0; i < indoorCount; i++)
+  {
+    const Indoor &in = indoor[i];
+    JsonObject o = features.add<JsonObject>();
+    o["id"] = cloudId(in.address);
+    o["name"] = unitName(in.address);
+    o["family"] = "CLIMATE";
+    o["driver"] = "SAMSUNG_AC";
+    if (!in.climate.known())
+      continue; // not heard since the restart: the cloud keeps what it had
+    o["state"] = cloudState(in);
+  }
+}
+
+bool samsungNasaHandleCloud(const char *topic, const char *payload)
+{
+  for (size_t i = 0; i < indoorCount; i++)
+  {
+    const nasa::Address a = indoor[i].address;
+    if (cloudTopic(a, "set") != topic)
+      continue;
+    nasa::Command commands[nasa::kMaxRequestMessages];
+    size_t count = 0;
+    JsonDocument doc;
+    if (payload[0] == '{')
+    {
+      if (deserializeJson(doc, payload) == DeserializationError::Ok)
+        count = commandsFrom(doc.as<JsonVariantConst>(), commands);
+    }
+    // An app older than the air conditioner only knows on and off.
+    else if (strcmp(payload, "0") == 0 || strcasecmp(payload, "off") == 0)
+      count = nasa::modeCommands("off", commands);
+    else if (strcmp(payload, "100") == 0 || strcasecmp(payload, "on") == 0)
+      count = nasa::modeCommands("on", commands);
+    enqueue(a, commands, count);
+    return true;
+  }
+  return false;
+}
 
 void samsungNasaMqttReset()
 {
@@ -662,13 +825,7 @@ int samsungNasaCommand(JsonVariantConst json)
   if (!parseAddress(json["unit"] | "", to))
     return 2;
   nasa::Command commands[nasa::kMaxRequestMessages];
-  size_t count = 0;
-  if (!json["mode"].isNull())
-    count += nasa::modeCommands(json["mode"] | "", commands);
-  if (!json["temperature"].isNull())
-    count += nasa::targetCommands(json["temperature"] | 0.0f, commands + count);
-  if (!json["fan"].isNull() && count < nasa::kMaxRequestMessages)
-    count += nasa::fanCommands(json["fan"] | "", commands + count);
+  const size_t count = commandsFrom(json, commands);
   return enqueue(to, commands, count) ? 0 : 3;
 }
 
@@ -696,6 +853,8 @@ void samsungNasaLoop()
     if (restart)
       start();
     samsungNasaMqttReset(); // Home Assistant takes the names from the announcement
+    samsungNasaCloudReset();
+    config.requestCloudIOSync(); // and the cloud from the list of features
   }
   if (!listening)
     return;
@@ -711,7 +870,15 @@ void samsungNasaLoop()
     handle(framer.push(static_cast<uint8_t>(c)), now);
   }
   transmit(now);
+  if (indoorAdded)
+  {
+    indoorAdded = false;
+    save();
+    if (cfg.control)
+      config.requestCloudIOSync();
+  }
   publishClimate();
+  publishCloud(now);
 }
 
 int samsungNasaQueueConfig(JsonVariantConst json)

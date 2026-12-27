@@ -2,6 +2,7 @@
 #include "RestartReport.h"
 #include "CloudIO.h"
 #include "LedStrip.h"
+#include "SamsungNasaBus.h"
 #include "DeviceLog.h"
 #include "Irrigation.h"
 #include "HomeAssistantMqttDiscovery.h"
@@ -619,6 +620,9 @@ void serviceCloudMqttSubscriptions()
   }
   if (ledStripCloudWriteTopic()[0] != '\0')
     subscribeOnMqttCloudIO(ledStripCloudWriteTopic());
+#if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
+  samsungNasaCloudReset(); // subscribes and publishes from its own loop
+#endif
   config.endFeatureAccess();
   // After the valve states, so an app that reconnects reads the cycle against
   // states it already has rather than against the ones it is about to receive.
@@ -814,6 +818,12 @@ void drainCloudIOCommands()
   {
     // consumed by the LED strip
   }
+#if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
+  else if (samsungNasaHandleCloud(command.topic, command.payload))
+  {
+    // consumed by an air conditioner's indoor unit
+  }
+#endif
   else
   {
     const ConfigUpdateResult result =
