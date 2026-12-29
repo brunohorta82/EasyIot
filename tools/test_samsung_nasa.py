@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""Samsung NASA bus listener: host test of include/SamsungNasa.h and the source
+"""Samsung NASA bus: host test of include/SamsungNasa.h and the source
 contracts of src/SamsungNasaBus.cpp.
 
-The listener exists to confirm the protocol on a given air conditioner before
-anything is built on it, so it must never put a byte on the units' bus: no TX
-pin on the UART, no write, and only the OnOfre Bridge and the OnOfre AC (ATOM)
-builds carry it.
+Listening is the default: no TX pin on the UART and no write until "control"
+is on. Only the OnOfre Bridge and the OnOfre AC (ATOM) builds carry the bus.
 """
 
 from __future__ import annotations

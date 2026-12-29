@@ -14,7 +14,8 @@
 // 4 bytes (a long variable) or a structure that fills the rest of the packet
 // (only when the packet carries a single message).
 //
-// This file only reads. Nothing here builds a packet to send.
+// This file parses packets. Building a request to send is
+// include/SamsungNasaControl.h.
 
 #include <stddef.h>
 #include <stdint.h>

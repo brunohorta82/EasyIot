@@ -1,18 +1,24 @@
 #pragma once
 /*
- * Samsung NASA bus listener (build flag SAMSUNG_NASA_BUS: the OnOfre Bridge and
- * the OnOfre AC image for an M5Stack ATOM Lite + Tail485).
+ * Samsung NASA bus (build flag SAMSUNG_NASA_BUS: the OnOfre Bridge and the
+ * OnOfre AC image for an M5Stack ATOM Lite + Tail485).
  *
- * Listens to a Samsung air conditioner's indoor/outdoor bus (F1/F2) through an
- * RS485 transceiver and records what the units say, so the protocol can be
- * confirmed on a given model. By default it only reads: the UART has no TX pin,
- * and the optional "idle" pin is a plain output held high so an auto-direction
- * transceiver stays in receive. With "control" on, that pin becomes the TX and
- * the indoor units can be driven (MQTT / Home Assistant climate, POST
- * /nasa/command {"unit":"20.00.00","mode":"heat","temperature":21,"fan":"auto"}).
+ * Reads a Samsung air conditioner's indoor/outdoor bus (F1/F2) through an
+ * RS485 transceiver and records what the units say. By default it only
+ * listens: the UART has no TX pin, and the optional "idle" pin is a plain
+ * output held high so an auto-direction transceiver stays in receive. With
+ * "control" on, that pin becomes the TX and each indoor unit already heard
+ * can be driven: power, mode (auto, cool, dry, fan_only, heat), set
+ * temperature (16-30 C) and fan (auto, low, medium, high, turbo), from the
+ * panel, MQTT / Home Assistant climate, CloudIO, or POST /nasa/command
+ * {"unit":"20.00.00","mode":"heat","temperature":21,"fan":"auto"}.
  *
- * Off until configured (/nasa.json). Web API: GET /nasa/state, POST /nasa/config
- * {"enabled":true,"rx":4,"idle":5}. The protocol itself is include/SamsungNasa.h.
+ * Off until configured (/nasa.json); "control" is off until set, and needs
+ * "idle". UART1 is shared with the HAN, PZEM, radar and UART level-meter
+ * drivers: the bus does not start while one of them holds it. Web API:
+ * GET /nasa/state, POST /nasa/config {"enabled":true,"rx":4,"idle":5},
+ * POST /nasa/command. The protocol itself is include/SamsungNasa.h; the
+ * request frames are include/SamsungNasaControl.h.
  */
 #if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
 
