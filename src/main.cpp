@@ -1,4 +1,5 @@
 #include "Features.h"
+#include "OtaBootRetry.h"
 #include "RestartReport.h"
 #include <Arduino.h>
 #include "ConfigOnofre.h"
@@ -12,7 +13,6 @@
 #include "Persistence.h"
 #include "LedStrip.h"
 #ifdef ESP8266
-#include "OtaBootRetry.h"
 #include "Sensors.h"
 #endif
 #ifdef UNIT_C6L
@@ -437,8 +437,13 @@ void featuresTask(void *pvParameters)
 {
   for (;;)
   {
-    config.loopSensors();
-    config.serviceDeferredI2cDiscovery();
+    // A boot that retries an update keeps the heap for it: no sensor, and no
+    // inverter reading to cut short.
+    if (!otabootretry::pending())
+    {
+      config.loopSensors();
+      config.serviceDeferredI2cDiscovery();
+    }
     vTaskDelay(1);
   }
 }
@@ -488,11 +493,9 @@ void setup()
   // request a controlled restart before the new snapshot becomes active.
   initializeWebAuthCredentials();
   recordBoot();
-#ifdef ESP8266
-  // After recordBoot(): the restart report is read first, the retry mark lives
-  // just after it in RTC memory.
+  // After recordBoot(): on the ESP8266 the restart report is read first, the
+  // retry mark lives just after it in RTC memory.
   otabootretry::takeAtBoot();
-#endif
 #ifdef DEBUG_ONOFRE
   logBootBanner();
 #endif
@@ -544,19 +547,23 @@ void loop()
   restartreport::enterPhase(restartreport::PHASE_ROUTINES);
   checkInternalRoutines();
   loopWiFi();
-#ifdef ESP8266
   restartreport::enterPhase(restartreport::PHASE_OTA_RETRY);
   otabootretry::loop();
   // While a boot retries an update, buttons and relays keep working; what takes
   // heap -- the panel's services, local MQTT, sensor drivers -- waits for it.
   const bool holdForUpdate = otabootretry::pending();
-#else
-  const bool holdForUpdate = false;
-#endif
   if (!config.isAutoUpdateRequested() && holdForUpdate)
   {
     restartreport::enterPhase(restartreport::PHASE_ACTUATORS);
     config.loopActuators();
+    // A boiler or a gate in the middle of something is never left alone.
+#if defined(ESP32) && defined(BOILER_SUPPORT)
+    boilerLoop();
+    thermostatLoop();
+#endif
+#if defined(ESP32) && defined(ONOFRE_MOTOR)
+    onofreMotorLoop();
+#endif
   }
   else if (!config.isAutoUpdateRequested())
   {

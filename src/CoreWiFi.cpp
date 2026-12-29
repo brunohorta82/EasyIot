@@ -1,4 +1,5 @@
 #include "Features.h"
+#include "OtaBootRetry.h"
 #include "ProvMode.h"
 #include "CoreWiFi.h"
 #include "ChipIdentity.h"
@@ -50,7 +51,6 @@ void bleProvDebugStart();
 #include "RestartReport.h"
 #include <new>
 #ifdef ESP8266
-#include "OtaBootRetry.h"
 #endif
 #ifdef WITH_KNX
 #include <esp-knx-ip.h>
@@ -754,6 +754,7 @@ void infoCallback(justwifi_messages_t code, char *parameter)
       dissableAP();
       delay(20);
     }
+#endif
     // A boot that retries an update which found too little heap goes straight
     // to it: the panel, KNX, the cloud sync and its watchdog would take back
     // the heap the restart freed. The update ends in a restart either way, and
@@ -763,7 +764,6 @@ void infoCallback(justwifi_messages_t code, char *parameter)
       otabootretry::onWifiConnected();
       break;
     }
-#endif
     // The clock can only sync once there is a network, and anything scheduled
     // on the device depends on it.
     setupDeviceClock();

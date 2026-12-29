@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.307] - 2026-12-30
+
+### Fixed
+- ESP32 family: an update whose connection to the server never opens («HTTP error: connection refused», seen on an ESP32 reading a Deye inverter) is tried once more right after the restart, before the panel, MQTT and the sensors take the memory. As the ESP8266 already did. The boiler and the gate motor keep running meanwhile.
+- The device log now says the free memory, the largest block and the TLS error when that happens.
+
+### Para testers
+- Placas ESP32 (todas as imagens): se a atualização falhar por a placa não conseguir ligar-se ao servidor («connection refused»), ela reinicia e tenta mais uma vez sozinha, logo no arranque. Não é preciso desligar a corrente. Portões, caldeira e relés continuam a funcionar enquanto isso.
+- Atenção: a atualização para a 9.307 ainda é feita pela versão que a placa tem. Quem já tinha esse erro pode ter de instalar esta por ficheiro; a ajuda conta a partir da seguinte.
+- Se voltar a falhar, mandem o registo da placa: passa a dizer a memória livre e o erro exato.
+
 ## [9.306] - 2026-12-29
 
 ### Fixed

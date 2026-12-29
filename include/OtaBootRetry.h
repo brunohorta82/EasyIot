@@ -15,7 +15,13 @@
 // the update has been tried. If Wi-Fi does not come up in time the device just
 // carries on as a normal boot. RTC memory does not survive a power cut, which
 // is the right lifetime: unplugging cancels the retry.
-#ifdef ESP8266
+//
+// The ESP32 family does the same when the connection to the update server never
+// opens (HTTPClient's "connection refused", which is also what a TLS handshake
+// without memory looks like). A board with a Deye reader failed every time from
+// a running state (9.304, 29 Dec 2026) while its own boot reached the same
+// server over TLS seconds after each restart. There the boiler and the motor
+// keep running while the retry holds the rest back.
 #include <stdint.h>
 
 namespace otabootretry
@@ -36,4 +42,3 @@ namespace otabootretry
   /** This boot already used its retry. */
   bool usedThisBoot();
 } // namespace otabootretry
-#endif
