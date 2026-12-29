@@ -1,5 +1,6 @@
 #include "Features.h"
 #include "SamsungNasaBus.h"
+#include "MideaAc.h"
 #include "HomeAssistantMqttDiscovery.h"
 #include "Mqtt.h"
 #include "ConfigOnofre.h"
@@ -1106,6 +1107,9 @@ void initHomeAssistantDiscovery()
   ledStripDiscovery();
 #if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
   samsungNasaMqttReset();
+#endif
+#if defined(ESP32) && defined(MIDEA_AC)
+  mideaAcMqttReset();
 #endif
 #if defined(ESP32) && defined(BOILER_SUPPORT)
   boilerDiscovery();

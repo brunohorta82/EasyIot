@@ -1,5 +1,6 @@
 #include "DeviceLog.h"
 #include "SamsungNasaBus.h"
+#include "MideaAc.h"
 #include "Mqtt.h"
 #include "Irrigation.h"
 #include "CloudIO.h"
@@ -60,6 +61,12 @@ void callbackMqtt(char *topic, byte *payload, unsigned int length)
     else if (samsungNasaHandleMqtt(topic, payload_as_string))
     {
         // consumed by the air conditioner bus
+    }
+#endif
+#if defined(ESP32) && defined(MIDEA_AC)
+    else if (mideaAcHandleMqtt(topic, payload_as_string))
+    {
+        // consumed by the Midea air conditioner
     }
 #endif
     else if (ledStripHandleMqtt(topic, payload_as_string))
@@ -123,6 +130,9 @@ boolean reconnect()
         ledStripSubscribe();
 #if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
         samsungNasaMqttReset();
+#endif
+#if defined(ESP32) && defined(MIDEA_AC)
+        mideaAcMqttReset();
 #endif
 #if defined(ESP32) && defined(BOILER_SUPPORT)
         boilerSubscribe();

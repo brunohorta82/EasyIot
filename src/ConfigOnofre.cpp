@@ -1,5 +1,6 @@
 #include "Features.h"
 #include "SamsungNasaBus.h"
+#include "MideaAc.h"
 #include "ConfigOnofre.h"
 #include "ChipIdentity.h"
 #ifdef UNIT_C6L
@@ -3943,6 +3944,10 @@ uint8_t flavorUiMask()
 #endif
 #if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
   if (samsungNasaControlEnabled())
+    mask |= kFlavorUiAc;
+#endif
+#if defined(ESP32) && defined(MIDEA_AC)
+  if (mideaAcEnabled())
     mask |= kFlavorUiAc;
 #endif
   return mask;

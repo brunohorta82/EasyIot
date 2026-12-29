@@ -1,9 +1,11 @@
-/* EasyIot web panel v2 — «Ar condicionado» flavor screen (Samsung NASA bus).
+/* EasyIot web panel v2 — «Ar condicionado» flavor screen (Samsung NASA bus, Midea UART).
    One card per indoor unit, from GET /nasa/state (polled while open); commands go
-   to POST /nasa/command {unit, mode | temperature | fan}. */
+   to POST /nasa/command {unit, mode | temperature | fan}. An image that also speaks
+   Midea answers the same under /midea: that one is shown while it is switched on. */
 (function () {
   const MODES = [["auto", "Auto"], ["cool", "Frio"], ["heat", "Calor"], ["dry", "Seco"], ["fan_only", "Ventilar"]];
-  const FANS = [["auto", "Auto"], ["low", "Baixa"], ["medium", "Média"], ["high", "Alta"], ["turbo", "Turbo"]];
+  const FANS = [["auto", "Auto"], ["low", "Baixa"], ["medium", "Média"], ["high", "Alta"], ["turbo", "Turbo"], ["silent", "Silêncio"]];
+  let base = null; // "/midea" or "/nasa", settled on the first answer
   let el = null, st = null, timer = null, failed = false;
   const wanted = {}; // unit -> {t, timer}: the temperature being chosen
 
@@ -38,12 +40,12 @@
       '<button type="button" class="sq" data-fa="power:' + c.unit + '" aria-pressed="' + on + '" aria-label="' +
       (on ? "Desligar " : "Ligar ") + unitName(c) + '">' + ic("i-power") + "</button></div>" +
       '<div class="ac-t">' + (c.current == null ? "—" : fxN(c.current, 1)) + "<small>°C</small></div>" +
-      '<div class="dim">na divisão' + (on ? "" : " · desligado") + "</div>" +
+      '<div class="dim">na divisão' + (c.outdoor == null ? "" : " · " + fxN(c.outdoor, 1) + " °C lá fora") + (on ? "" : " · desligado") + "</div>" +
       '<div class="ac-s"><button type="button" class="sq" data-fa="temp:' + c.unit + ':-1" aria-label="Descer temperatura">−</button>' +
       "<div><b>" + deg(target) + ' °C</b><span class="dim">definida</span></div>' +
       '<button type="button" class="sq" data-fa="temp:' + c.unit + ':1" aria-label="Subir temperatura">+</button></div>';
     h += '<div class="ac-l">Modo' + (on ? "" : " · escolher um liga") + '</div><div class="ac-b">' + MODES.map((m) => btn(c.unit, "mode", m[0], m[1], c.mode === m[0])).join("") + "</div>";
-    if (on) h += '<div class="ac-l">Ventoinha</div><div class="ac-b">' + FANS.map((f) => btn(c.unit, "fan", f[0], f[1], c.fan === f[0])).join("") + "</div>";
+    if (on) h += '<div class="ac-l">Ventoinha</div><div class="ac-b">' + FANS.filter((f) => st.fans ? st.fans.includes(f[0]) : f[0] !== "silent").map((f) => btn(c.unit, "fan", f[0], f[1], c.fan === f[0])).join("") + "</div>";
     return h + "</div>";
   }
 
@@ -59,32 +61,41 @@
     if (!el) return;
     const units = ((st && st.climate) || []).slice().sort((a, b) => a.unit.localeCompare(b.unit));
     const chip = failed ? fxChip("bad", "Sem resposta") : !st ? fxChip("", "A ler…") : null;
-    let h = fxHead("Ar condicionado", "Samsung" + (units.length ? " · " + units.length + (units.length === 1 ? " interior" : " interiores") : ""), chip);
+    let h = fxHead("Ar condicionado", ((st && st.brand) || "Samsung") + (units.length ? " · " + units.length + (units.length === 1 ? " interior" : " interiores") : ""), chip);
     if (st && !st.listening) h += fxNote("warn", "A escuta está parada", esc(st.reason || ""));
     else if (st && !st.control) h += fxNote("info", "Só leitura", "Os comandos estão desligados neste equipamento.");
-    if (st && !units.length) h += '<div class="card"><p class="dim">À espera das unidades no barramento (F1/F2).</p></div>';
+    if (st && st.listening && st.online === false && units.length) h += fxNote("warn", "O aparelho deixou de responder", "Os valores são os últimos que deu.");
+    if (st && !units.length) h += '<div class="card"><p class="dim">' + (base === "/midea"
+      ? "À espera da resposta do aparelho. Se demorar, troca o RX com o TX." : "À espera das unidades no barramento (F1/F2).") + "</p></div>";
     el.innerHTML = h + meter(st && st.outdoor) + '<div class="ac-g">' + units.map(card).join("") + "</div>";
+  }
+
+  // Which of the two this board is using; an image without Midea has no /midea.
+  function state() {
+    if (base) return api(base + "/state");
+    return api("/midea/state").catch(() => null)
+      .then((d) => { if (d && d.enabled) { base = "/midea"; return d; } base = "/nasa"; return api("/nasa/state"); });
   }
 
   function poll(delay) {
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (!el) return;
-      api("/nasa/state").then((d) => { st = d; failed = false; }).catch(() => { failed = true; })
+      state().then((d) => { st = d; failed = false; }).catch(() => { failed = true; })
         .then(() => { if (!fxBusy()) render(); poll(3000); });
     }, delay);
   }
 
   function saveName(c) {
     const text = editing.text.trim();
-    api("/nasa/config", { method: "POST", body: JSON.stringify({ name: { unit: c.unit, text } }) })
+    api(base + "/config", { method: "POST", body: JSON.stringify({ name: { unit: c.unit, text } }) })
       .then(() => { editing = null; delete c.name; if (text) c.name = text; render(); toast("Nome guardado", "ok"); })
       .catch(() => toast("Não foi possível guardar o nome", "err"))
       .then(() => poll(1200));
   }
 
   function send(body) {
-    return api("/nasa/command", { method: "POST", body: JSON.stringify(body) })
+    return api(base + "/command", { method: "POST", body: JSON.stringify(body) })
       .catch(() => toast("O comando não foi aceite", "err"))
       .then(() => poll(1200));
   }
@@ -98,7 +109,7 @@
         if (ev.key === "Enter") saveName(c);
         else if (ev.key === "Escape") { editing = null; render(); }
       };
-      render(); poll(0);
+      base = null; render(); poll(0);
     },
     unmount() { el = null; editing = null; clearTimeout(timer); },
     input(t) { if (editing && t.id === "ac-name") editing.text = t.value; },
@@ -121,7 +132,7 @@
       else if (k === "temp") {
         // Several taps make one command.
         const w = wanted[c.unit] || (wanted[c.unit] = { t: c.target == null ? 21 : Math.round(c.target) });
-        w.t = fxClamp(w.t + Number(p[2]), 16, 30);
+        w.t = fxClamp(w.t + Number(p[2]), st.min || 16, st.max || 30);
         clearTimeout(w.timer);
         w.timer = setTimeout(() => send({ unit: c.unit, temperature: w.t }).then(() => setTimeout(() => { delete wanted[c.unit]; }, 2500)), 700);
         render();
