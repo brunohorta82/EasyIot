@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.306] - 2026-12-29
+
+### Fixed
+- OnOfre AC on the M5Stack AtomS3 Lite (`ESP32-S3-ATOM-AC`): the board reset in a loop about a second after power-up and never brought its access point up. The boot-time I2C scan used GPIO32/33, the classic ESP32's default bus; on the ESP32-S3 those are SPI flash lines. On this chip the default pins are now the board's bottom header (I2C on 38/39).
+
+### Para testers
+- OnOfre AC no AtomS3 Lite: a 9.305 não arrancava (reiniciava em ciclo e nunca aparecia a rede Wi-Fi da placa). Instalar de novo por USB em bhonofre.pt/flash, escolhendo a 9.306, e dizer se a rede da placa aparece e se o painel abre.
+- As outras imagens não mudam.
+
 ## [9.305] - 2026-12-29
 
 ### Added

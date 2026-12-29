@@ -898,7 +898,8 @@ bool forEachKeptFeature(const ConfigOnofre &cfg, Each &&each)
 
 ConfigOnofre &ConfigOnofre::load()
 {
-#ifdef ESP32
+// Not on the S3: its pins are a bare header, nothing of the board's hangs on them.
+#if defined(ESP32) && !defined(CONFIG_IDF_TARGET_ESP32S3)
   pinMode(DefaultPins::OUTPUT_TWO, OUTPUT);
 #endif
 #ifdef WITH_KNX

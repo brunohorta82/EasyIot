@@ -106,19 +106,31 @@ namespace constantsConfig
     constexpr const char *PW_HIDE{"******"};
     constexpr unsigned long DEFAULT_TIME_SENSOR_ERROR_CLEAR{60000};
 }
+// 1 on the ESP32-S3, which shares the classic table below but not its pins.
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+#define ONOFRE_S3_PINS 1
+#else
+#define ONOFRE_S3_PINS 0
+#endif
 #if defined(ESP32) && !defined(ESP32C6) && !defined(ESP32C3)
 namespace DefaultPins
 {
     // ESP32 DEFAULT PINS
     constexpr unsigned int noGPIO{99u};
-    constexpr unsigned int INPUT_ONE{14u};
-    constexpr unsigned int INPUT_TWO{13u};
-    constexpr unsigned int OUTPUT_ONE{4u};
-    constexpr unsigned int OUTPUT_TWO{5u};
-    constexpr unsigned int PZEM_TX{26u};
-    constexpr unsigned int PZEM_RX{27u};
-    constexpr int SDA{32u};
-    constexpr int SCL{33u};
+    // The second value of each pair is the ESP32-S3's (M5Stack AtomS3 Lite). On
+    // that chip GPIO26-32 are the SPI flash: the classic I2C on 32/33 made the
+    // boot-time bus scan (ConfigOnofre::i2cDiscovery) drive a flash data line,
+    // and the board reset in a loop about a second after power-up (9.305).
+    // Every S3 name is a pin of the board's bottom header; its Grove port
+    // (1, 2) is left to the Samsung bus.
+    constexpr unsigned int INPUT_ONE{ONOFRE_S3_PINS ? 5u : 14u};
+    constexpr unsigned int INPUT_TWO{ONOFRE_S3_PINS ? 6u : 13u};
+    constexpr unsigned int OUTPUT_ONE{ONOFRE_S3_PINS ? 7u : 4u};
+    constexpr unsigned int OUTPUT_TWO{ONOFRE_S3_PINS ? 8u : 5u};
+    constexpr unsigned int PZEM_TX{ONOFRE_S3_PINS ? 7u : 26u};
+    constexpr unsigned int PZEM_RX{ONOFRE_S3_PINS ? 8u : 27u};
+    constexpr int SDA{ONOFRE_S3_PINS ? 38 : 32};
+    constexpr int SCL{ONOFRE_S3_PINS ? 39 : 33};
     // The UART Sensor::loop opens (SensorRuntimePins: RX 21, TX 7, unless the
     // build names its own pair). An older template stored GPIO14/13. The panel
     // echoes whatever GET /config reports, and preparePinUpdate rejected that
