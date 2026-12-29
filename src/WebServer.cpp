@@ -1,4 +1,5 @@
 #include "Features.h"
+#include "OtaBootRetry.h"
 #include "WebServer.h"
 #include "CloudIO.h"
 #include "HomeAssistantMqttDiscovery.h"
@@ -84,7 +85,6 @@
 #include <ESP8266httpUpdate.h>
 #include <ESP8266mDNS.h>
 #include <WiFiClientSecureBearSSL.h>
-#include "OtaBootRetry.h"
 #include "OtaImageCheck.h"
 #endif
 // Requests a person is waiting on wait for the feature lease instead of failing
@@ -379,6 +379,9 @@ AutoUpdateResult performUpdate()
   const String otaUrl = String(constanstsCloudIO::otaUrl);
   const bool useHttps = otaUrl.startsWith("https://");
   t_httpUpdate_return ret;
+#ifndef ESP8266
+  bool retryAtBoot = false;
+#endif
 #ifdef ESP8266
   int otaTlsErrorCode = 0;
   char otaTlsError[sizeof(otaStatus.error)] = {};
@@ -446,8 +449,22 @@ AutoUpdateResult performUpdate()
     // accepts and then stalls must come back as an error the panel can show.
     client.setHandshakeTimeout(otawatchdog::kTlsHandshakeTimeoutSeconds);
     otawatchdog::feed();
+    const uint32_t heapBefore = ESP.getFreeHeap();
+    const uint32_t blockBefore = ESP.getMaxAllocHeap();
     ret = httpUpdate.update(client, otaUrl, String(VERSION));
     otawatchdog::feed();
+    if (ret == HTTP_UPDATE_FAILED && httpUpdate.getLastError() == HTTPC_ERROR_CONNECTION_REFUSED)
+    {
+      // HTTPClient says "connection refused" for any connection that did not
+      // open, a handshake without memory included: keep what tells them apart.
+      char tlsError[80] = {};
+      const int tlsCode = client.lastError(tlsError, sizeof(tlsError));
+      deviceLog("atualizacao: sem ligacao ao servidor, heap %u B, bloco %u B, tls %d %s",
+                (unsigned)heapBefore, (unsigned)blockBefore, tlsCode, tlsError);
+      retryAtBoot = !otabootretry::usedThisBoot();
+      if (retryAtBoot)
+        otabootretry::request();
+    }
 #endif
 #endif
   }
@@ -479,7 +496,10 @@ AutoUpdateResult performUpdate()
     else
       strlcpy(otaStatus.error, ESPhttpUpdate.getLastErrorString().c_str(), sizeof(otaStatus.error));
 #else
-    strlcpy(otaStatus.error, httpUpdate.getLastErrorString().c_str(), sizeof(otaStatus.error));
+    if (retryAtBoot)
+      strlcpy(otaStatus.error, "Sem ligação ao servidor: a atualização continua após reiniciar", sizeof(otaStatus.error));
+    else
+      strlcpy(otaStatus.error, httpUpdate.getLastErrorString().c_str(), sizeof(otaStatus.error));
 #endif
 #ifdef DEBUG_ONOFRE
 #ifdef ESP8266

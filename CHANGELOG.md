@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- ESP32 family: an update whose connection to the server never opens («HTTP error: connection refused», seen on an ESP32 reading a Deye inverter) is tried once more right after the restart, before the panel, MQTT and the sensors take the memory. As the ESP8266 already did. The boiler and the gate motor keep running meanwhile.
+- The device log now says the free memory, the largest block and the TLS error when that happens.
+
 ## [9.306] - 2026-12-29
 
 ### Fixed

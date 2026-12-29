@@ -99,6 +99,28 @@ class OtaBootRetryWiringTest(unittest.TestCase):
         main = _read("src", "main.cpp")
         self.assertIn("const bool holdForUpdate = otabootretry::pending();", main)
 
+    def test_esp32_retries_a_connection_that_never_opened(self) -> None:
+        web = _read("src", "WebServer.cpp")
+        gate = web[web.index("const uint32_t heapBefore = ESP.getFreeHeap();"):]
+        gate = gate[:gate.index("#endif")]
+        self.assertIn("getLastError() == HTTPC_ERROR_CONNECTION_REFUSED", gate)
+        self.assertIn("client.lastError(", gate)
+        self.assertLess(gate.index("retryAtBoot = !otabootretry::usedThisBoot();"), gate.index("otabootretry::request();"))
+        retry = _read("src", "OtaBootRetry.cpp")
+        # A crash or the watchdog never starts an update by itself.
+        self.assertIn("esp_reset_reason() == ESP_RST_SW", retry)
+        self.assertIn("RTC_NOINIT_ATTR uint32_t rtcCells[2];", retry)
+
+    def test_esp32_retry_keeps_boiler_and_motor_running(self) -> None:
+        main = _read("src", "main.cpp")
+        hold = main[main.index("if (!config.isAutoUpdateRequested() && holdForUpdate)"):main.index("else if (!config.isAutoUpdateRequested())")]
+        for call in ("config.loopActuators();", "boilerLoop();", "thermostatLoop();", "onofreMotorLoop();"):
+            self.assertIn(call, hold)
+        for call in ("webserverServicesLoop();", "loopMqtt();"):
+            self.assertNotIn(call, hold)
+        task = main[main.index("void featuresTask("):main.index("void setup()")]
+        self.assertLess(task.index("if (!otabootretry::pending())"), task.index("config.loopSensors();"))
+
     def test_mark_sits_after_restart_report(self) -> None:
         retry = _read("src", "OtaBootRetry.cpp")
         self.assertIn("kReportBlock + (sizeof(restartreport::Image) + 3) / 4", retry)
