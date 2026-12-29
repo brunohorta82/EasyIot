@@ -109,6 +109,19 @@ class BuildContracts(unittest.TestCase):
         bus = _read("src", "SamsungNasaBus.cpp")
         self.assertIn("static const int8_t ok[] = {1, 2, 5, 6, 7, 8, 38, 39};", bus)
 
+    def test_atoms3_default_pins_stay_off_the_flash(self) -> None:
+        # 9.305 scanned I2C on GPIO32/33 at boot; on the S3 GPIO26-32 are the
+        # SPI flash, so the board reset in a loop. No default pin may be one of
+        # the flash's, the USB's (19, 20) or a strap (0, 3, 45, 46).
+        import re
+        constants = _read("include", "Constants.h")
+        pins = {name: int(value) for name, value in
+                re.findall(r"constexpr (?:unsigned )?int (\w+)\{ONOFRE_S3_PINS \? (\d+)u? :", constants)}
+        self.assertEqual(set(pins), {"INPUT_ONE", "INPUT_TWO", "OUTPUT_ONE", "OUTPUT_TWO", "PZEM_TX", "PZEM_RX", "SDA", "SCL"})
+        for name, pin in pins.items():
+            self.assertIn(pin, (5, 6, 7, 8, 38, 39), name)
+        self.assertEqual((pins["SDA"], pins["SCL"]), (38, 39))
+
     def test_only_the_bridge_and_atom_builds_carry_it(self) -> None:
         ini = configparser.ConfigParser(interpolation=None, strict=False)
         ini.read(ROOT / "platformio.ini")

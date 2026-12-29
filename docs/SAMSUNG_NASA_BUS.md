@@ -18,7 +18,8 @@ off: until `control` is set, the board only listens.
   `ESP32-S3-ATOM-AC`): the same image for the M5Stack AtomS3 Lite (ESP32-S3,
   8 MB). Its Grove port is GPIO2/GPIO1 where the ATOM Lite has GPIO26/GPIO32,
   so use `{"enabled": true, "rx": 1, "idle": 2}`. Pins offered: 1, 2, 5, 6,
-  7, 8, 38, 39. Built from the board's pinout; not yet run on a board.
+  7, 8, 38, 39. 9.305 reset in a loop on this board (its boot-time I2C scan
+  used GPIO32/33, flash lines on the S3); fixed in 9.306 (I2C on 38/39).
 
 No other image carries `SAMSUNG_NASA_BUS`.
 
