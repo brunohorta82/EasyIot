@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- Samsung NASA bus documentation now describes reading and control on the OnOfre Bridge and the OnOfre AC image: power, mode, set temperature (16–30 °C) and fan per indoor unit, once `control` is on. Commands stay off until then. On the Bridge, UART1 is shared with the LD2420 / LD2412, TOFSense and SEN0676 drivers still in that image.
+
 ## [9.304] - 2026-12-27
 
 ### Added

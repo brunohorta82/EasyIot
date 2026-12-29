@@ -1181,7 +1181,7 @@ void loadWebPanel()
 #endif
 
 #if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
-  // The air conditioner screen: only the builds that read the Samsung bus.
+  // The air conditioner screen: only the builds that carry the Samsung bus.
   server.on(ROUTE("/js/flavor-ac.js"), HTTP_GET, [](AsyncWebServerRequest *request)
             {
     if (!authorizeRequest(request))
@@ -2155,8 +2155,10 @@ void loadAPI()
 #endif
 
 #if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
-  // Samsung NASA bus listener (SamsungNasaBus.cpp): what the air conditioner's
-  // units say on F1/F2. Read-only; the config is applied in the loop.
+  // Samsung NASA bus (SamsungNasaBus.cpp): what the air conditioner's units
+  // say on F1/F2, and the command counters. GET /nasa/state only reports;
+  // POST /nasa/command drives a unit when control is on. Config is applied
+  // in the loop.
   server.on(ROUTE("/nasa/state"), HTTP_GET, [](AsyncWebServerRequest *request)
             {
     if (!authorizeRequest(request))

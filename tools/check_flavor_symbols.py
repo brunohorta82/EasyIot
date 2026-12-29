@@ -219,7 +219,7 @@ FLAVORS["ESP32_MOTOR_RELEASE"] = {
 }
 
 # OnOfre AC (M5Stack ATOM Lite + Tail485): the base and the Samsung bus
-# listener only. No relays, KNX, sensors, energy, strip or boiler.
+# (read and control) only. No relays, KNX, sensors, energy, strip or boiler.
 FLAVORS["ESP32_ATOM_AC_RELEASE"] = {
     "modules": set(),
     "without": {"led", "boiler", "deye_solarman", "sht4x", "motor"},
