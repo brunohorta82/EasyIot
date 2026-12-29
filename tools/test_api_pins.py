@@ -84,6 +84,13 @@ class ClassicEsp32PinTable(unittest.TestCase):
         self.assertNotIn(38, inp)
         self.assertIn(21, out)  # the HAN RX the classic table promises
 
+    def test_atoms3_offers_only_the_pins_the_board_brings_out(self) -> None:
+        _, classic = self._tables()
+        s3 = classic.split("#elif defined(CONFIG_IDF_TARGET_ESP32S3)", 1)[1].split("#else", 1)[0]
+        out = [int(x) for x in re.search(r"outputInputPins\[\] = \{([^}]*)\}", s3).group(1).split(",")]
+        self.assertEqual(out, [1, 2, 5, 6, 7, 8, 38, 39])
+        self.assertNotIn("intputOnlyPins", s3)  # the S3 has no input-only pins
+
     def test_pico_drops_the_flash_and_psram_pins(self) -> None:
         _, classic = self._tables()
         pico = classic.split("#else", 1)[1]

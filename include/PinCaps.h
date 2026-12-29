@@ -23,6 +23,7 @@ enum class Target : uint8_t
   Classic, // names avoid the ESP32/ESP8266 build macros
   C3,
   C6,
+  S3,
   Esp8266,
 };
 
@@ -127,6 +128,26 @@ inline Caps describe(Target target, unsigned gpio, bool xiaoC3Pads = false)
     if (gpio == 16 || gpio == 17)
       c.flags |= kFlagUart;
     if (gpio >= 4 && gpio <= 7)
+      c.flags |= kFlagJtag;
+    break;
+  }
+  case Target::S3:
+  {
+    if (gpio >= 1 && gpio <= 10)
+      c.adc1 = static_cast<int8_t>(gpio - 1);
+    if (gpio >= 11 && gpio <= 20)
+      c.adc2 = static_cast<int8_t>(gpio - 11);
+    if (gpio >= 1 && gpio <= 14)
+      c.touch = static_cast<int8_t>(gpio);
+    if (gpio == 0 || gpio == 3 || gpio == 45 || gpio == 46)
+      c.flags |= kFlagStrap;
+    if (gpio >= 26 && gpio <= 32)
+      c.flags |= kFlagFlash;
+    if (gpio == 19 || gpio == 20)
+      c.flags |= kFlagUsb;
+    if (gpio == 43 || gpio == 44)
+      c.flags |= kFlagUart;
+    if (gpio >= 39 && gpio <= 42)
       c.flags |= kFlagJtag;
     break;
   }

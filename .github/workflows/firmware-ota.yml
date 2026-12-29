@@ -52,6 +52,8 @@ jobs:
           # (reads the units and, with control on, drives them). Same layout
           # as ESP32_4M, its own variant.
           - { env: ESP32_ATOM_AC_RELEASE,    mcu: ESP32-ATOM-AC,   chip: esp32,   flash_size: 4MB }
+          # The same image for the M5Stack AtomS3 Lite (ESP32-S3, 8 MB).
+          - { env: ESP32S3_ATOM_AC_RELEASE,  mcu: ESP32-S3-ATOM-AC, chip: esp32s3, flash_size: 8MB }
           # OnOfre Climate on an ESP32-PICO with 8 MB (PICO-V3-02, PICO-MINI-02).
           # Same modules as ESP32_BOILER_RELEASE. Its own variant: never the 4 MB
           # ESP32-BOILER image, and never the generic 8 MB image.
@@ -278,7 +280,7 @@ jobs:
             # left a blank first sector and a board that never booted.
             case "${{ matrix.chip }}" in
               esp32) BOOT_OFFSET=0x1000 ;;
-              esp32c3) BOOT_OFFSET=0x0 ;;
+              esp32c3|esp32s3) BOOT_OFFSET=0x0 ;;
               *) echo "::error::no bootloader offset known for ${{ matrix.chip }}"; exit 1 ;;
             esac
             python3 "$ESPTOOL" --chip ${{ matrix.chip }} merge_bin -o "webflash/$NAME" \

@@ -4,8 +4,17 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.305] - 2026-12-29
+
+### Added
+- OnOfre AC for the M5Stack AtomS3 Lite (`ESP32S3_ATOM_AC_RELEASE`, OTA variant `ESP32-S3-ATOM-AC`): the Samsung air conditioner image on the ESP32-S3 with 8 MB. With the ATOM Tail485 on the Grove port: `rx` 1, `idle` 2. Not yet run on a board.
+
 ### Changed
 - Samsung NASA bus documentation now describes reading and control on the OnOfre Bridge and the OnOfre AC image: power, mode, set temperature (16–30 °C) and fan per indoor unit, once `control` is on. Commands stay off until then. On the Bridge, UART1 is shared with the LD2420 / LD2412, TOFSense and SEN0676 drivers still in that image.
+
+### Para testers
+- OnOfre AC num M5Stack AtomS3 Lite com ATOM Tail485: instalar por USB em bhonofre.pt/flash (imagem «OnOfre AC (AtomS3 Lite)»). No painel da placa, o barramento Samsung usa `rx` 1 e `idle` 2. Esta imagem ainda não correu numa placa: foi feita a partir do esquema de pinos. Digam se arranca, se liga ao Wi-Fi e se lê as unidades interiores.
+- As outras imagens não mudam.
 
 ## [9.304] - 2026-12-27
 

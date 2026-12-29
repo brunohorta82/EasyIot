@@ -19,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BRIDGE = "env:ESP32C6_DEYE_8M"
 ATOM = "env:ESP32_ATOM_AC_RELEASE"
+ATOMS3 = "env:ESP32S3_ATOM_AC_RELEASE"
 
 
 def _read(*parts: str) -> str:
@@ -93,11 +94,26 @@ class BuildContracts(unittest.TestCase):
         ota = _read(".github", "workflows", "firmware-ota.yml")
         self.assertRegex(ota, r"env: ESP32_ATOM_AC_RELEASE,\s+mcu: ESP32-ATOM-AC,\s+chip: esp32,\s+flash_size: 4MB")
 
+    def test_atoms3_image(self) -> None:
+        ini = _read("platformio.ini")
+        body = ini.split("[env:ESP32S3_ATOM_AC_RELEASE]", 1)[1].split("\n[", 1)[0]
+        self.assertIn("extends = ESP32_8M", body)
+        self.assertIn("board = m5stack-atoms3", body)
+        self.assertIn("""-D ONOFRE_OTA_VARIANT='"ESP32-S3-ATOM-AC"'""", body)
+        self.assertIn("-D FEATURES_EXPLICIT", body)
+        self.assertIn("-DBOARD_HAS_PSRAM", body)  # unflagged: the S3FN8 has none
+        ota = _read(".github", "workflows", "firmware-ota.yml")
+        self.assertRegex(ota, r"env: ESP32S3_ATOM_AC_RELEASE,\s+mcu: ESP32-S3-ATOM-AC,\s+chip: esp32s3,\s+flash_size: 8MB")
+        # The S3's ROM looks for the bootloader at 0x0, like the C3's.
+        self.assertIn("esp32c3|esp32s3) BOOT_OFFSET=0x0", ota)
+        bus = _read("src", "SamsungNasaBus.cpp")
+        self.assertIn("static const int8_t ok[] = {1, 2, 5, 6, 7, 8, 38, 39};", bus)
+
     def test_only_the_bridge_and_atom_builds_carry_it(self) -> None:
         ini = configparser.ConfigParser(interpolation=None, strict=False)
         ini.read(ROOT / "platformio.ini")
         carriers = [s for s in ini.sections() if "SAMSUNG_NASA_BUS" in ini[s].get("build_flags", "")]
-        self.assertEqual(sorted(carriers), sorted([BRIDGE, ATOM]))
+        self.assertEqual(sorted(carriers), sorted([BRIDGE, ATOM, ATOMS3]))
 
     def test_hooks_are_guarded(self) -> None:
         main = _read("src", "main.cpp")

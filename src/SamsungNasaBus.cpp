@@ -170,7 +170,12 @@ bool uartTxAttached()
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
   return uart_get_TxPin(1) >= 0;
 #else
-  for (int p = 0; p < 34; p++) // 34-39 are input only
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  const int outputs = SOC_GPIO_PIN_COUNT; // every S3 pin can be an output
+#else
+  const int outputs = 34; // 34-39 are input only
+#endif
+  for (int p = 0; p < outputs; p++)
     if ((REG_READ(GPIO_FUNC0_OUT_SEL_CFG_REG + 4 * p) & 0x1FF) == U1TXD_OUT_IDX)
       return true;
   return false;
@@ -181,6 +186,10 @@ bool pinOk(int p)
 {
 #if defined(ESP32C6) || defined(CONFIG_IDF_TARGET_ESP32C6)
   static const int8_t ok[] = {0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 14, 15, 18, 19, 20, 21, 22, 23};
+#elif defined(CONFIG_IDF_TARGET_ESP32S3)
+  // The pins an AtomS3 Lite brings out: the Grove port (1, 2) and the six of
+  // the bottom header. 26-32 are the flash, 19/20 the USB, 0/3/45/46 straps.
+  static const int8_t ok[] = {1, 2, 5, 6, 7, 8, 38, 39};
 #else
   static const int8_t ok[] = {4, 5, 13, 14, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33};
 #endif

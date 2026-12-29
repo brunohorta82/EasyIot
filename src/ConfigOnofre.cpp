@@ -203,6 +203,8 @@ static const char *currentMcuName()
   return "ESP32-C6";
 #elif defined(CONFIG_IDF_TARGET_ESP32C3)
   return "ESP32-C3";
+#elif defined(CONFIG_IDF_TARGET_ESP32S3)
+  return "ESP32-S3";
 #else
   return "ESP32";
 #endif
@@ -3413,7 +3415,7 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
 #endif
 #ifdef ESP32
     JsonArray inputOnly = root["inputOnlyPins"].to<JsonArray>();
-#if !defined(ESP32C6) && !defined(ESP32C3)
+#if !defined(ESP32C6) && !defined(ESP32C3) && !defined(CONFIG_IDF_TARGET_ESP32S3)
     for (auto pin : DefaultPins::intputOnlyPins)
       inputOnly.add(pin);
 #endif
@@ -3441,7 +3443,7 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
 #ifdef ESP32
   JsonVariant inPins = root["inPins"].to<JsonArray>();
 
-#if !defined(ESP32C6) && !defined(ESP32C3)
+#if !defined(ESP32C6) && !defined(ESP32C3) && !defined(CONFIG_IDF_TARGET_ESP32S3)
   for (auto p : DefaultPins::intputOnlyPins)
   {
     inPins.add(p);
@@ -3886,7 +3888,7 @@ bool offeredPin(unsigned gpio, bool *inputOnly)
       *inputOnly = false;
       return !config.antennaReservesPin(p); // same filter as outInPins in /config
     }
-#if defined(ESP32) && !defined(ESP32C6) && !defined(ESP32C3)
+#if defined(ESP32) && !defined(ESP32C6) && !defined(ESP32C3) && !defined(CONFIG_IDF_TARGET_ESP32S3)
   for (auto p : DefaultPins::intputOnlyPins)
     if (p == gpio)
     {
