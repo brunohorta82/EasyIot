@@ -142,9 +142,15 @@ namespace DefaultPins
     // use, so offering them let a feature be saved on a pin with nothing
     // behind it. Features already stored on them keep loading (pins are only
     // validated when a save changes them).
-#if !defined(ONOFRE_PICO)
+#if !defined(ONOFRE_PICO) && !defined(CONFIG_IDF_TARGET_ESP32S3)
     constexpr unsigned int outputInputPins[] = {4, 5, 7, 8, 12, 13, 14, 19, 21, 22, 25, 26, 27};
     constexpr unsigned int intputOnlyPins[] = {34, 35, 36};
+#elif defined(CONFIG_IDF_TARGET_ESP32S3)
+    // ESP32-S3 on an M5Stack AtomS3 Lite (the OnOfre AC image): the Grove
+    // port (1, 2) and the bottom header. No input-only pins on this chip. The
+    // names above are the classic ESP32's and are not wired on this board; its
+    // image has no feature that would use them.
+    constexpr unsigned int outputInputPins[] = {1, 2, 5, 6, 7, 8, 38, 39};
 #else
     // ESP32-PICO (ESP32_PICO_8M_HEAT_RELEASE). GPIO6-11 are the in-package
     // flash. GPIO16 and GPIO17 are the PSRAM chip-select and clock when the

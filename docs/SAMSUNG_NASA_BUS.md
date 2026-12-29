@@ -14,6 +14,11 @@ off: until `control` is set, the board only listens.
   Samsung bus. On this pair use `{"enabled": true, "rx": 32, "idle": 26}`:
   the Tail485's RXD is GPIO32 and its TXD GPIO26. The Tail485 takes 9-24 V
   on its `12V`/`GND` terminals and powers the ATOM, or use USB-C.
+- **OnOfre AC on an AtomS3 Lite** (`ESP32S3_ATOM_AC_RELEASE`, OTA variant
+  `ESP32-S3-ATOM-AC`): the same image for the M5Stack AtomS3 Lite (ESP32-S3,
+  8 MB). Its Grove port is GPIO2/GPIO1 where the ATOM Lite has GPIO26/GPIO32,
+  so use `{"enabled": true, "rx": 1, "idle": 2}`. Pins offered: 1, 2, 5, 6,
+  7, 8, 38, 39. Built from the board's pinout; not yet run on a board.
 
 No other image carries `SAMSUNG_NASA_BUS`.
 

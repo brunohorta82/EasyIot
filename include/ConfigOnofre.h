@@ -238,7 +238,7 @@ public:
   {
     if (validOutputPin(pin))
       return true;
-#if defined(ESP32) && !defined(ESP32C6) && !defined(ESP32C3)
+#if defined(ESP32) && !defined(ESP32C6) && !defined(ESP32C3) && !defined(CONFIG_IDF_TARGET_ESP32S3)
     for (auto p : DefaultPins::intputOnlyPins)
     {
       if (p == pin)

@@ -36,6 +36,14 @@ int main()
   CHECK(std::strcmp(c.pad, "D7") == 0 && (c.flags & kFlagUart));
   c = describe(Target::C3, 20, false);
   CHECK(c.pad[0] == 0);
+  c = describe(Target::S3, 1);
+  CHECK(c.adc1 == 0 && c.touch == 1 && c.flags == 0 && c.pwm);
+  c = describe(Target::S3, 30);
+  CHECK(c.flags & kFlagFlash);
+  c = describe(Target::S3, 19);
+  CHECK((c.flags & kFlagUsb) && c.adc2 == 8);
+  c = describe(Target::S3, 39);
+  CHECK(c.flags & kFlagJtag);
   c = describe(Target::C6, 26);
   CHECK(c.flags & kFlagFlash);
   c = describe(Target::C6, 3);

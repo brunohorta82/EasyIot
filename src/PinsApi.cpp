@@ -29,6 +29,8 @@ constexpr pincaps::Target kTarget = pincaps::Target::Esp8266;
 constexpr pincaps::Target kTarget = pincaps::Target::C6;
 #elif defined(CONFIG_IDF_TARGET_ESP32C3)
 constexpr pincaps::Target kTarget = pincaps::Target::C3;
+#elif defined(CONFIG_IDF_TARGET_ESP32S3)
+constexpr pincaps::Target kTarget = pincaps::Target::S3;
 #else
 constexpr pincaps::Target kTarget = pincaps::Target::Classic;
 #endif
