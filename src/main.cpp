@@ -450,6 +450,9 @@ void featuresTask(void *pvParameters)
 #endif
 void setup()
 {
+#if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
+  samsungNasaPowerOn();
+#endif
   restartreport::enterPhase(restartreport::PHASE_SETUP);
 #ifdef DEBUG_ONOFRE
 #ifndef DEBUG_SERIAL_BAUD
@@ -470,6 +473,9 @@ void setup()
               tags::config);
 #endif
   }
+#if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
+  samsungNasaLoadConfig(); // before the Wi-Fi: the bus must not wait for it
+#endif
 #ifdef UNIT_C6L
   // Before config.load(): the sensors start Wire on the Grove port, and the
   // expander that holds the LoRa radio's lines is on other pins of the same

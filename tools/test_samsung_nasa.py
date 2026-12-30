@@ -76,6 +76,27 @@ class BusContracts(unittest.TestCase):
     def test_idle_pin_is_only_held_high(self) -> None:
         writes = re.findall(r"digitalWrite\(([^)]*)\)", self.src)
         self.assertEqual(writes, ["cfg.idle, HIGH"])
+        self.assertEqual(re.findall(r"gpio_set_level\(([^)]*)\)", self.src), ["pin, 1"])
+
+    def test_the_line_is_held_from_power_on(self) -> None:
+        hold = self.src.split("void holdIdle()", 1)[1].split("\n}\n", 1)[0]
+        # High before it is an output, so that it never starts low.
+        self.assertLess(hold.index("gpio_set_level(pin, 1)"), hold.index("pinMode(cfg.idle, OUTPUT)"))
+        off = self.src.split("void start()", 1)[1].split("if (cfg.rx < 0)", 1)[0]
+        self.assertIn("holdIdle();", off)
+        self.assertIn("!config.pinInUse(", off)
+        power = self.src.split("void samsungNasaPowerOn()", 1)[1].split("\n}\n", 1)[0]
+        self.assertEqual(re.findall(r"pinMode\(([^)]*)\)", power),
+                         ["SAMSUNG_NASA_LINE_TX, INPUT_PULLUP", "SAMSUNG_NASA_LINE_RX, INPUT_PULLUP"])
+        setup = _read("src", "main.cpp").split("\nvoid setup()", 1)[1]
+        steps = ["samsungNasaPowerOn();", "startFileSystem();", "samsungNasaLoadConfig();", "config.load();",
+                 "setupWiFi();", "samsungNasaSetup();"]
+        self.assertEqual([setup.index(s) for s in steps], sorted(setup.index(s) for s in steps))
+        ini = _read("platformio.ini")
+        for tx, rx, env in ((26, 32, "ESP32_ATOM_AC_RELEASE"), (2, 1, "ESP32S3_ATOM_AC_RELEASE")):
+            block = ini.split(f"[env:{env}]", 1)[1].split("\n[env:", 1)[0]
+            self.assertIn(f"-D SAMSUNG_NASA_LINE_TX={tx}\n", block)
+            self.assertIn(f"-D SAMSUNG_NASA_LINE_RX={rx}\n", block)
 
     def test_off_until_configured(self) -> None:
         self.assertRegex(self.src, r"bool enabled = false;")
