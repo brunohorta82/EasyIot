@@ -609,6 +609,8 @@ void recordOld(const samsungold::Frame &f, uint32_t now)
   const nasa::Climate before = in->climate;
   if (room)
   {
+    if (in->climate.power != 1)
+      return;
     in->climate.apply(nasa::kMsgRoom, value);
     in->roomInTenths = true;
     if (in->climate.room != before.room)
@@ -624,7 +626,14 @@ void recordOld(const samsungold::Frame &f, uint32_t now)
     in->climate.apply(nasa::kMsgFan, fan);
   if (s.target != samsungold::kNoTemp)
     in->climate.apply(nasa::kMsgTarget, s.target * 10);
-  if (!in->roomInTenths) // whole degrees, until the finer reading arrives
+  // With no air moving, the sensor of a unit that is off reads the unit itself: 37 degrees
+  // on an AJ052FCJ3EH while the other room was being heated. That is not the room.
+  if (!s.on)
+  {
+    in->climate.room = nasa::kUnknownTemp;
+    in->roomInTenths = false;
+  }
+  else if (!in->roomInTenths) // whole degrees, until the finer reading arrives
     in->climate.apply(nasa::kMsgRoom, s.room * 10);
   const nasa::Climate &c = in->climate;
   if (c.power != before.power || c.mode != before.mode || c.fan != before.fan || c.target != before.target || c.room != before.room)

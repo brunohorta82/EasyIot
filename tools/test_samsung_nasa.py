@@ -109,6 +109,11 @@ class BusContracts(unittest.TestCase):
         self.assertIn("cfg.control = false;", body)
         self.assertIn("cfg.idle = SAMSUNG_NASA_LINE_TX;", body)
 
+    def test_an_older_unit_that_is_off_has_no_room_temperature(self) -> None:
+        body = self.src.split("void recordOld(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("if (in->climate.power != 1)\n      return;", body)
+        self.assertRegex(body, r"if \(!s\.on\)\n  \{\n    in->climate\.room = nasa::kUnknownTemp;")
+
     def test_the_older_protocol_is_sent_only_with_commands_on(self) -> None:
         old = self.src.split("void transmitOld(uint32_t now)", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("if (!cfg.control || cfg.idle < 0 || !oldLine() || Serial1.available() > 0)", old)

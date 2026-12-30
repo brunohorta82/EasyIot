@@ -92,6 +92,9 @@ one registration every 10 s and three in a row, then five minutes of silence:
 too many are reported to block outdoor units until they are powered off.
 Nothing is sent while the outdoor unit reports an error.
 
+The room's temperature is given only while a unit is on: off, its sensor reads
+the unit itself (37 °C while the other room was being heated).
+
 Reading was confirmed on an AJ052FCJ3EH (2014) with two indoor units.
 
 ## Control

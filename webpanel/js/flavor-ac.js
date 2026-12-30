@@ -41,14 +41,14 @@
     const target = wanted[c.unit] ? wanted[c.unit].t : c.target;
     const named = (list, v) => (list.find((x) => x[0] === v) || ["", "—"])[1];
     if (!st.control) return '<div class="card ac-c' + (on ? " on" : "") + '"><div class="ac-h">' + title(c) + fxChip(on ? "ok" : "", on ? "Ligado" : "Desligado") + "</div>" +
-      '<div class="ac-t">' + (c.current == null ? "—" : fxN(c.current, 1)) + '<small>°C</small></div><div class="dim">' + (on || st.protocol !== "antigo" ? "na divisão" : "no sensor da unidade") + "</div>" +
+      '<div class="ac-t">' + (c.current == null ? "—" : fxN(c.current, 1)) + '<small>°C</small></div><div class="dim">' + (c.current == null ? "só mede a divisão quando está ligado" : "na divisão") + "</div>" +
       (on ? '<div class="ac-r">' + [[deg(target) + " °C", "definida"], [named(MODES, c.mode), "modo"], [named(FANS, c.fan), "ventoinha"]]
         .map((x) => "<div><b>" + x[0] + '</b><span class="dim">' + x[1] + "</span></div>").join("") + "</div>" : "") + "</div>";
     let h = '<div class="card ac-c' + (on ? " on" : "") + '"><div class="ac-h">' + title(c) +
       '<button type="button" class="sq" data-fa="power:' + c.unit + '" aria-pressed="' + on + '" aria-label="' +
       (on ? "Desligar " : "Ligar ") + unitName(c) + '">' + ic("i-power") + "</button></div>" +
       '<div class="ac-t">' + (c.current == null ? "—" : fxN(c.current, 1)) + "<small>°C</small></div>" +
-      '<div class="dim">' + (on ? "na divisão" : (st.protocol === "antigo" ? "no sensor da unidade" : "na divisão") + " · desligado") + "</div>" +
+      '<div class="dim">' + (c.current == null ? "só mede a divisão quando está ligado" : "na divisão" + (on ? "" : " · desligado")) + "</div>" +
       '<div class="ac-s"><button type="button" class="sq" data-fa="temp:' + c.unit + ':-1" aria-label="Descer temperatura">−</button>' +
       "<div><b>" + deg(target) + ' °C</b><span class="dim">definida</span></div>' +
       '<button type="button" class="sq" data-fa="temp:' + c.unit + ':1" aria-label="Subir temperatura">+</button></div>';
