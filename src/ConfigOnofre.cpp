@@ -1,5 +1,6 @@
 #include "Features.h"
 #include "SamsungNasaBus.h"
+#include "MideaAc.h"
 #include "ConfigOnofre.h"
 #include "ChipIdentity.h"
 #ifdef UNIT_C6L
@@ -3616,6 +3617,10 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
   if (!allFields)
     samsungNasaFeatureJson(features); // the air conditioner's indoor units
 #endif
+#if defined(ESP32) && defined(MIDEA_AC)
+  if (!allFields)
+    mideaAcFeatureJson(features);
+#endif
 }
 
 void ConfigOnofre::requestWifiScan()
@@ -3943,6 +3948,10 @@ uint8_t flavorUiMask()
 #endif
 #if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
   if (samsungNasaHasScreen())
+    mask |= kFlavorUiAc;
+#endif
+#if defined(ESP32) && defined(MIDEA_AC)
+  if (mideaAcEnabled())
     mask |= kFlavorUiAc;
 #endif
   return mask;

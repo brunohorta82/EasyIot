@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Início stays in the menu beside a flavor screen when the board drives other accessories.
+"""Início is in every menu, beside a flavor screen too.
 
-A gate board that also reads a Deye inverter lost its «Abrir / fechar» tile: the Inversor screen took
-Início's place and the gate has no tile anywhere else (Nuno Barradas, 9.281).
+A gate board that also reads a Deye inverter lost its «Abrir / fechar» tile when the Inversor screen took
+Início's place (Nuno Barradas, 9.281), and an air conditioner board had nowhere to show its network
+(Miguel, 9.310): the flavor opens first, and Início keeps an address of its own.
 """
 
 from __future__ import annotations
@@ -19,27 +20,22 @@ def body(name: str) -> str:
 
 
 class InicioBesideFlavor(unittest.TestCase):
-    def test_a_flavor_owns_only_its_own_equipment(self) -> None:
-        owns = body("flavorOwns")
-        self.assertIn('fl.indexOf("deye") >= 0 && isDeye(f)', owns)
-        self.assertIn('fl.indexOf("irrigation") >= 0 && f.driver === "GARDEN_VALVE"', owns)
-
-    def test_only_accessories_bring_inicio_back(self) -> None:
-        # A bridge with nothing but the inverter and its probes keeps the flavor as its home.
-        self.assertIn("isDashboardAccessory(f) && !flavorOwns(f, fl)", body("inicioBesideFlavors"))
-
-    def test_the_menu_keeps_inicio_and_gives_it_an_address(self) -> None:
+    def test_the_menu_always_has_inicio_and_gives_it_an_address(self) -> None:
         nav = body("navItems")
-        self.assertIn("const keepHome = fl.length > 0 && inicioBesideFlavors(fl);", nav)
-        self.assertIn('if (n[0] === "dashboard" && fl.length && !keepHome) return;', nav)
+        self.assertNotIn('"dashboard" && fl.length &&', nav.replace("? HOME_ROUTE", ""))
+        self.assertNotIn("return;", nav)
         self.assertIn('n[0] === "dashboard" && fl.length ? HOME_ROUTE : ROUTES[n[0]]', nav)
         self.assertIn('const HOME_ROUTE = "inicio";', JS)
+        self.assertNotIn("inicioBesideFlavors", JS)
 
-    def test_the_address_opens_inicio_only_when_it_is_in_the_menu(self) -> None:
+    def test_the_address_always_opens_inicio(self) -> None:
         route = body("parseRoute")
-        self.assertIn('if (h === HOME_ROUTE && (!fl.length || inicioBesideFlavors(fl))) return ["dashboard", ""];', route)
+        self.assertIn('if (h === HOME_ROUTE) return ["dashboard", ""];', route)
         # "#/" still opens the flavor first.
         self.assertIn('return fl.length ? ["flavor", fl[0]] : ["dashboard", ""];', route)
+
+    def test_on_a_phone_inicio_is_on_the_bar_not_under_mais(self) -> None:
+        self.assertIn('["dashboard", "features", "pins", "wifi"].indexOf(i.key) >= 0', body("renderNav"))
 
 
 if __name__ == "__main__":

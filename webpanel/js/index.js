@@ -1293,10 +1293,10 @@ function paintSavebar() {
 
 /* ---------------- navigation ----------------
    Hash routes (#/funcoes…) so a reload keeps the screen and no server route is
-   needed. A device with a flavor shows that flavor's screen where «Início» was
-   (Termostato as «Clima»); with several flavors each gets its own entry
-   (BRIEF §13.12). Mobile tab bar: up to 3 flavors, then Funções, Pinos and
-   Wi-Fi; whatever does not fit in 6 goes to «Mais». */
+   needed. A device with a flavor opens on that flavor's screen (Termostato as
+   «Clima») and keeps «Início» beside it; with several flavors each gets its own
+   entry (BRIEF §13.12). Mobile tab bar: up to 3 flavors, then Início, Funções,
+   Pinos and Wi-Fi; whatever does not fit in 6 goes to «Mais». */
 const ROUTES = { dashboard: "", features: "funcoes", pins: "pinos", wifi: "wifi", mqtt: "mqtt", sistema: "sistema" };
 const HOME_ROUTE = "inicio";   // Início's own address while a flavor screen owns "#/"
 const NAV = [["dashboard", "Início", "i-home"], ["features", "Funções", "i-grid"], ["pins", "Pinos", "i-pin"],
@@ -1332,24 +1332,15 @@ function deviceFlavors() {
   if (feats.some((f) => isDeye(f))) list.push("deye");
   return list;
 }
-/* A flavor screen shows its own equipment (the inverter, the valves). Whatever else the board
-   drives (a gate, a relay, another sensor) only has a tile on Início. A gate board that also
-   reads a Deye inverter lost its «Abrir / fechar» button when the Inversor screen took Início's
-   place (Nuno Barradas, 9.281). */
-function flavorOwns(f, fl) {
-  return (fl.indexOf("deye") >= 0 && isDeye(f)) || (fl.indexOf("irrigation") >= 0 && f.driver === "GARDEN_VALVE");
-}
-function inicioBesideFlavors(fl) {
-  // Accessories only (relays, covers, gates): a board that is all flavor plus its own probes keeps the flavor as its home.
-  return (config.features || []).some((f) => isDashboardAccessory(f) && !flavorOwns(f, fl));
-}
+/* Início is in every menu. A flavor screen shows its own equipment (the inverter, the valves, the air
+   conditioner) and opens first, but the board's own state (network, signal, time running) and whatever
+   else it drives only have a place on Início: a gate board that also reads a Deye inverter lost its
+   «Abrir / fechar» button when the Inversor screen took Início's place (Nuno Barradas, 9.281), and an
+   air conditioner board had nowhere to show its Wi-Fi (Miguel, 9.310). */
 function navItems() {
   const fl = deviceFlavors();
-  const keepHome = fl.length > 0 && inicioBesideFlavors(fl);
   const items = fl.map((f) => ({ key: "f:" + f, label: FLAVORS[f][0], icon: FLAVORS[f][1], href: "#/f/" + f, flavor: f }));
   NAV.forEach((n) => {
-    // The flavor replaces Início, unless the board has accessories the flavor screen does not show.
-    if (n[0] === "dashboard" && fl.length && !keepHome) return;
     // With a flavor "#/" opens the flavor, so Início needs an address of its own.
     items.push({ key: n[0], label: n[1], icon: n[2], href: "#/" + (n[0] === "dashboard" && fl.length ? HOME_ROUTE : ROUTES[n[0]]) });
   });
@@ -1384,7 +1375,7 @@ function renderNav() {
   // flavors, Funções, Pinos, Wi-Fi, then «Mais» with the rest.
   let bar = items, more = [];
   if (items.length > 6) {
-    const lead = flv.slice(0, 3).concat(items.filter((i) => ["features", "pins", "wifi"].indexOf(i.key) >= 0));
+    const lead = flv.slice(0, 3).concat(items.filter((i) => ["dashboard", "features", "pins", "wifi"].indexOf(i.key) >= 0));
     bar = lead.slice(0, 5);
     more = items.filter((i) => bar.indexOf(i) < 0);
   }
@@ -1407,7 +1398,7 @@ function parseRoute() {
   }
   for (const k in ROUTES) if (ROUTES[k] === h && h) return [k, ""];
   const fl = deviceFlavors();
-  if (h === HOME_ROUTE && (!fl.length || inicioBesideFlavors(fl))) return ["dashboard", ""];
+  if (h === HOME_ROUTE) return ["dashboard", ""];
   return fl.length ? ["flavor", fl[0]] : ["dashboard", ""];
 }
 function show() {

@@ -111,8 +111,12 @@ class BusContracts(unittest.TestCase):
 
     def test_an_older_unit_that_is_off_has_no_room_temperature(self) -> None:
         body = self.src.split("void recordOld(", 1)[1].split("\n}\n", 1)[0]
-        self.assertIn("if (in->climate.power != 1)\n      return;", body)
-        self.assertRegex(body, r"if \(!s\.on\)\n  \{\n    in->climate\.room = nasa::kUnknownTemp;")
+        self.assertIn("if (in->climate.power != 1 && !in->rested)\n      return;", body)
+        # Only after a rest, and only when no other unit shares the outdoor one.
+        rest = self.src[self.src.index("void readRestingRoom("):self.src.index("void transmitOld(")]
+        self.assertIn("if (indoorCount != 1)", rest)
+        self.assertLess(rest.index("kRestMs"), rest.index("in.rested = true;"))
+        self.assertRegex(body, r"if \(!s\.on && !in->rested\)\n  \{\n    in->climate\.room = nasa::kUnknownTemp;")
 
     def test_the_older_protocol_is_sent_only_with_commands_on(self) -> None:
         old = self.src.split("void transmitOld(uint32_t now)", 1)[1].split("\n}\n", 1)[0]
@@ -171,7 +175,7 @@ class BuildContracts(unittest.TestCase):
         ini = configparser.ConfigParser(interpolation=None, strict=False)
         ini.read(ROOT / "platformio.ini")
         carriers = [s for s in ini.sections() if "SAMSUNG_NASA_BUS" in ini[s].get("build_flags", "")]
-        self.assertEqual(sorted(carriers), sorted([BRIDGE, ATOM, ATOMS3]))
+        self.assertEqual(sorted(carriers), sorted([BRIDGE, ATOM, ATOMS3, "env:ESP32C3_AC_TEST"]))
 
     def test_only_a_numbered_unit_is_kept(self) -> None:
         # 20.FF.FF («AC 256») was stored as a unit, never spoke and could not be removed.

@@ -106,6 +106,9 @@ constexpr size_t kQueue = 8;
 constexpr uint32_t kSilenceMs = 100; // quiet bus before sending
 constexpr uint32_t kRetryMs = 500;
 constexpr uint32_t kGiveUpMs = 4000;
+constexpr uint32_t kRestMs = 15 * 60000UL;      // off this long, the unit is as warm as the room
+constexpr uint32_t kLookEveryMs = 60 * 60000UL; // a sleeping line is woken this often to read it
+constexpr uint32_t kRoomOldMs = 3 * 60 * 60000UL;
 
 struct Indoor
 {
@@ -115,6 +118,10 @@ struct Indoor
   bool announced = false;
   int8_t louvers = 0;        // directions Home Assistant was told about
   bool roomInTenths = false; // older protocol: the finer reading has been heard
+  bool rested = false;       // older protocol: off for long enough for its sensor to read the room
+  uint32_t offMs = 0;        // since when it is off (or the board on)
+  uint32_t roomMs = 0;       // when the room was last read
+  uint32_t lookMs = 0;       // when a sleeping line was last woken to read it
   bool cloudSubscribed = false;
   bool cloudDirty = false;
   uint32_t cloudMs = 0;        // when the cloud was last told
@@ -678,18 +685,24 @@ void recordOld(const samsungold::Frame &f, uint32_t now)
   const nasa::Climate before = in->climate;
   if (room)
   {
-    if (in->climate.power != 1)
+    if (in->climate.power != 1 && !in->rested)
       return;
     in->climate.apply(nasa::kMsgRoom, value);
     in->roomInTenths = true;
+    in->roomMs = now;
     if (in->climate.room != before.room)
       in->dirty = in->cloudDirty = true;
     return;
   }
   applyOld(in->climate, s);
   // With no air moving, the sensor of a unit that is off reads the unit itself: 37 degrees
-  // on an AJ052FCJ3EH while the other room was being heated. That is not the room.
-  if (!s.on)
+  // on an AJ052FCJ3EH while the other room was being heated. That is not the room. On an
+  // outdoor unit of its own nothing heats it any more: after a rest it does read the room.
+  if (s.on)
+    in->rested = false;
+  else if (before.power == 1)
+    in->offMs = now;
+  if (!s.on && !in->rested)
   {
     in->climate.room = nasa::kUnknownTemp;
     in->roomInTenths = false;
@@ -797,6 +810,41 @@ void transmit(uint32_t now)
   }
 }
 
+/** The room of a unit that is off and alone on its outdoor unit. Some minutes after it is
+ *  turned off the line goes silent, so it is woken once an hour to be read. Needs `lock`. */
+void readRestingRoom(uint32_t now)
+{
+  if (indoorCount != 1)
+  {
+    for (size_t i = 0; i < indoorCount; i++)
+      indoor[i].rested = false;
+    return;
+  }
+  Indoor &in = indoor[0];
+  if (in.climate.power != 0)
+    return;
+  if (!in.rested)
+  {
+    if (now - in.offMs < kRestMs)
+      return;
+    in.rested = true;
+    in.roomMs = now;
+    in.lookMs = now - kLookEveryMs; // at once, if it is asleep
+  }
+  if (!oldControl.asleep(now))
+    in.lookMs = now; // it is talking: no need to wake it
+  else if (now - in.lookMs >= kLookEveryMs)
+  {
+    in.lookMs = now;
+    oldControl.lookIn();
+  }
+  if (in.climate.room != nasa::kUnknownTemp && now - in.roomMs >= kRoomOldMs)
+  {
+    in.climate.room = nasa::kUnknownTemp;
+    in.dirty = in.cloudDirty = true;
+  }
+}
+
 /** The older protocol's turn to speak, if there is something to say (SamsungOldControl.h). */
 void transmitOld(uint32_t now)
 {
@@ -806,6 +854,7 @@ void transmitOld(uint32_t now)
   bool send;
   {
     std::lock_guard<std::mutex> guard(lock);
+    readRestingRoom(now);
     const uint32_t failed = oldControl.failed();
     send = oldControl.poll(now, frame);
     if (oldControl.failed() != failed)

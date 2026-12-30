@@ -2,6 +2,7 @@
 #include "RestartReport.h"
 #include "CloudIO.h"
 #include "LedStrip.h"
+#include "MideaAc.h"
 #include "SamsungNasaBus.h"
 #include "DeviceLog.h"
 #include "Irrigation.h"
@@ -623,6 +624,9 @@ void serviceCloudMqttSubscriptions()
 #if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
   samsungNasaCloudReset(); // subscribes and publishes from its own loop
 #endif
+#if defined(ESP32) && defined(MIDEA_AC)
+  mideaAcCloudReset();
+#endif
   config.endFeatureAccess();
   // After the valve states, so an app that reconnects reads the cycle against
   // states it already has rather than against the ones it is about to receive.
@@ -822,6 +826,12 @@ void drainCloudIOCommands()
   else if (samsungNasaHandleCloud(command.topic, command.payload))
   {
     // consumed by an air conditioner's indoor unit
+  }
+#endif
+#if defined(ESP32) && defined(MIDEA_AC)
+  else if (mideaAcHandleCloud(command.topic, command.payload))
+  {
+    // consumed by the Midea air conditioner
   }
 #endif
   else

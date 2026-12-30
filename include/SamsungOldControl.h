@@ -155,6 +155,9 @@ public:
   /** Some minutes after they are turned off, single splits stop talking altogether. */
   bool asleep(uint32_t now) const { return static_cast<int32_t>(now - heardMs_) >= static_cast<int32_t>(kAsleepMs); }
 
+  /** Wakes a sleeping line once, only to hear what it says: one registration, never repeated. */
+  void lookIn() { look_ = true; }
+
   /** Before every byte: whoever speaks takes the word, and a turn or an invitation is over. */
   void lineBusy() { turn_ = invite_ = false; }
 
@@ -236,8 +239,17 @@ public:
     }
     const bool turn = turn_ && now - turnMs_ <= kTurnMs;
     turn_ = false;
+    const bool look = look_;
+    look_ = false;
     if (!waiting)
-      return false;
+    {
+      if (!look || !asleep(now) || locked(now) || (registered_ && now - registerMs_ < kRegisterEveryMs))
+        return false;
+      const uint8_t tries = registers_;
+      registration(out, now);
+      registers_ = tries; // a command that comes next still has its three
+      return true;
+    }
     if (turn)
     {
       for (size_t i = 0; i < kMaxUnits; i++)
@@ -371,6 +383,7 @@ private:
   Unit units_[kMaxUnits];
   uint32_t heardMs_ = 0;
   uint16_t error_ = 0;
+  bool look_ = false;
   bool turn_ = false, turnSeen_ = false, invite_ = false, registered_ = false, locked_ = false;
   uint32_t turnMs_ = 0, inviteMs_ = 0, registerMs_ = 0, lockedMs_ = 0;
   uint8_t registers_ = 0;

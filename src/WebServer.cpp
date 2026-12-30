@@ -34,6 +34,7 @@
 #include "OnofreMotor.h"
 #endif
 #include "SamsungNasaBus.h"
+#include "MideaAc.h"
 #include <LittleFS.h>
 // STATIC WEBPANEL
 #include "CaptivePortal.h"
@@ -2211,6 +2212,52 @@ void loadAPI()
       return;
     }
     const int err = samsungNasaQueueConfig(json);
+    config.endFeatureAccess();
+    AsyncJsonResponse *response = new AsyncJsonResponse();
+    JsonVariant &root = response->getRoot();
+    root["result"] = err;
+    if (err != 0)
+      response->setCode(400);
+    response->setLength();
+    request->send(response); }));
+#endif
+
+#if defined(ESP32) && defined(MIDEA_AC)
+  // Midea air conditioner (MideaAc.cpp), the same three as the Samsung bus: the
+  // status and what the line says, commands when they are on, and the settings,
+  // applied in the loop.
+  server.on(ROUTE("/midea/state"), HTTP_GET, [](AsyncWebServerRequest *request)
+            {
+    if (!authorizeRequest(request))
+      return;
+    AsyncJsonResponse *response = new AsyncJsonResponse();
+    mideaAcStateJson(response->getRoot());
+    response->setLength();
+    request->send(response); });
+
+  server.addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/midea/command"), [](AsyncWebServerRequest *request, JsonVariant json)
+                                                    {
+    if (!authorizeRequest(request))
+      return;
+    const int err = mideaAcCommand(json);
+    AsyncJsonResponse *response = new AsyncJsonResponse();
+    JsonVariant &root = response->getRoot();
+    root["result"] = err;
+    if (err != 0)
+      response->setCode(400);
+    response->setLength();
+    request->send(response); }));
+
+  server.addHandler(new AsyncCallbackJsonWebHandler(ROUTE("/midea/config"), [](AsyncWebServerRequest *request, JsonVariant json)
+                                                    {
+    if (!authorizeRequest(request))
+      return;
+    if (!config.waitBeginFeatureAccess("web", kRequestLeaseWaitMs))
+    {
+      sendFeatureBusy(request);
+      return;
+    }
+    const int err = mideaAcQueueConfig(json);
     config.endFeatureAccess();
     AsyncJsonResponse *response = new AsyncJsonResponse();
     JsonVariant &root = response->getRoot();

@@ -353,6 +353,21 @@ static void olderCommands()
     expect(l.sets == 1 && l.c.acked() == 1 && l.outOfTurn == 0, "older asleep: awake, the command goes on its turn");
   }
   {
+    OldLine l; // asleep, woken only to read the room
+    l.cycle(5);
+    l.c.lookIn();
+    l.listen(2000);
+    expect(l.registers == 0, "older look: nothing is sent while the line talks");
+    l.listen(10000);
+    l.c.lookIn();
+    l.listen(60000);
+    expect(l.registers == 1 && l.sets == 0 && l.c.failed() == 0, "older look: one registration, and no more without an answer");
+    l.c.request(0, on, l.now);
+    l.listen(1000);
+    l.cycle(4);
+    expect(l.sets == 1 && l.c.acked() == 1, "older look: a command afterwards goes as always");
+  }
+  {
     OldLine l; // asleep and not waking
     l.cycle(5);
     l.listen(10000);

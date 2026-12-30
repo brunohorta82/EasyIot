@@ -27,6 +27,7 @@
 #include "OnofreMotor.h"
 #endif
 #include "SamsungNasaBus.h"
+#include "MideaAc.h"
 #ifdef ESP32
 #include "OtaWatchdog.h"
 #ifdef WITH_DEYE_SOLARMAN
@@ -476,6 +477,9 @@ void setup()
 #if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
   samsungNasaLoadConfig(); // before the Wi-Fi: the bus must not wait for it
 #endif
+#if defined(ESP32) && defined(MIDEA_AC)
+  mideaAcLoadConfig(); // before the Wi-Fi: the panel asks which air conditioner this is
+#endif
 #ifdef UNIT_C6L
   // Before config.load(): the sensors start Wire on the Grove port, and the
   // expander that holds the LoRa radio's lines is on other pins of the same
@@ -527,6 +531,9 @@ void setup()
 #endif
 #if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
   samsungNasaSetup();
+#endif
+#if defined(ESP32) && defined(MIDEA_AC)
+  mideaAcSetup(); // after the Samsung bus: whichever is on takes UART1
 #endif
 #ifdef ESP32
 // Priority 100 is above configMAX_PRIORITIES, so FreeRTOS clamped it to the top of
@@ -592,6 +599,9 @@ void loop()
 #endif
 #if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
     samsungNasaLoop();
+#endif
+#if defined(ESP32) && defined(MIDEA_AC)
+    mideaAcLoop();
 #endif
 #ifdef ESP8266
     restartreport::enterPhase(restartreport::PHASE_SENSORS);
