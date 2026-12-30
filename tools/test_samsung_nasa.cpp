@@ -342,6 +342,39 @@ static void olderCommands()
     expect(l.c.request(0, on, l.now) == C::Refusal::NONE, "older commands: before trying again");
   }
   {
+    OldLine l; // off for some minutes, everybody asleep
+    l.cycle(5);
+    l.listen(400000);
+    expect(l.registers == 0 && l.sets == 0, "older asleep: left alone until somebody asks");
+    l.c.request(0, on, l.now);
+    l.listen(2000);
+    expect(l.registers == 1 && l.sets == 0, "older asleep: one registration on the silent line wakes it");
+    l.cycle(4);
+    expect(l.sets == 1 && l.c.acked() == 1 && l.outOfTurn == 0, "older asleep: awake, the command goes on its turn");
+  }
+  {
+    OldLine l; // asleep and not waking
+    l.cycle(5);
+    l.listen(10000);
+    l.c.request(0, on, l.now);
+    l.listen(120000);
+    expect(l.registers == 3 && l.shortest >= samsungold::kRegisterEveryMs && l.c.failed() == 1 && !l.c.pending(), "older asleep: three tries, ten seconds apart, then silence");
+    expect(l.c.request(0, on, l.now) == C::Refusal::NO_ANSWER, "older asleep: and five minutes of rest");
+  }
+  {
+    OldLine l; // the board restarted while the unit slept
+    samsungold::State was;
+    was.target = 21, was.mode = 0x21, was.fan = 5, was.swing = 0x1A;
+    l.c.remember(0, was);
+    l.listen(20000);
+    samsungold::Change just;
+    just.on = 1;
+    expect(l.c.request(0, just, l.now) == C::Refusal::NONE, "older asleep: a remembered unit can be asked");
+    l.listen(1000);
+    l.cycle(4);
+    expect(l.last[4] == 0x1A && l.last[6] == (0xA0 | 21) && l.last[8] == 0xF4, "older asleep: on with what it had before the restart");
+  }
+  {
     OldLine l; // the unit never answers
     l.answers = false;
     l.cycle(1);

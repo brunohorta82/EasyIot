@@ -34,7 +34,8 @@ constexpr uint32_t kTurnMs = 50;         // a turn older than this is no longer 
 constexpr uint32_t kTurnFreshMs = 5000;  // still registered while turns keep coming
 constexpr uint32_t kResendMs = 4500;
 constexpr uint8_t kMaxSends = 3;
-constexpr uint32_t kGiveUpMs = 45000;    // three registrations and the answer
+constexpr uint32_t kGiveUpMs = 60000;    // waking it, three registrations and the answer
+constexpr uint32_t kAsleepMs = 3000;     // awake, somebody speaks several times a second
 constexpr uint32_t kSettleMs = 5000;     // the unit's own state lags behind an answer
 constexpr size_t kMaxUnits = 8;
 
@@ -134,11 +135,34 @@ public:
     return Refusal::NONE;
   }
 
+  /** What a unit was last seen doing, kept from before the board restarted: it may be asleep. */
+  void remember(uint8_t unit, const State &s)
+  {
+    if (unit >= kMaxUnits || units_[unit].heard)
+      return;
+    units_[unit].state = s;
+    units_[unit].heard = true;
+  }
+
+  bool last(uint8_t unit, State &out) const
+  {
+    if (unit >= kMaxUnits || !units_[unit].heard)
+      return false;
+    out = units_[unit].state;
+    return true;
+  }
+
+  /** Some minutes after they are turned off, single splits stop talking altogether. */
+  bool asleep(uint32_t now) const { return static_cast<int32_t>(now - heardMs_) >= static_cast<int32_t>(kAsleepMs); }
+
   /** Before every byte: whoever speaks takes the word, and a turn or an invitation is over. */
   void lineBusy() { turn_ = invite_ = false; }
 
   void heard(const Frame &f, uint32_t now)
   {
+    if (asleep(now))
+      registers_ = 0; // it has just woken up: the registrations that woke it do not count
+    heardMs_ = now;
     State s;
     if (state(f, s) && f.source < kMaxUnits)
     {
@@ -248,17 +272,14 @@ public:
         drop(u);
       return false;
     }
+    // Asleep, nobody invites or gives turns: a registration on the silent line wakes it up.
+    if (asleep(now))
+      return registration(out, now);
     // Right after the invitation, when nobody else took the word.
     const uint32_t delay = longest < kInvitePatienceMs ? kInviteDelayMs : kInviteShortMs;
     if (!invite_ || now - inviteMs_ < delay || now - inviteMs_ > kInviteWindowMs)
       return false;
-    invite_ = false;
-    buildRegister(out);
-    registered_ = true;
-    registerMs_ = now;
-    registers_++;
-    registrations_++;
-    return true;
+    return registration(out, now);
   }
 
   bool locked(uint32_t now)
@@ -296,6 +317,17 @@ private:
     uint32_t sentMs = 0;
     uint32_t settledMs = 0;
   };
+
+  bool registration(uint8_t (&out)[kFrame], uint32_t now)
+  {
+    invite_ = false;
+    buildRegister(out);
+    registered_ = true;
+    registerMs_ = now;
+    registers_++;
+    registrations_++;
+    return true;
+  }
 
   static uint8_t roomByte(const State &s) { return static_cast<uint8_t>(s.room < 0 ? 0 : s.room); }
 
@@ -337,6 +369,7 @@ private:
   }
 
   Unit units_[kMaxUnits];
+  uint32_t heardMs_ = 0;
   uint16_t error_ = 0;
   bool turn_ = false, turnSeen_ = false, invite_ = false, registered_ = false, locked_ = false;
   uint32_t turnMs_ = 0, inviteMs_ = 0, registerMs_ = 0, lockedMs_ = 0;

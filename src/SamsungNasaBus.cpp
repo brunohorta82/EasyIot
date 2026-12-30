@@ -307,6 +307,26 @@ String unitName(const nasa::Address &a)
   return String("AC ") + (a.addr + 1); // stable across reboots
 }
 
+/** The older protocol's state as a NASA unit's, the room's temperature apart. */
+void applyOld(nasa::Climate &c, const samsungold::State &s)
+{
+  c.apply(nasa::kMsgPower, s.on);
+  const int mode = samsungold::nasaMode(s.mode);
+  if (mode >= 0)
+    c.apply(nasa::kMsgMode, mode);
+  const int fan = samsungold::nasaFan(s.fan);
+  if (fan >= 0 && s.on) // off, it says 0 whatever it had
+    c.apply(nasa::kMsgFan, fan);
+  const int swing = samsungold::nasaSwing(s.swing);
+  if (swing >= 0)
+  {
+    c.apply(nasa::kMsgSwingV, swing & 1);
+    c.apply(nasa::kMsgSwingH, swing >> 1);
+  }
+  if (s.target != samsungold::kNoTemp)
+    c.apply(nasa::kMsgTarget, s.target * 10);
+}
+
 void save()
 {
   JsonDocument doc;
@@ -328,6 +348,23 @@ void save()
     std::lock_guard<std::mutex> guard(lock);
     for (size_t i = 0; i < indoorCount; i++)
       doc["units"].add(hex(indoor[i].address));
+    // An older unit that is off goes silent: after a restart, only this says what it is.
+    if (oldLine())
+    {
+      doc["old"]["baud"] = baud;
+      for (size_t i = 0; i < indoorCount; i++)
+      {
+        samsungold::State s;
+        if (!oldControl.last(indoor[i].address.addr, s))
+          continue;
+        JsonArray u = doc["old"]["units"].add<JsonArray>();
+        u.add(indoor[i].address.addr);
+        u.add(s.target);
+        u.add(s.mode);
+        u.add(s.fan);
+        u.add(s.swing);
+      }
+    }
   }
   File f = LittleFS.open(kTmp, "w");
   if (!f)
@@ -390,6 +427,27 @@ void load()
     nasa::Address a;
     if (parseAddress(u | "", a) && nasa::isIndoorUnit(a))
       indoorFor(a);
+  }
+  for (JsonArrayConst u : doc["old"]["units"].as<JsonArrayConst>())
+  {
+    nasa::Address a;
+    a.cls = nasa::kClassIndoor;
+    a.channel = 0;
+    a.addr = u[0] | 0;
+    Indoor *in = indoorFor(a);
+    if (!in)
+      continue;
+    samsungold::State s; // off, until the line says otherwise a moment later
+    s.target = u[1] | samsungold::kNoTemp;
+    s.mode = u[2] | 0;
+    s.fan = u[3] | 0;
+    s.swing = u[4] | 0;
+    oldControl.remember(a.addr, s);
+    applyOld(in->climate, s);
+    if (samsungold::nasaFan(s.fan) >= 0)
+      in->climate.apply(nasa::kMsgFan, samsungold::nasaFan(s.fan));
+    oldFrames = kOldSure;
+    baud = doc["old"]["baud"] | kBaud;
   }
   indoorAdded = false;
   cfg = c;
@@ -628,21 +686,7 @@ void recordOld(const samsungold::Frame &f, uint32_t now)
       in->dirty = in->cloudDirty = true;
     return;
   }
-  in->climate.apply(nasa::kMsgPower, s.on);
-  const int mode = samsungold::nasaMode(s.mode);
-  if (mode >= 0)
-    in->climate.apply(nasa::kMsgMode, mode);
-  const int fan = samsungold::nasaFan(s.fan);
-  if (fan >= 0 && s.on) // off, it says 0 whatever it had
-    in->climate.apply(nasa::kMsgFan, fan);
-  const int swing = samsungold::nasaSwing(s.swing);
-  if (swing >= 0)
-  {
-    in->climate.apply(nasa::kMsgSwingV, swing & 1);
-    in->climate.apply(nasa::kMsgSwingH, swing >> 1);
-  }
-  if (s.target != samsungold::kNoTemp)
-    in->climate.apply(nasa::kMsgTarget, s.target * 10);
+  applyOld(in->climate, s);
   // With no air moving, the sensor of a unit that is off reads the unit itself: 37 degrees
   // on an AJ052FCJ3EH while the other room was being heated. That is not the room.
   if (!s.on)
@@ -653,6 +697,8 @@ void recordOld(const samsungold::Frame &f, uint32_t now)
   else if (!in->roomInTenths) // whole degrees, until the finer reading arrives
     in->climate.apply(nasa::kMsgRoom, s.room * 10);
   const nasa::Climate &c = in->climate;
+  if (!s.on && before.power != 0)
+    indoorAdded = true; // turned off: kept, for when it is asleep
   if (c.power != before.power || c.mode != before.mode || c.fan != before.fan || c.target != before.target ||
       c.room != before.room || c.swing() != before.swing())
     in->dirty = in->cloudDirty = true;
@@ -1357,6 +1403,7 @@ void samsungNasaStateJson(JsonVariant root)
     talk["waiting"] = oldControl.pending();
     talk["locked"] = oldControl.locked(now);
     talk["error"] = oldControl.error();
+    talk["asleep"] = oldControl.asleep(now);
     JsonArray rooms = old["units"].to<JsonArray>();
     JsonArray list = old["messages"].to<JsonArray>();
     for (size_t i = 0; i < oldCount; i++)

@@ -81,6 +81,7 @@
     const old = st && st.control && st.old && st.old.control;
     if (old && old.error) h += fxNote("warn", "A unidade exterior está com um erro", "Código " + old.error.toString(16) + ". A placa não envia comandos enquanto ele durar.");
     else if (old && old.locked) h += fxNote("warn", "A unidade exterior não respondeu", "A placa volta a poder tentar dentro de 5 minutos.");
+    else if (old && old.waiting && old.asleep) h += fxNote("info", "A acordar o ar condicionado", "Depois de uns minutos desligado, ele adormece. Pode demorar até um minuto.");
     else if (old && old.waiting) h += fxNote("info", "A enviar o comando", "O primeiro pode demorar até meio minuto.");
     el.innerHTML = h + meter(st && st.outdoor) + '<div class="ac-g">' + units.map(card).join("") + "</div>";
   }
