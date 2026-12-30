@@ -307,6 +307,17 @@ static void olderCommands()
     l.c.request(0, swing, l.now);
     l.cycle(4);
     expect(l.last[4] == 0x1C && l.last[6] == 24 && l.last[8] == 0xF4, "older commands: both swings, the rest kept");
+    // Off, a unit reports neither fan nor louvers (seen on a 2015 unit); on again, it keeps them.
+    const uint8_t running[8] = {0x4F, 0x4E, 0x61, 0xE5, 0xA1, 0x1C, 0, 0x62}, stopped[8] = {0x4F, 0x4F, 0x61, 0, 0x21, 0x10, 0, 0x62};
+    std::memcpy(l.state, running, 8);
+    l.cycle(12);
+    std::memcpy(l.state, stopped, 8);
+    l.cycle(12);
+    samsungold::Change again;
+    again.on = 1;
+    l.c.request(0, again, l.now);
+    l.cycle(4);
+    expect(l.last[4] == 0x1C && l.last[6] == (0xA0 | 24) && l.last[8] == 0xF4, "older commands: on again with the fan and louvers it had");
     samsungold::Change bad;
     bad.target = 40;
     expect(l.c.request(0, bad, l.now) == C::Refusal::BAD_VALUE, "older commands: 40 degrees refused");

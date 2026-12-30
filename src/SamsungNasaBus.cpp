@@ -340,12 +340,15 @@ void save()
   LittleFS.rename(kTmp, kFile);
 }
 
-/** An OnOfre AC board that nobody configured listens on its Grove port: it never transmits. */
+/**
+ * An OnOfre AC board that nobody configured works on its Grove port, commands included: it
+ * speaks only when somebody asks something of a unit it has already understood.
+ */
 void listenByDefault()
 {
 #if defined(SAMSUNG_NASA_LINE_TX) && defined(SAMSUNG_NASA_LINE_RX)
   cfg.enabled = true;
-  cfg.control = false;
+  cfg.control = true;
   cfg.rx = SAMSUNG_NASA_LINE_RX;
   cfg.idle = SAMSUNG_NASA_LINE_TX;
 #endif
@@ -371,6 +374,10 @@ void load()
   c.control = doc["control"] | false;
   c.rx = doc["rx"] | -1;
   c.idle = doc["idle"] | -1;
+#if defined(SAMSUNG_NASA_LINE_TX)
+  // Test images saved "false" until a button was pressed; the panel no longer has that button.
+  c.control = c.control || (c.enabled && c.idle >= 0);
+#endif
   if (c.rx >= 0 && !pinOk(c.rx))
     c.rx = -1;
   if (c.idle >= 0 && (!pinOk(c.idle) || c.idle == c.rx))
@@ -410,10 +417,8 @@ void stop(const char *why)
   stopReason = why;
 }
 
-void start(bool quiet = false)
+void start()
 {
-  if (cfg.control)
-    baud = kBaud;
   stop("desligado");
   if (!cfg.enabled)
   {
@@ -441,7 +446,7 @@ void start(bool quiet = false)
   {
     // An auto-direction transceiver receives while TX idles high.
     holdIdle();
-    Serial1.begin(kBaud, SERIAL_8E1, cfg.rx, cfg.idle);
+    Serial1.begin(baud, SERIAL_8E1, cfg.rx, cfg.idle);
   }
   else
   {
@@ -459,8 +464,7 @@ void start(bool quiet = false)
   listening = true;
   stopReason = "";
   baudSinceMs = millis();
-  if (!quiet)
-    deviceLog("nasa: a escutar no GPIO%d (%lu 8E1)", cfg.rx, static_cast<unsigned long>(baud));
+  deviceLog("nasa: a escutar no GPIO%d (%lu 8E1)", cfg.rx, static_cast<unsigned long>(baud));
 }
 
 Unit *unitFor(const nasa::Address &a, uint32_t now)
@@ -623,7 +627,7 @@ void recordOld(const samsungold::Frame &f, uint32_t now)
   if (mode >= 0)
     in->climate.apply(nasa::kMsgMode, mode);
   const int fan = samsungold::nasaFan(s.fan);
-  if (fan >= 0)
+  if (fan >= 0 && s.on) // off, it says 0 whatever it had
     in->climate.apply(nasa::kMsgFan, fan);
   const int swing = samsungold::nasaSwing(s.swing);
   if (swing >= 0)
@@ -683,10 +687,10 @@ void listenRaw(uint8_t byte, uint32_t now)
   m.lastMs = now;
 }
 
-/** Listening only, and nothing understood yet: tries the other speed for a while. */
+/** Nothing understood yet, so nothing to send either: tries the other speed for a while. */
 void tryOtherBaud(uint32_t now)
 {
-  if (cfg.control || packetsOk || oldFrames >= kOldSure || now - baudSinceMs < kBaudTryMs)
+  if (!listening || packetsOk || oldFrames >= kOldSure || now - baudSinceMs < kBaudTryMs)
     return;
   baud = baud == kBaud ? kSlowBaud : kBaud;
   {
@@ -697,7 +701,9 @@ void tryOtherBaud(uint32_t now)
     rawCount = 0;
     rawNext = 0;
   }
-  start(true);
+  // Without reopening the UART, which would let go of the transceiver's input for a moment.
+  Serial1.updateBaudRate(baud);
+  baudSinceMs = now;
 }
 
 /** Sends the head of the queue once the bus is quiet; repeats it until the unit answers. */

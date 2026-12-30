@@ -59,7 +59,7 @@ class BusContracts(unittest.TestCase):
 
     def test_tx_pin_only_with_control(self) -> None:
         begins = [b.replace(" ", "") for b in re.findall(r"Serial1\.begin\(([^)]*)\)", self.src)]
-        self.assertEqual(begins, ["kBaud,SERIAL_8E1,cfg.rx,cfg.idle", "baud,SERIAL_8E1,cfg.rx,-1"])
+        self.assertEqual(begins, ["baud,SERIAL_8E1,cfg.rx,cfg.idle", "baud,SERIAL_8E1,cfg.rx,-1"])
         self.assertIn("if (cfg.control && cfg.idle >= 0)", self.src)
         self.assertRegex(self.src, r"if \(uartTxAttached\(\)\)\n    \{\n      Serial1\.end\(\);")
         self.assertIn("uart_get_TxPin(1) >= 0", self.src)
@@ -82,7 +82,7 @@ class BusContracts(unittest.TestCase):
         hold = self.src.split("void holdIdle()", 1)[1].split("\n}\n", 1)[0]
         # High before it is an output, so that it never starts low.
         self.assertLess(hold.index("gpio_set_level(pin, 1)"), hold.index("pinMode(cfg.idle, OUTPUT)"))
-        off = self.src.split("void start(bool quiet = false)", 1)[1].split("if (cfg.rx < 0)", 1)[0]
+        off = self.src.split("void start()", 1)[1].split("if (cfg.rx < 0)", 1)[0]
         self.assertIn("holdIdle();", off)
         self.assertIn("!config.pinInUse(", off)
         power = self.src.split("void samsungNasaPowerOn()", 1)[1].split("\n}\n", 1)[0]
@@ -103,10 +103,10 @@ class BusContracts(unittest.TestCase):
         self.assertRegex(self.src, r"bool control = false;")
         self.assertIn('"/nasa.json"', self.src)
 
-    def test_an_unconfigured_ac_board_only_listens(self) -> None:
+    def test_an_unconfigured_ac_board_is_ready_for_commands(self) -> None:
         body = self.src.split("void listenByDefault()", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("#if defined(SAMSUNG_NASA_LINE_TX) && defined(SAMSUNG_NASA_LINE_RX)", body)
-        self.assertIn("cfg.control = false;", body)
+        self.assertIn("cfg.control = true;", body)
         self.assertIn("cfg.idle = SAMSUNG_NASA_LINE_TX;", body)
 
     def test_an_older_unit_that_is_off_has_no_room_temperature(self) -> None:
@@ -122,8 +122,10 @@ class BusContracts(unittest.TestCase):
         self.assertLess(queue.index("if (oldLine())"), queue.index("if (!packetsOk)"))
         self.assertLess(queue.index("if (!packetsOk)"), queue.index("queue[queueCount++]"))
         other = self.src.split("void tryOtherBaud(uint32_t now)", 1)[1].split("\n}\n", 1)[0]
-        self.assertIn("if (cfg.control || packetsOk || oldFrames >= kOldSure", other)
-        self.assertIn("if (cfg.control)\n    baud = kBaud;", self.src)
+        self.assertIn("if (!listening || packetsOk || oldFrames >= kOldSure", other)
+        # The transceiver's input is never let go of while looking for the speed.
+        self.assertIn("Serial1.updateBaudRate(baud);", other)
+        self.assertNotIn("start(", other)
 
 
 class BuildContracts(unittest.TestCase):

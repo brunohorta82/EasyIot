@@ -19,7 +19,7 @@
     ".ac-n span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ac-n svg{width:16px;height:16px;flex:none;color:var(--dim)}" +
     ".ac-e{flex:1;min-width:0}.ac-eb{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}" +
     ".ac-m{display:flex;flex-wrap:wrap;gap:10px 36px;margin-bottom:14px}.ac-m b{font-size:22px;display:block}" +
-    ".ac-off{margin-top:18px}.ac-b.two{grid-template-columns:1fr 1fr}.ac-r{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:14px}.ac-r b{font-size:18px;display:block}.note+.ac-m{margin-top:14px}" +
+    ".ac-b.two{grid-template-columns:1fr 1fr}.ac-r{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:14px}.ac-r b{font-size:18px;display:block}.note+.ac-m{margin-top:14px}" +
     ".ac-l{font-size:12px;font-weight:800;color:var(--dim);margin:14px 0 6px}.ac-b{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}";
   document.head.appendChild(css);
 
@@ -74,14 +74,12 @@
     const chip = failed ? fxChip("bad", "Sem resposta") : !st ? fxChip("", "A ler…") : null;
     let h = fxHead("Ar condicionado", "Samsung" + (units.length ? " · " + units.length + (units.length === 1 ? " interior" : " interiores") : ""), chip);
     if (st && !st.listening) h += fxNote("warn", "A escuta está parada", esc(st.reason || ""));
-    else if (st && !st.control) h += fxNote("info", "Só leitura", "A placa só ouve o ar condicionado. Com os comandos ligados, passa também a falar com ele.", fxBtn("Ligar comandos", "control:on"));
     if (st && !units.length) h += '<div class="card"><p class="dim">À espera das unidades no barramento (F1/F2).</p></div>';
     const old = st && st.control && st.old && st.old.control;
     if (old && old.error) h += fxNote("warn", "A unidade exterior está com um erro", "Código " + old.error.toString(16) + ". A placa não envia comandos enquanto ele durar.");
     else if (old && old.locked) h += fxNote("warn", "A unidade exterior não respondeu", "A placa volta a poder tentar dentro de 5 minutos.");
     else if (old && old.waiting) h += fxNote("info", "A enviar o comando", "O primeiro pode demorar até meio minuto.");
-    el.innerHTML = h + meter(st && st.outdoor) + '<div class="ac-g">' + units.map(card).join("") + "</div>" +
-      (st && st.control ? '<div class="ac-off">' + fxBtn("Desligar comandos", "control:off") + "</div>" : "");
+    el.innerHTML = h + meter(st && st.outdoor) + '<div class="ac-g">' + units.map(card).join("") + "</div>";
   }
 
   function poll(delay) {
@@ -98,13 +96,6 @@
     api("/nasa/config", { method: "POST", body: JSON.stringify({ name: { unit: c.unit, text } }) })
       .then(() => { editing = null; delete c.name; if (text) c.name = text; render(); toast("Nome guardado", "ok"); })
       .catch(() => toast("Não foi possível guardar o nome", "err"))
-      .then(() => poll(1200));
-  }
-
-  function control(on) {
-    api("/nasa/config", { method: "POST", body: JSON.stringify({ control: on }) })
-      .then(() => toast(on ? "Comandos ligados" : "Comandos desligados", "ok"))
-      .catch(() => toast("Não foi possível guardar", "err"))
       .then(() => poll(1200));
   }
 
@@ -135,7 +126,6 @@
     unmount() { el = null; editing = null; asking = null; clearTimeout(timer); },
     input(t) { if (editing && t.id === "ac-name") editing.text = t.value; },
     act(k, p) {
-      if (k === "control") { control(p[1] === "on"); return; }
       const c = st && st.climate.find((x) => x.unit === p[1]);
       if (!c) return;
       if (k === "edit") {

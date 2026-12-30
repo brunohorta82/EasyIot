@@ -1,9 +1,9 @@
 # Samsung NASA bus (OnOfre Bridge and OnOfre AC)
 
 OnOfre reads a Samsung air conditioner's indoor/outdoor bus (F1/F2, NASA
-protocol) and, once commands are turned on, drives each indoor unit. The
-same code is in two images. Both start with the bus off, and with commands
-off: until `control` is set, the board only listens.
+protocol) and drives each indoor unit. The same code is in two families of
+images. OnOfre AC works by itself, commands included. The Bridge starts with
+the bus off, and only listens until `control` is set.
 
 ## Boards
 
@@ -80,8 +80,8 @@ been heard, `/nasa/state` adds:
   a command waits, the lockout and the outdoor unit's error;
 - `raw`: the last 384 bytes, as they came.
 
-Until something is understood, and with `control` off, the board alternates
-9600 and 2400 every 20 s. On the OnOfre AC images listening starts by itself
+Until something is understood, and so before anything can be sent, the board
+alternates 9600 and 2400 every 20 s. The OnOfre AC images start by themselves
 on the Grove port when nothing was ever configured.
 
 The units also fill `climate`, so the panel, Home Assistant and CloudIO treat
@@ -95,11 +95,13 @@ Nothing is sent while the outdoor unit reports an error.
 The room's temperature is given only while a unit is on: off, its sensor reads
 the unit itself (37 °C while the other room was being heated).
 
-Reading was confirmed on an AJ052FCJ3EH (2014) with two indoor units.
+Reading was confirmed on an AJ052FCJ3EH (2014) with two indoor units, and off
+and on commands on a 2015 single unit.
 
 ## Control
 
-Commands stay off until `control` is turned on. That needs `idle` as well:
+On OnOfre AC commands are on from the start. On the Bridge they stay off until
+`control` is turned on, which needs `idle` as well:
 
 ```
 POST /nasa/config   {"enabled": true, "control": true, "rx": 4, "idle": 5}
@@ -114,12 +116,12 @@ Each indoor unit already heard on the bus can be driven on its own:
 | Mode | `auto`, `cool`, `dry`, `fan_only`, `heat` (each of these also turns the unit on) |
 | Set temperature | 16–30 °C |
 | Fan | `auto`, `low`, `medium`, `high`, `turbo` |
+| Swing | `off`, `vertical`, `horizontal`, `both` |
 
-A command may carry any of `mode`, `temperature` and `fan`. The board waits
+A command may carry any of `mode`, `temperature`, `fan` and `swing`. The board waits
 for a quiet bus, sends the request as a controller (address class `0x80`),
 and repeats it until that indoor unit acks, or gives up after 4 s. Room
-temperature is read from the unit; it is not a command. Swing, louvres and
-other NASA messages are not sent.
+temperature is read from the unit; it is not a command.
 
 While commands are on:
 
@@ -134,7 +136,8 @@ While commands are on:
   `temperature`, `fan`; plain on/off from older apps also work). The CloudIO
   side has to know this feature first.
 
-Turning `control` off returns the board to listen-only.
+Turning `control` off returns the board to listen-only; an OnOfre AC image has
+them on again after a restart.
 
 ## UART1 on the Bridge
 

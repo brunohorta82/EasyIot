@@ -145,6 +145,12 @@ public:
       Unit &u = units_[f.source];
       if (s.target == kNoTemp && u.heard)
         s.target = u.state.target;
+      // Nor its fan and louvers: turned on again, it goes back to what it had.
+      if (!s.on && u.heard && nasaSwing(s.swing) < 0)
+      {
+        s.fan = u.state.fan;
+        s.swing = u.state.swing;
+      }
       u.state = s;
       u.heard = true;
       if (u.waiting && u.sent && reached(u.wanted, s))
