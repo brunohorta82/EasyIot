@@ -36,6 +36,12 @@ No other image carries `SAMSUNG_NASA_BUS`.
   unset while the board only listens. Commands need `idle`: that pin
   becomes the UART TX.
 - Common ground between the transceiver and the board.
+- On the OnOfre AC images the two Grove lines get a pull-up as soon as the
+  firmware starts, and a configured `idle` is held high even with the bus off
+  (9.309). Flash and configure the board **before** wiring it to F1/F2: while
+  the chip is in its bootloader or being flashed, nothing holds the line.
+- A unit without F1/F2 terminals (only 1/2/3) is not this bus: its signal can
+  be referenced to the mains. Do not connect the board to it.
 
 Free GPIOs on the ESP32-C6: 0-7, 10, 11, 14, 15, 18-23 (8/9 strap the boot,
 12/13 are the USB, 16/17 the console UART). On the classic ESP32 (OnOfre

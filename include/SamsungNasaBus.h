@@ -25,6 +25,10 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 
+/** First thing at boot: on the OnOfre AC images, keeps the transceiver from holding the bus. */
+void samsungNasaPowerOn();
+/** Once the files can be read: the stored configuration, and its idle pin held high. */
+void samsungNasaLoadConfig();
 void samsungNasaSetup();
 void samsungNasaLoop();
 

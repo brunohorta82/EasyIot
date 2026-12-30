@@ -9,6 +9,7 @@
 #include "SamsungNasaControl.h"
 #include <LittleFS.h>
 #include <mutex>
+#include "driver/gpio.h"
 #include "esp32-hal-uart.h"
 #include "esp_arduino_version.h"
 #if ESP_ARDUINO_VERSION_MAJOR < 3
@@ -339,6 +340,21 @@ void load()
   cfg = c;
 }
 
+/**
+ * Keeps the transceiver's input high. On an auto-direction transceiver a line
+ * that is low, or that nothing holds, can turn its transmitter on: it then
+ * holds F1/F2 and the air conditioner's units stop hearing each other.
+ */
+void holdIdle()
+{
+  if (cfg.idle < 0)
+    return;
+  const gpio_num_t pin = static_cast<gpio_num_t>(cfg.idle);
+  gpio_set_level(pin, 1); // before it becomes an output, so that it never starts low
+  pinMode(cfg.idle, OUTPUT);
+  digitalWrite(cfg.idle, HIGH);
+}
+
 void stop(const char *why)
 {
   if (listening)
@@ -351,7 +367,12 @@ void start()
 {
   stop("desligado");
   if (!cfg.enabled)
+  {
+    // Off is not a reason to let go of the line, unless something else uses the pin.
+    if (cfg.idle >= 0 && !config.pinInUse(static_cast<unsigned int>(cfg.idle)))
+      holdIdle();
     return;
+  }
   if (cfg.rx < 0)
   {
     stopReason = "sem pino RX";
@@ -374,11 +395,7 @@ void start()
   }
   else
   {
-    if (cfg.idle >= 0)
-    {
-      pinMode(cfg.idle, OUTPUT);
-      digitalWrite(cfg.idle, HIGH);
-    }
+    holdIdle();
     Serial1.begin(kBaud, SERIAL_8E1, cfg.rx, -1);
     // Listen only: if the core attached a TX pin anyway, give the UART back.
     if (uartTxAttached())
@@ -862,9 +879,24 @@ int samsungNasaCommand(JsonVariantConst json)
   return enqueue(to, commands, count) ? 0 : 3;
 }
 
-void samsungNasaSetup()
+void samsungNasaPowerOn()
+{
+#if defined(SAMSUNG_NASA_LINE_TX) && defined(SAMSUNG_NASA_LINE_RX)
+  // Pull-ups, not outputs: nobody has said yet how the transceiver is wired.
+  pinMode(SAMSUNG_NASA_LINE_TX, INPUT_PULLUP);
+  pinMode(SAMSUNG_NASA_LINE_RX, INPUT_PULLUP);
+#endif
+}
+
+void samsungNasaLoadConfig()
 {
   load();
+  if (cfg.enabled)
+    holdIdle();
+}
+
+void samsungNasaSetup()
+{
   start();
 }
 

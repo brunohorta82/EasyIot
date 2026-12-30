@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.309] - 2026-12-30
+
+### Fixed
+- OnOfre AC (ATOM Lite and AtomS3 Lite): until the Samsung bus was configured, and on every start before the Wi-Fi was up, nothing held the transceiver's input. An auto-direction transceiver can then transmit and hold F1/F2, and the air conditioner's units stop hearing each other. The two Grove lines now have a pull-up from the first instruction, and a configured «idle» pin is held high as soon as the files are read, also with the bus turned off.
+
+### Para testers
+- OnOfre AC (ATOM e AtomS3): a placa deixa de poder bloquear a comunicação do ar condicionado enquanto o barramento não está configurado e durante o arranque. Atualiza a placa por USB ou Wi-Fi **antes** de a ligar ao ar condicionado.
+- As outras imagens não mudam.
+
 ## [9.308] - 2026-12-30
 
 ### Added
