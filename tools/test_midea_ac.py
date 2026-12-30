@@ -79,10 +79,19 @@ class MideaContracts(unittest.TestCase):
         self.assertIn("mideaAcUsesPin(pin)", _read("include", "ConfigOnofre.h"))
         self.assertIn("mideaAcHandleMqtt(topic, payload_as_string)", _read("src", "Mqtt.cpp"))
 
+    def test_the_panel_can_silence_the_units_beep(self) -> None:
+        js = _read("webpanel", "js", "flavor-ac.js")
+        # Only where the board says the unit has one: the Samsung state carries no "beep".
+        self.assertIn('typeof st.beep === "boolean"', js)
+        self.assertIn('JSON.stringify({ beep: on })', js)
+        cpp = _read("src", "MideaAc.cpp")
+        self.assertIn('root["beep"] = cfg.beep;', cpp)
+        self.assertIn('c.beep = json["beep"].as<bool>();', cpp)
+
     def test_panel_uses_the_one_that_is_on(self) -> None:
         js = _read("webpanel", "js", "flavor-ac.js")
         self.assertIn('d && d.enabled', js)
-        self.assertEqual(len(re.findall(r'api\(base \+ "/(?:state|command|config)"', js)), 3)
+        self.assertEqual(len(re.findall(r'api\(base \+ "/(?:state|command|config)"', js)), 4)
 
 
 if __name__ == "__main__":

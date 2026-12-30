@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- OnOfre AC, Midea-built units (Junkers, Bosch Climate): a switch on the air conditioner screen to stop the unit beeping on every command. The Samsung bus has no such command that we know of, so those units show no switch.
+
 ## [9.311] - 2026-12-30
 
 ### Added
