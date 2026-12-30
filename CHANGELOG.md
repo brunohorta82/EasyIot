@@ -4,9 +4,11 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.311] - 2026-12-30
+
 ### Added
-- Midea-built air conditioners (Junkers, Bosch Climate) in CloudIO and the apps: the unit is a feature of the board like the Samsung ones, with its 17 °C floor and the silent fan speed. Confirmed reading a real Junkers; commands from the cloud not yet tried on one.
-- Midea: the louver swing (off, vertical, horizontal, both), from the panel, Home Assistant and the cloud. Not yet tried on a real unit.
+- Midea-built air conditioners (Junkers, Bosch Climate) in CloudIO and the apps: the unit is a feature of the board like the Samsung ones, with its 17 °C floor and the silent fan speed. Confirmed on a real Junkers.
+- Midea: the louver swing (off, vertical, horizontal, both), from the panel, Home Assistant and the cloud. Confirmed on a real Junkers.
 - Older Samsung units, one alone on its outdoor unit: the room temperature while it is off. Once it has been off for 15 minutes its own reading is taken, and a sleeping line is woken once an hour to read it. Two units on one outdoor unit still show it only while on.
 
 ### Changed

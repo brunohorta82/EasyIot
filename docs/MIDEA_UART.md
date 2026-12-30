@@ -58,5 +58,5 @@ the name CloudIO and the apps have for any air conditioner on an OnOfre board). 
 
 ## Not done
 
-- Swing: the low four bits of byte 7 (`0C` up and down, `03` sideways, `0F` both). Unasked, the unit's own setting is kept. Not yet tried on a real unit.
+- Swing: the low four bits of byte 7 (`0C` up and down, `03` sideways, `0F` both). Unasked, the unit's own setting is kept. Confirmed on a real Junkers.
 - Energy (C1 frames): the scale changes from model to model.
