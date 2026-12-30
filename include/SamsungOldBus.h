@@ -21,6 +21,7 @@ constexpr uint8_t kEnd = 0x34;
 constexpr uint8_t kOutdoor = 0xC8;
 constexpr uint8_t kCommandState = 0x20; // an indoor unit's state, about every second
 constexpr uint8_t kCommandTemps = 0x2F; // its temperatures, in tenths
+constexpr uint8_t kCommandEnergy = 0xC5; // single splits count here; others send zeros
 constexpr uint8_t kCommandDrive = 0xF3; // the outdoor unit's compressor drive
 constexpr int kNoTemp = -32000;
 
@@ -152,6 +153,15 @@ inline bool mainsCurrent(const Frame &f, int &tenths)
   if (f.command != kCommandDrive || f.source != kOutdoor)
     return false;
   tenths = f.data[4];
+  return true;
+}
+
+/** Tenths of a kWh used since the unit was turned on; it goes back to zero when turned off. */
+inline bool energySinceOn(const Frame &f, int &tenths)
+{
+  if (f.command != kCommandEnergy || f.source != kOutdoor)
+    return false;
+  tenths = f.data[2];
   return true;
 }
 } // namespace samsungold

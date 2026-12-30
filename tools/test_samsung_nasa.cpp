@@ -475,6 +475,15 @@ int main()
 
   controlRequests();
   {
+    samsungold::Frame f;
+    f.source = 0xC8, f.destination = 0, f.command = 0xC5;
+    f.data[2] = 45;
+    int tenths = 0;
+    expect(samsungold::energySinceOn(f, tenths) && tenths == 45, "older: 4.5 kWh since it was turned on");
+    f.command = 0xF3;
+    expect(!samsungold::energySinceOn(f, tenths), "older: the drive message is not the energy counter");
+  }
+  {
     nasa::Climate c;
     expect(c.swing() == -1, "swing: unknown until heard");
     c.apply(nasa::kMsgSwingV, 0);

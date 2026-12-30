@@ -60,11 +60,14 @@
   }
 
   // The outdoor unit meters the whole system: there is no figure per indoor unit.
+  // Older units give amperes only: the watts are worked out here, for a 230 V mains.
   function meter(o) {
     if (!o) return "";
     const v = (n, u, l) => "<div><b>" + n + " " + u + '</b><span class="dim">' + l + "</span></div>";
     return '<div class="card ac-m">' + (o.power == null ? "" : v(fxN0(o.power), "W", "consumo agora, os " + st.climate.length + " juntos")) +
-      (o.current == null ? "" : v(fxN(o.current, 1), "A", "corrente da unidade exterior")) +
+      (o.current == null ? "" : !o.current ? "<div><b>Compressor parado</b><span class=\"dim\">a unidade exterior está em espera</span></div>"
+        : v("≈ " + fxN0(Math.round(o.current * 23) * 10), "W", "estimativa · " + fxN(o.current, 1) + " A a 230 V")) +
+      (!o.sinceOn ? "" : v(fxN(o.sinceOn, 1), "kWh", "desde que foi ligado")) +
       (o.energy == null ? "" : v(fxN(o.energy / 1000, 1), "kWh", "total acumulado")) + "</div>";
   }
 

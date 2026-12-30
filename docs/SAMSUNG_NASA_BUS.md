@@ -95,6 +95,10 @@ Nothing is sent while the outdoor unit reports an error.
 The room's temperature is given only while a unit is on: off, its sensor reads
 the unit itself (37 °C while the other room was being heated).
 
+`outdoor` has the mains `current` (A) and, where the unit counts it, `sinceOn`
+(kWh since it was turned on). There is no power figure: the panel estimates it
+from the current at 230 V.
+
 Reading was confirmed on an AJ052FCJ3EH (2014) with two indoor units, and off
 and on commands on a 2015 single unit.
 

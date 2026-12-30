@@ -167,6 +167,7 @@ samsungold::Framer oldFramer;
 uint32_t oldFrames = 0;
 samsungold::Controller oldControl;
 int oldCurrent = -1; // tenths of an ampere, -1 until heard
+int oldEnergy = 0;   // tenths of a kWh since the unit was turned on; 0 also when it does not count
 OldMessage oldMessages[kOldMessages];
 size_t oldCount = 0;
 uint8_t raw[kRaw]; // the last bytes heard, as they came
@@ -597,6 +598,11 @@ void recordOld(const samsungold::Frame &f, uint32_t now)
   if (samsungold::mainsCurrent(f, value))
   {
     oldCurrent = value;
+    return;
+  }
+  if (samsungold::energySinceOn(f, value))
+  {
+    oldEnergy = value;
     return;
   }
   samsungold::State s;
@@ -1297,6 +1303,8 @@ void samsungNasaStateJson(JsonVariant root)
     root["outdoor"]["energy"] = meter.energy;
   if (oldLine() && oldCurrent >= 0)
     root["outdoor"]["current"] = oldCurrent / 10.0f;
+  if (oldLine() && oldEnergy > 0)
+    root["outdoor"]["sinceOn"] = oldEnergy / 10.0f; // kWh
   JsonArray climate = root["climate"].to<JsonArray>();
   for (size_t i = 0; i < indoorCount; i++)
   {

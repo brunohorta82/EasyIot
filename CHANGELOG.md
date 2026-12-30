@@ -9,6 +9,7 @@ All notable changes to this project are documented in this file.
 - The older protocol speaks only on the turn the outdoor unit gives. The board registers for it only when there is a command to send, at most every 10 s and three times, then waits 5 minutes; it sends nothing while the outdoor unit reports an error.
 - OnOfre AC: a board that nobody configured works on its Grove port by itself, commands included. It sends nothing until somebody asks something of a unit already heard.
 - OnOfre AC: swing (still, vertical, horizontal, both) on the panel and in Home Assistant, for NASA and older units.
+- OnOfre AC, older units: the outdoor unit's consumption shows as estimated watts (its amperes at 230 V), «Compressor parado» when it draws nothing, and the kWh since the unit was turned on where it counts them.
 
 ### Para testers
 - OnOfre AC: já funciona com os ar condicionados Samsung mais antigos. As unidades aparecem sozinhas no ecrã «Ar condicionado»; não é preciso ligar os comandos. O primeiro comando pode demorar até meio minuto.
