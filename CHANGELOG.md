@@ -9,6 +9,9 @@ All notable changes to this project are documented in this file.
 - Midea: the louver swing (off, vertical, horizontal, both), from the panel, Home Assistant and the cloud. Not yet tried on a real unit.
 - Older Samsung units, one alone on its outdoor unit: the room temperature while it is off. Once it has been off for 15 minutes its own reading is taken, and a sleeping line is woken once an hour to read it. Two units on one outdoor unit still show it only while on.
 
+### Changed
+- The board's panel: «Início» is in every menu. A firmware with a screen of its own (air conditioner, inverter, strip, boiler, irrigation, motor) still opens on it, and Início stays beside it with the board's network, signal and time running; on a phone it is on the bar, not under «Mais».
+
 ### Fixed
 - The air conditioner screen of the board's panel stayed on «Samsung» on a Midea board when the first request for its state failed or came before the settings were read: only a board without Midea answers that way now, and the settings are read before the Wi-Fi.
 - OnOfre AC on the AtomS3 Lite: Midea-built splits (Bosch Climate and, as far as the boards show, Junkers) over the plug of their Wi-Fi module, with a 5 V level shifter. Status, and with commands on, power, mode, set temperature, fan, the local panel's air conditioner screen and a Home Assistant climate. Off until configured (`/midea/config`). Not yet run against a real unit, and not in CloudIO yet. docs/MIDEA_UART.md.
