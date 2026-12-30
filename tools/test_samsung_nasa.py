@@ -59,14 +59,14 @@ class BusContracts(unittest.TestCase):
 
     def test_tx_pin_only_with_control(self) -> None:
         begins = [b.replace(" ", "") for b in re.findall(r"Serial1\.begin\(([^)]*)\)", self.src)]
-        self.assertEqual(begins, ["kBaud,SERIAL_8E1,cfg.rx,cfg.idle", "kBaud,SERIAL_8E1,cfg.rx,-1"])
+        self.assertEqual(begins, ["baud,SERIAL_8E1,cfg.rx,cfg.idle", "baud,SERIAL_8E1,cfg.rx,-1"])
         self.assertIn("if (cfg.control && cfg.idle >= 0)", self.src)
         self.assertRegex(self.src, r"if \(uartTxAttached\(\)\)\n    \{\n      Serial1\.end\(\);")
         self.assertIn("uart_get_TxPin(1) >= 0", self.src)
         self.assertIn("== U1TXD_OUT_IDX", self.src)
 
     def test_one_write_behind_the_control_switch(self) -> None:
-        self.assertEqual(self.src.count("Serial1.write"), 1)
+        self.assertEqual(self.src.count("Serial1.write"), 2)  # one per protocol
         body = self.src.split("void transmit(uint32_t now)", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("if (!cfg.control || cfg.idle < 0)\n    return;", body)
         self.assertIn("Serial1.write", body)
@@ -102,6 +102,30 @@ class BusContracts(unittest.TestCase):
         self.assertRegex(self.src, r"bool enabled = false;")
         self.assertRegex(self.src, r"bool control = false;")
         self.assertIn('"/nasa.json"', self.src)
+
+    def test_an_unconfigured_ac_board_is_ready_for_commands(self) -> None:
+        body = self.src.split("void listenByDefault()", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("#if defined(SAMSUNG_NASA_LINE_TX) && defined(SAMSUNG_NASA_LINE_RX)", body)
+        self.assertIn("cfg.control = true;", body)
+        self.assertIn("cfg.idle = SAMSUNG_NASA_LINE_TX;", body)
+
+    def test_an_older_unit_that_is_off_has_no_room_temperature(self) -> None:
+        body = self.src.split("void recordOld(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("if (in->climate.power != 1)\n      return;", body)
+        self.assertRegex(body, r"if \(!s\.on\)\n  \{\n    in->climate\.room = nasa::kUnknownTemp;")
+
+    def test_the_older_protocol_is_sent_only_with_commands_on(self) -> None:
+        old = self.src.split("void transmitOld(uint32_t now)", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("if (!cfg.control || cfg.idle < 0 || !oldLine() || Serial1.available() > 0)", old)
+        # Never a NASA packet on a line that is not known to be NASA.
+        queue = self.src.split("bool enqueue(", 1)[1].split("\n}\n", 1)[0]
+        self.assertLess(queue.index("if (oldLine())"), queue.index("if (!packetsOk)"))
+        self.assertLess(queue.index("if (!packetsOk)"), queue.index("queue[queueCount++]"))
+        other = self.src.split("void tryOtherBaud(uint32_t now)", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("if (!listening || packetsOk || oldFrames >= kOldSure", other)
+        # The transceiver's input is never let go of while looking for the speed.
+        self.assertIn("Serial1.updateBaudRate(baud);", other)
+        self.assertNotIn("start(", other)
 
 
 class BuildContracts(unittest.TestCase):

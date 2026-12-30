@@ -37,8 +37,10 @@ void samsungNasaStateJson(JsonVariant root);
 int samsungNasaQueueConfig(JsonVariantConst json);
 bool samsungNasaUsesPin(unsigned int pin);
 
-/** True when commands are on: the panel then shows the air conditioner screen. */
+/** True when commands are on. */
 bool samsungNasaControlEnabled();
+/** True when the panel shows the air conditioner screen: with commands, or to read an OnOfre AC board. */
+bool samsungNasaHasScreen();
 /** 0 queued, 2 bad unit, 3 refused (control off, unknown unit, bad value or queue full). */
 int samsungNasaCommand(JsonVariantConst json);
 /** True when the topic was one of the units' command topics. */

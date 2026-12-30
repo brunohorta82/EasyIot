@@ -3942,7 +3942,7 @@ uint8_t flavorUiMask()
   mask |= kFlavorUiMotor;
 #endif
 #if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
-  if (samsungNasaControlEnabled())
+  if (samsungNasaHasScreen())
     mask |= kFlavorUiAc;
 #endif
   return mask;

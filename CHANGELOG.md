@@ -4,6 +4,27 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.310] - 2026-12-30
+
+### Added
+- OnOfre AC: Samsung units from before NASA (the older F1/F2 protocol) are recognised by themselves, shown on the panel's «Ar condicionado» screen and driven like the others: on/off, mode, set temperature, fan and swing. `GET /nasa/state` adds `protocol`, `old` and `raw`.
+- The older protocol speaks only on the turn the outdoor unit gives. The board registers for it only when there is a command to send, at most every 10 s and three times, then waits 5 minutes; it sends nothing while the outdoor unit reports an error.
+- OnOfre AC: a board that nobody configured works on its Grove port by itself, commands included. It sends nothing until somebody asks something of a unit already heard.
+- OnOfre AC: swing (still, vertical, horizontal, both) on the panel and in Home Assistant, for NASA and older units.
+- OnOfre AC, older units: the outdoor unit's consumption shows as estimated watts (its amperes at 230 V), «Compressor parado» when it draws nothing, and the kWh since the unit was turned on where it counts them.
+- OnOfre AC, older units: some minutes after being turned off they stop talking on F1/F2. A command now wakes them up, also when the board restarted meanwhile.
+
+### Changed
+- OnOfre AC: commands are always on; the panel's option to switch them off is gone, and a configured board that had them off starts with them on.
+
+### Para testers
+- OnOfre AC: já funciona com os ar condicionados Samsung mais antigos. As unidades aparecem sozinhas no ecrã «Ar condicionado»; não é preciso ligar os comandos. O primeiro comando pode demorar até meio minuto.
+- OnOfre AC: estes ar condicionados antigos deixam de comunicar uns minutos depois de desligados. É normal; o próximo comando acorda-os.
+- OnOfre AC: oscilação das lâminas (vertical e horizontal) no painel da placa e no Home Assistant, também nos Samsung mais recentes. A horizontal só faz efeito nos aparelhos que a têm. Nas apps ainda não aparece.
+- OnOfre AC: os comandos passam a estar sempre ligados, sem opção no painel.
+- Testado num Samsung de 2015 com uma unidade interior. Com várias unidades interiores, e a oscilação nos mais recentes, ainda não: digam como corre.
+- As outras imagens não mudam.
+
 ## [9.309] - 2026-12-30
 
 ### Fixed

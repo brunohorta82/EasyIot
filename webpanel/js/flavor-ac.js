@@ -1,9 +1,10 @@
 /* EasyIot web panel v2 — «Ar condicionado» flavor screen (Samsung NASA bus).
    One card per indoor unit, from GET /nasa/state (polled while open); commands go
-   to POST /nasa/command {unit, mode | temperature | fan}. */
+   to POST /nasa/command {unit, mode | temperature | fan | swing}. */
 (function () {
   const MODES = [["auto", "Auto"], ["cool", "Frio"], ["heat", "Calor"], ["dry", "Seco"], ["fan_only", "Ventilar"]];
   const FANS = [["auto", "Auto"], ["low", "Baixa"], ["medium", "Média"], ["high", "Alta"], ["turbo", "Turbo"]];
+  const SWINGS = [["off", "Parada"], ["vertical", "Vertical"], ["horizontal", "Horizontal"], ["both", "As duas"]];
   let el = null, st = null, timer = null, failed = false;
   const wanted = {}; // unit -> {t, timer}: the temperature being chosen
 
@@ -18,6 +19,7 @@
     ".ac-n span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ac-n svg{width:16px;height:16px;flex:none;color:var(--dim)}" +
     ".ac-e{flex:1;min-width:0}.ac-eb{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}" +
     ".ac-m{display:flex;flex-wrap:wrap;gap:10px 36px;margin-bottom:14px}.ac-m b{font-size:22px;display:block}" +
+    ".ac-b.two{grid-template-columns:1fr 1fr}.ac-r{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:14px}.ac-r b{font-size:18px;display:block}.note+.ac-m{margin-top:14px}" +
     ".ac-l{font-size:12px;font-weight:800;color:var(--dim);margin:14px 0 6px}.ac-b{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}";
   document.head.appendChild(css);
 
@@ -38,24 +40,34 @@
         : '<button type="button" data-fa="ask:' + c.unit + '" aria-label="Remover ' + unitName(c) + '">Remover</button>') + "</div></div>";
     const on = c.mode !== "off";
     const target = wanted[c.unit] ? wanted[c.unit].t : c.target;
+    const named = (list, v) => (list.find((x) => x[0] === v) || ["", "—"])[1];
+    if (!st.control) return '<div class="card ac-c' + (on ? " on" : "") + '"><div class="ac-h">' + title(c) + fxChip(on ? "ok" : "", on ? "Ligado" : "Desligado") + "</div>" +
+      '<div class="ac-t">' + (c.current == null ? "—" : fxN(c.current, 1)) + '<small>°C</small></div><div class="dim">' + (c.current == null ? "só mede a divisão quando está ligado" : "na divisão") + "</div>" +
+      (on ? '<div class="ac-r">' + [[deg(target) + " °C", "definida"], [named(MODES, c.mode), "modo"], [named(FANS, c.fan), "ventoinha"]].concat(c.swing ? [[named(SWINGS, c.swing), "oscilação"]] : [])
+        .map((x) => "<div><b>" + x[0] + '</b><span class="dim">' + x[1] + "</span></div>").join("") + "</div>" : "") + "</div>";
     let h = '<div class="card ac-c' + (on ? " on" : "") + '"><div class="ac-h">' + title(c) +
       '<button type="button" class="sq" data-fa="power:' + c.unit + '" aria-pressed="' + on + '" aria-label="' +
       (on ? "Desligar " : "Ligar ") + unitName(c) + '">' + ic("i-power") + "</button></div>" +
       '<div class="ac-t">' + (c.current == null ? "—" : fxN(c.current, 1)) + "<small>°C</small></div>" +
-      '<div class="dim">na divisão' + (on ? "" : " · desligado") + "</div>" +
+      '<div class="dim">' + (c.current == null ? "só mede a divisão quando está ligado" : "na divisão" + (on ? "" : " · desligado")) + "</div>" +
       '<div class="ac-s"><button type="button" class="sq" data-fa="temp:' + c.unit + ':-1" aria-label="Descer temperatura">−</button>' +
       "<div><b>" + deg(target) + ' °C</b><span class="dim">definida</span></div>' +
       '<button type="button" class="sq" data-fa="temp:' + c.unit + ':1" aria-label="Subir temperatura">+</button></div>';
     h += '<div class="ac-l">Modo' + (on ? "" : " · escolher um liga") + '</div><div class="ac-b">' + MODES.map((m) => btn(c.unit, "mode", m[0], m[1], c.mode === m[0])).join("") + "</div>";
-    if (on) h += '<div class="ac-l">Ventoinha</div><div class="ac-b">' + FANS.map((f) => btn(c.unit, "fan", f[0], f[1], c.fan === f[0])).join("") + "</div>";
+    if (on) h += '<div class="ac-l">Ventoinha</div><div class="ac-b">' + FANS.map((f) => btn(c.unit, "fan", f[0], f[1], c.fan === f[0])).join("") + "</div>" + (!c.swing ? "" :
+      '<div class="ac-l">Oscilação</div><div class="ac-b two">' + SWINGS.map((s) => btn(c.unit, "swing", s[0], s[1], c.swing === s[0])).join("") + "</div>");
     return h + "</div>";
   }
 
   // The outdoor unit meters the whole system: there is no figure per indoor unit.
+  // Older units give amperes only: the watts are worked out here, for a 230 V mains.
   function meter(o) {
     if (!o) return "";
     const v = (n, u, l) => "<div><b>" + n + " " + u + '</b><span class="dim">' + l + "</span></div>";
     return '<div class="card ac-m">' + (o.power == null ? "" : v(fxN0(o.power), "W", "consumo agora, os " + st.climate.length + " juntos")) +
+      (o.current == null ? "" : !o.current ? "<div><b>Compressor parado</b><span class=\"dim\">a unidade exterior está em espera</span></div>"
+        : v("≈ " + fxN0(Math.round(o.current * 23) * 10), "W", "estimativa · " + fxN(o.current, 1) + " A a 230 V")) +
+      (!o.sinceOn ? "" : v(fxN(o.sinceOn, 1), "kWh", "desde que foi ligado")) +
       (o.energy == null ? "" : v(fxN(o.energy / 1000, 1), "kWh", "total acumulado")) + "</div>";
   }
 
@@ -65,8 +77,12 @@
     const chip = failed ? fxChip("bad", "Sem resposta") : !st ? fxChip("", "A ler…") : null;
     let h = fxHead("Ar condicionado", "Samsung" + (units.length ? " · " + units.length + (units.length === 1 ? " interior" : " interiores") : ""), chip);
     if (st && !st.listening) h += fxNote("warn", "A escuta está parada", esc(st.reason || ""));
-    else if (st && !st.control) h += fxNote("info", "Só leitura", "Os comandos estão desligados neste equipamento.");
     if (st && !units.length) h += '<div class="card"><p class="dim">À espera das unidades no barramento (F1/F2).</p></div>';
+    const old = st && st.control && st.old && st.old.control;
+    if (old && old.error) h += fxNote("warn", "A unidade exterior está com um erro", "Código " + old.error.toString(16) + ". A placa não envia comandos enquanto ele durar.");
+    else if (old && old.locked) h += fxNote("warn", "A unidade exterior não respondeu", "A placa volta a poder tentar dentro de 5 minutos.");
+    else if (old && old.waiting && old.asleep) h += fxNote("info", "A acordar o ar condicionado", "Depois de uns minutos desligado, ele adormece. Pode demorar até um minuto.");
+    else if (old && old.waiting) h += fxNote("info", "A enviar o comando", "O primeiro pode demorar até meio minuto.");
     el.innerHTML = h + meter(st && st.outdoor) + '<div class="ac-g">' + units.map(card).join("") + "</div>";
   }
 
@@ -132,6 +148,7 @@
       if (k === "power") send({ unit: c.unit, mode: c.mode === "off" ? c.last || "auto" : "off" });
       else if (k === "mode") send({ unit: c.unit, mode: p[2] });
       else if (k === "fan") send({ unit: c.unit, fan: p[2] });
+      else if (k === "swing") send({ unit: c.unit, swing: p[2] });
       else if (k === "temp") {
         // Several taps make one command.
         const w = wanted[c.unit] || (wanted[c.unit] = { t: c.target == null ? 21 : Math.round(c.target) });

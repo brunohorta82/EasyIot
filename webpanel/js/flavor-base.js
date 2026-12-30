@@ -36,7 +36,7 @@ const fxChip = (cls, t) => '<span class="chip ' + cls + '"><i class="dot"></i>' 
 const fxBdg = (i, c) => '<span class="bdg' + (c ? " " + c : "") + '">' + ic(i) + "</span>";
 function fxNote(k, ti, tx, btns) {
   return '<div class="note ' + k + '">' + ic(k === "ok" ? "i-check" : k === "info" || !k ? "i-info" : "i-alert") +
-    "<div>" + (ti ? "<b>" + ti + "</b>" : "") + "<span>" + tx + "</span>" +
+    "<div>" + (ti ? "<b>" + ti + "</b> " : "") + "<span>" + tx + "</span>" +
     (btns ? '<div class="btns" style="margin-top:12px">' + btns + "</div>" : "") + "</div></div>";
 }
 const fxBtn = (l, a, c, i, extra) => '<button type="button" class="btn ' + (c || "") + '" data-fa="' + a + '"' + (extra || "") + ">" + (i ? ic(i) : "") + l + "</button>";
