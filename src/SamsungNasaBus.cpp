@@ -113,6 +113,7 @@ struct Indoor
   nasa::Climate climate;
   bool dirty = false;
   bool announced = false;
+  bool roomInTenths = false; // older protocol: the finer reading has been heard
   bool cloudSubscribed = false;
   bool cloudDirty = false;
   uint32_t cloudMs = 0;        // when the cloud was last told
@@ -163,11 +164,17 @@ uint32_t baud = kBaud;
 uint32_t baudSinceMs = 0;
 samsungold::Framer oldFramer;
 uint32_t oldFrames = 0;
+int oldCurrent = -1; // tenths of an ampere, -1 until heard
 OldMessage oldMessages[kOldMessages];
 size_t oldCount = 0;
 uint8_t raw[kRaw]; // the last bytes heard, as they came
 size_t rawNext = 0;
 size_t rawCount = 0;
+
+/** The line speaks the older protocol: read, never written to. */
+bool oldLine() { return !packetsOk && oldFrames >= kOldSure; }
+/** Commands are on, and this line is one we know how to command. */
+bool commandable() { return cfg.control && !oldLine(); }
 
 Indoor *indoorFor(const nasa::Address &a)
 {
@@ -577,6 +584,46 @@ void handle(bool ready, uint32_t now)
   }
 }
 
+/** The older protocol's readings, kept as the same thermostat a NASA unit is. */
+void recordOld(const samsungold::Frame &f)
+{
+  int value;
+  if (samsungold::mainsCurrent(f, value))
+  {
+    oldCurrent = value;
+    return;
+  }
+  samsungold::State s;
+  const bool state = samsungold::state(f, s);
+  const bool room = samsungold::roomTenths(f, value);
+  if (!state && !room)
+    return;
+  nasa::Address a;
+  a.cls = nasa::kClassIndoor;
+  a.channel = 0;
+  a.addr = f.source;
+  Indoor *in = indoorFor(a);
+  if (!in)
+    return;
+  if (room)
+  {
+    in->climate.apply(nasa::kMsgRoom, value);
+    in->roomInTenths = true;
+    return;
+  }
+  in->climate.apply(nasa::kMsgPower, s.on);
+  const int mode = samsungold::nasaMode(s.mode);
+  if (mode >= 0)
+    in->climate.apply(nasa::kMsgMode, mode);
+  const int fan = samsungold::nasaFan(s.fan);
+  if (fan >= 0)
+    in->climate.apply(nasa::kMsgFan, fan);
+  if (s.target != samsungold::kNoTemp)
+    in->climate.apply(nasa::kMsgTarget, s.target * 10);
+  if (!in->roomInTenths) // whole degrees, until the finer reading arrives
+    in->climate.apply(nasa::kMsgRoom, s.room * 10);
+}
+
 /** Keeps what the line says as it came, and the older protocol's messages. */
 void listenRaw(uint8_t byte, uint32_t now)
 {
@@ -589,6 +636,8 @@ void listenRaw(uint8_t byte, uint32_t now)
   if (!oldFramer.push(byte, f))
     return;
   oldFrames++;
+  if (oldLine())
+    recordOld(f);
   for (size_t i = 0; i < oldCount; i++)
   {
     OldMessage &m = oldMessages[i];
@@ -669,7 +718,7 @@ void transmit(uint32_t now)
 bool enqueue(const nasa::Address &to, const nasa::Command *commands, size_t count)
 {
   std::lock_guard<std::mutex> guard(lock);
-  if (!listening || !cfg.control || !count || queueCount >= kQueue)
+  if (!listening || !commandable() || !count || queueCount >= kQueue)
     return false;
   bool seen = false;
   for (size_t i = 0; i < indoorCount; i++)
@@ -764,7 +813,7 @@ void subscribeUnit(const nasa::Address &a)
 /** Tells the broker about units that are new or changed. */
 void publishClimate()
 {
-  if (!cfg.control || !mqttConnected())
+  if (!commandable() || !mqttConnected())
     return;
   bool due = false;
   for (size_t i = 0; i < indoorCount; i++)
@@ -827,7 +876,7 @@ String cloudState(const Indoor &in)
 void publishCloud(uint32_t now)
 {
   constexpr uint32_t kReadingsMs = 60000;
-  if (!cfg.control || !cloudIOConnected())
+  if (!commandable() || !cloudIOConnected())
     return;
   auto due = [now](const Indoor &in)
   {
@@ -940,7 +989,16 @@ void samsungNasaMqttReset()
     indoor[i].announced = false;
 }
 
-bool samsungNasaControlEnabled() { return cfg.enabled && cfg.control; }
+bool samsungNasaControlEnabled() { return cfg.enabled && commandable(); }
+
+bool samsungNasaHasScreen()
+{
+#if defined(SAMSUNG_NASA_LINE_TX)
+  return cfg.enabled; // an OnOfre AC board: the screen also says that it is waiting
+#else
+  return samsungNasaControlEnabled();
+#endif
+}
 
 bool samsungNasaHandleMqtt(const char *topic, const char *payload)
 {
@@ -1120,9 +1178,9 @@ void samsungNasaStateJson(JsonVariant root)
   root["listening"] = listening;
   if (!listening)
     root["reason"] = stopReason;
-  root["control"] = cfg.control;
+  root["control"] = commandable();
   root["line"] = String(baud) + (cfg.control ? " 8E1, escuta e comandos" : " 8E1, so escuta");
-  root["protocol"] = packetsOk ? "nasa" : oldFrames >= kOldSure ? "antigo" : "desconhecido";
+  root["protocol"] = packetsOk ? "nasa" : oldLine() ? "antigo" : "desconhecido";
 
   std::lock_guard<std::mutex> guard(lock);
   root["bytes"] = bytes;
@@ -1140,6 +1198,8 @@ void samsungNasaStateJson(JsonVariant root)
     root["outdoor"]["power"] = meter.power;
   if (meter.energy >= 0)
     root["outdoor"]["energy"] = meter.energy;
+  if (oldLine() && oldCurrent >= 0)
+    root["outdoor"]["current"] = oldCurrent / 10.0f;
   JsonArray climate = root["climate"].to<JsonArray>();
   for (size_t i = 0; i < indoorCount; i++)
   {
@@ -1207,7 +1267,8 @@ void samsungNasaStateJson(JsonVariant root)
       JsonObject room = rooms.add<JsonObject>();
       room["unit"] = m.frame.source;
       room["on"] = s.on;
-      room["target"] = s.target;
+      if (s.target != samsungold::kNoTemp)
+        room["target"] = s.target;
       room["room"] = s.room;
       room["mode"] = s.mode;
     }

@@ -80,6 +80,12 @@ too, and never sends them anything. While no NASA packet has been heard,
   byte; `old.messages`: the last message of each kind;
 - `raw`: the last 384 bytes, as they came.
 
+The units also fill `climate`, so the panel's «Ar condicionado» screen shows
+them read only. They are not announced to Home Assistant nor to CloudIO, and
+`control` stays false on such a line even when it is on in the configuration.
+
+Confirmed on an AJ052FCJ3EH (2014) with two indoor units.
+
 Until something is understood the board alternates 9600 and 2400 every 20 s.
 On the OnOfre AC images this starts by itself on the Grove port when nothing
 was ever configured.

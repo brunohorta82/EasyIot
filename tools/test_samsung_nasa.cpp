@@ -3,6 +3,7 @@
 #include "SamsungOldBus.h"
 #include "SamsungNasaControl.h"
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -156,9 +157,54 @@ static void olderProtocol()
   expect(!samsungold::state(f, s), "older protocol: the outdoor unit is not a room");
 }
 
+/** 384 bytes heard on an AJ052FCJ3EH (2014) with two indoor units, one of them heating. */
+static void olderCapture()
+{
+  const char *hex =
+      "810c004d9c3432c8cc110037003700000000153432ccc819800000004ee1ca24dc3432c8f0f80256b0c31000c9142a34"
+      "32c8add11100000000000000a53432c800f3552002371d9a0100fd343200c82803393e4744000000e73432c801f80346"
+      "10c914000000b9343201c84020000000601b0047953432c8cc120000000000000000163432ccc8120000000000000000"
+      "163432c8f0f8044ee1ca24000000853432c8add11100000000000000a53432c800c08a0084004200614164343200c820"
+      "374c4f002210004ea03432c801c100000000630000006b343201c8204f494efd810c004e9f3432c8cc0f0049004d0049"
+      "004c0a3432ccc8130000000000000000173432c8f0f8014871ca22000901183432c8add11100000000000000a53432c8"
+      "00c23300000000ff0000c6343200c82d0000000000000000e53432c801c3000000380000000032343201c82103000041"
+      "114065a6383432c8cc100042004500370037133432ccc815000a000a000a01263c3432c8f0f80256b0c31000c9142a34";
+  samsungold::Framer framer;
+  samsungold::Frame f;
+  samsungold::State s, unit[2];
+  int frames = 0, states = 0, current = -1, value = 0;
+  for (const char *p = hex; p[0] && p[1]; p += 2)
+  {
+    const char two[3] = {p[0], p[1], 0};
+    if (!framer.push(static_cast<uint8_t>(std::strtol(two, nullptr, 16)), f))
+      continue;
+    frames++;
+    if (samsungold::state(f, s) && f.source < 2)
+    {
+      unit[f.source] = s;
+      states++;
+    }
+    if (samsungold::mainsCurrent(f, value))
+      current = value;
+  }
+  expect(frames == 27, "capture: all 27 whole messages");
+  expect(states == 2, "capture: both indoor units");
+  expect(!unit[0].on && unit[0].target == samsungold::kNoTemp && unit[0].room == 21, "capture: unit 0 off, no set temperature");
+  expect(unit[1].on && unit[1].target == 24 && unit[1].room == 18, "capture: unit 1 on, 24 degrees");
+  expect(samsungold::nasaMode(unit[1].mode) == 4 && samsungold::nasaFan(unit[1].fan) == 3, "capture: unit 1 heating, fan high");
+  expect(current == 29, "capture: 2.9 A drawn");
+  // 01>c8 2f from the same line: the room to a tenth.
+  const uint8_t temps[8] = {0x01, 0x0E, 0x00, 0xBC, 0x00, 0xE3, 0x00, 0xDC};
+  f.source = 1;
+  f.command = samsungold::kCommandTemps;
+  std::memcpy(f.data, temps, 8);
+  expect(samsungold::roomTenths(f, value) && value == 188, "capture: 18.8 degrees in the room");
+}
+
 int main()
 {
   olderProtocol();
+  olderCapture();
   // CRC-16/XMODEM check value.
   const char *check = "123456789";
   expect(nasa::crc16(reinterpret_cast<const uint8_t *>(check), 9) == 0x31C3, "crc16 xmodem check value");

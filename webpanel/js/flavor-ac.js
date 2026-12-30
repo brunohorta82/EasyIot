@@ -18,6 +18,7 @@
     ".ac-n span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ac-n svg{width:16px;height:16px;flex:none;color:var(--dim)}" +
     ".ac-e{flex:1;min-width:0}.ac-eb{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}" +
     ".ac-m{display:flex;flex-wrap:wrap;gap:10px 36px;margin-bottom:14px}.ac-m b{font-size:22px;display:block}" +
+    ".ac-r{display:grid;grid-template-columns:repeat(3,auto);gap:8px;margin-top:14px}.ac-r b{font-size:18px;display:block}.note+.ac-m{margin-top:14px}" +
     ".ac-l{font-size:12px;font-weight:800;color:var(--dim);margin:14px 0 6px}.ac-b{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}";
   document.head.appendChild(css);
 
@@ -38,6 +39,11 @@
         : '<button type="button" data-fa="ask:' + c.unit + '" aria-label="Remover ' + unitName(c) + '">Remover</button>') + "</div></div>";
     const on = c.mode !== "off";
     const target = wanted[c.unit] ? wanted[c.unit].t : c.target;
+    const named = (list, v) => (list.find((x) => x[0] === v) || ["", "—"])[1];
+    if (!st.control) return '<div class="card ac-c' + (on ? " on" : "") + '"><div class="ac-h">' + title(c) + fxChip(on ? "ok" : "", on ? "Ligado" : "Desligado") + "</div>" +
+      '<div class="ac-t">' + (c.current == null ? "—" : fxN(c.current, 1)) + '<small>°C</small></div><div class="dim">' + (on || st.protocol !== "antigo" ? "na divisão" : "no sensor da unidade") + "</div>" +
+      (on ? '<div class="ac-r">' + [[deg(target) + " °C", "definida"], [named(MODES, c.mode), "modo"], [named(FANS, c.fan), "ventoinha"]]
+        .map((x) => "<div><b>" + x[0] + '</b><span class="dim">' + x[1] + "</span></div>").join("") + "</div>" : "") + "</div>";
     let h = '<div class="card ac-c' + (on ? " on" : "") + '"><div class="ac-h">' + title(c) +
       '<button type="button" class="sq" data-fa="power:' + c.unit + '" aria-pressed="' + on + '" aria-label="' +
       (on ? "Desligar " : "Ligar ") + unitName(c) + '">' + ic("i-power") + "</button></div>" +
@@ -56,6 +62,7 @@
     if (!o) return "";
     const v = (n, u, l) => "<div><b>" + n + " " + u + '</b><span class="dim">' + l + "</span></div>";
     return '<div class="card ac-m">' + (o.power == null ? "" : v(fxN0(o.power), "W", "consumo agora, os " + st.climate.length + " juntos")) +
+      (o.current == null ? "" : v(fxN(o.current, 1), "A", "corrente da unidade exterior")) +
       (o.energy == null ? "" : v(fxN(o.energy / 1000, 1), "kWh", "total acumulado")) + "</div>";
   }
 
@@ -65,7 +72,7 @@
     const chip = failed ? fxChip("bad", "Sem resposta") : !st ? fxChip("", "A ler…") : null;
     let h = fxHead("Ar condicionado", "Samsung" + (units.length ? " · " + units.length + (units.length === 1 ? " interior" : " interiores") : ""), chip);
     if (st && !st.listening) h += fxNote("warn", "A escuta está parada", esc(st.reason || ""));
-    else if (st && !st.control) h += fxNote("info", "Só leitura", "Os comandos estão desligados neste equipamento.");
+    else if (st && !st.control) h += fxNote("info", "Só leitura", st.protocol === "antigo" ? "Este ar condicionado usa o protocolo antigo da Samsung. A placa ainda só o lê; usa o comando dele para o ligar." : "Os comandos estão desligados neste equipamento.");
     if (st && !units.length) h += '<div class="card"><p class="dim">À espera das unidades no barramento (F1/F2).</p></div>';
     el.innerHTML = h + meter(st && st.outdoor) + '<div class="ac-g">' + units.map(card).join("") + "</div>";
   }

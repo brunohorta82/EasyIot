@@ -109,6 +109,14 @@ class BusContracts(unittest.TestCase):
         self.assertIn("cfg.control = false;", body)
         self.assertIn("cfg.idle = SAMSUNG_NASA_LINE_TX;", body)
 
+    def test_the_older_protocol_is_read_only(self) -> None:
+        self.assertIn("bool commandable() { return cfg.control && !oldLine(); }", self.src)
+        queue = self.src.split("bool enqueue(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("!commandable()", queue)
+        panel = _read("webpanel", "js", "flavor-ac.js")
+        card = panel.split("if (!st.control) return", 1)[1].split("let h =", 1)[0]
+        self.assertNotIn("data-fa=\"power", card)
+
     def test_the_older_protocol_is_never_sent(self) -> None:
         self.assertNotIn("write", _read("include", "SamsungOldBus.h").split("#include", 1)[1])
         other = self.src.split("void tryOtherBaud(uint32_t now)", 1)[1].split("\n}\n", 1)[0]

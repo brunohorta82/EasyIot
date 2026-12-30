@@ -6,10 +6,11 @@ All notable changes to this project are documented in this file.
 
 ### Added
 - OnOfre AC: listens to Samsung units from before NASA (the older F1/F2 protocol). `GET /nasa/state` says which protocol the line speaks (`protocol`), the older messages with each indoor unit's set and room temperature (`old`) and the last bytes heard (`raw`). It tries 9600 and 2400 until it understands something. Listening only: no command is sent to these units.
+- OnOfre AC: the panel's «Ar condicionado» screen shows these units too, read only: room and set temperature, mode, fan, and the current the outdoor unit draws.
 - OnOfre AC: a board that nobody configured listens on its Grove port by itself, with the transceiver's input held high.
 
 ### Para testers
-- OnOfre AC: já escuta os ar condicionados Samsung mais antigos, sem os comandar ainda. Não é preciso configurar nada: abre `/nasa/state` no endereço da placa.
+- OnOfre AC: já escuta os ar condicionados Samsung mais antigos, sem os comandar ainda. Não é preciso configurar nada: as unidades aparecem no ecrã «Ar condicionado» do painel da placa.
 
 ## [9.309] - 2026-12-30
 
