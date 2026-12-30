@@ -5,8 +5,8 @@
 Midea. Bosch sells such units; Junkers is a Bosch brand, and the unit this was
 written for carries the plug and board markings of a Midea one.
 
-**Not yet run against a real unit.** Checked so far: status frames recorded from real
-units, and the module against a simulated unit on a PC.
+Status reading confirmed on a real Junkers split on 30 December 2026 (ESP32-C3 bench image).
+Commands have only been run against a simulated unit on a PC.
 
 The same image also carries the Samsung bus (docs/SAMSUNG_NASA_BUS.md). Both use
 UART1: turn on only one.
@@ -50,7 +50,13 @@ mode or fan speed ends eco, turbo and sleep.
 
 `/midea/state` keeps the last frames both ways in `recent`, in hex.
 
+## CloudIO
+
+With commands on, the unit is a feature of the board (id `<chip>ac0000`, driver `SAMSUNG_AC`:
+the name CloudIO and the apps have for any air conditioner on an OnOfre board). Its state adds
+`"min":17` and `"silent":true` to what the Samsung units send.
+
 ## Not done
 
-- CloudIO: the unit is not listed as a feature yet; the cloud has to know it first.
+- Swing: the low four bits of byte 7 (`0C` up and down, `03` sideways, `0F` both). Unasked, the unit's own setting is kept. Not yet tried on a real unit.
 - Energy (C1 frames): the scale changes from model to model.

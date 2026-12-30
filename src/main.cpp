@@ -477,6 +477,9 @@ void setup()
 #if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
   samsungNasaLoadConfig(); // before the Wi-Fi: the bus must not wait for it
 #endif
+#if defined(ESP32) && defined(MIDEA_AC)
+  mideaAcLoadConfig(); // before the Wi-Fi: the panel asks which air conditioner this is
+#endif
 #ifdef UNIT_C6L
   // Before config.load(): the sensors start Wire on the Grove port, and the
   // expander that holds the LoRa radio's lines is on other pins of the same

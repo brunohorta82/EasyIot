@@ -197,12 +197,34 @@ inline uint8_t fanValue(const char *name)
   return 0;
 }
 
+/** The louvers: the low four bits of byte 7, up and down in the high pair, sideways in the low. */
+inline const char *swingName(uint8_t v)
+{
+  const bool vertical = v & 0x0C, horizontal = v & 0x03;
+  return vertical && horizontal ? "both" : vertical ? "vertical" : horizontal ? "horizontal" : "off";
+}
+
+/** The value to send, -1 for an unknown name. */
+inline int8_t swingValue(const char *name)
+{
+  static const struct
+  {
+    const char *name;
+    int8_t value;
+  } all[] = {{"off", 0x00}, {"vertical", 0x0C}, {"horizontal", 0x03}, {"both", 0x0F}};
+  for (const auto &s : all)
+    if (name && strcmp(name, s.name) == 0)
+      return s.value;
+  return -1;
+}
+
 struct Status
 {
   bool known = false;
   bool power = false;
   uint8_t mode = 1;
   uint8_t fan = 102;
+  uint8_t swing = 0;
   int16_t target = kUnknownTemp; // tenths of a degree
   int16_t indoor = kUnknownTemp;
   int16_t outdoor = kUnknownTemp;
@@ -214,7 +236,7 @@ struct Status
 
   bool sameAs(const Status &o) const
   {
-    return known == o.known && power == o.power && mode == o.mode && fan == o.fan && target == o.target &&
+    return known == o.known && power == o.power && mode == o.mode && fan == o.fan && swing == o.swing && target == o.target &&
            indoor == o.indoor && outdoor == o.outdoor;
   }
 };
@@ -242,6 +264,7 @@ inline bool parseStatus(const uint8_t *p, size_t len, Status &out)
   if (s.mode < 1 || s.mode >= kModeCount)
     s.mode = 1;
   s.fan = p[3] & 0x7F;
+  s.swing = p[7] & 0x0F;
   // Newer units give the whole range in byte 13; the four bits of byte 2 start at 16.
   int whole = (p[2] & 0x0F) + 16;
   if (len > 13 && (p[13] & 0x1F))
@@ -268,8 +291,9 @@ struct Change
   int8_t mode = -1; // 0 off, 1-5 a mode, 6 on in the mode it had
   int16_t target = kUnknownTemp;
   uint8_t fan = 0;
+  int8_t swing = -1; // the four bits to send
 
-  bool any() const { return mode >= 0 || target != kUnknownTemp || fan != 0; }
+  bool any() const { return mode >= 0 || target != kUnknownTemp || fan != 0 || swing >= 0; }
   /** A later change wins, field by field. */
   void merge(const Change &c)
   {
@@ -279,6 +303,8 @@ struct Change
       target = c.target;
     if (c.fan)
       fan = c.fan;
+    if (c.swing >= 0)
+      swing = c.swing;
   }
 };
 constexpr int8_t kOnAsBefore = 6;
@@ -326,7 +352,7 @@ inline void controlPayload(uint8_t (&p)[kControlSize], const Status &now, const 
     p[3] = 102; // the automatic mode chooses its own fan
   else if (c.fan)
     p[3] = c.fan;
-  p[7] = static_cast<uint8_t>(0x30 | (p[7] & 0x0F)); // the swing stays as it was
+  p[7] = static_cast<uint8_t>(0x30 | (c.swing >= 0 ? c.swing : p[7] & 0x0F)); // unasked, the swing stays as it was
   p[8] = static_cast<uint8_t>((p[8] & ~0x20) | (keep && now.turbo ? 0x20 : 0));
   p[9] = static_cast<uint8_t>((p[9] & ~0x90) | (keep && now.eco ? 0x80 : 0));
   p[10] = static_cast<uint8_t>((p[10] & ~0x03) | (keep && now.turbo ? 0x02 : 0) | (keep && now.sleep ? 0x01 : 0));

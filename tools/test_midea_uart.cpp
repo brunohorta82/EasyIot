@@ -121,6 +121,15 @@ int main()
     expect(p[0] == 0x40 && (p[1] & 0x43) == 0x03, "stays on, no beep");
     expect(p[2] == ((2 << 5) | 0x10 | 7) && p[18] == 11, "23.5 C in both places");
     expect(p[3] == 0x66 && p[7] == 0x3C, "fan and swing kept");
+    expect(strcmp(swingName(s.swing), "vertical") == 0 && strcmp(swingName(0x0F), "both") == 0 &&
+             strcmp(swingName(0x03), "horizontal") == 0 && strcmp(swingName(0), "off") == 0, "the louvers by name");
+    Change w;
+    expect((w.swing = swingValue("both")) == 0x0F && w.any() && swingValue("up") < 0, "a swing by name");
+    controlPayload(p, s, w, false);
+    expect(p[7] == 0x3F && p[3] == 0x66 && (p[1] & 1), "only the swing changes");
+    w.swing = swingValue("off");
+    controlPayload(p, s, w, false);
+    expect(p[7] == 0x30, "the louvers stopped");
     expect((p[9] & 0x80) == (s.eco ? 0x80 : 0), "eco kept with the mode");
     c = Change();
     c.mode = 0;

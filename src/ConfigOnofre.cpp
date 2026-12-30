@@ -3617,6 +3617,10 @@ void ConfigOnofre::json(JsonVariant &root, bool allFields)
   if (!allFields)
     samsungNasaFeatureJson(features); // the air conditioner's indoor units
 #endif
+#if defined(ESP32) && defined(MIDEA_AC)
+  if (!allFields)
+    mideaAcFeatureJson(features);
+#endif
 }
 
 void ConfigOnofre::requestWifiScan()

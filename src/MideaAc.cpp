@@ -6,6 +6,7 @@
 #include "Constants.h"
 #include "Mqtt.h"
 #include "MideaUart.h"
+#include "CloudIO.h"
 #include <LittleFS.h>
 #include <WiFi.h>
 #include <mutex>
@@ -87,6 +88,12 @@ size_t recentCount = 0;
 bool announced = false;
 bool dirty = false;
 bool saidOnline = false;
+
+bool cloudSubscribed = false;
+bool cloudListed = false; // the cloud has been told that there is a unit
+bool cloudDirty = false;
+uint32_t cloudMs = 0;
+midea::Status cloudStatus; // what the cloud was last told
 
 bool online(uint32_t now) { return listening && status.known && now - statusMs < kSilentMs; }
 
@@ -268,7 +275,7 @@ void handleFrame(uint32_t now)
     deviceLog("midea: o aparelho respondeu");
   statusMs = now;
   if (!status.sameAs(fresh))
-    dirty = true;
+    dirty = cloudDirty = true;
   status = fresh;
   // The answer to a status request sent before the command says nothing of it.
   if (waiting == Waiting::COMMAND && framer.type() == midea::kTypeControl)
@@ -350,6 +357,7 @@ void climateJson(const midea::Status &s, JsonObject o)
   o["mode"] = s.power ? midea::modeName(s.mode) : "off";
   o["last"] = midea::modeName(s.mode); // the mode to come back to when switched on
   o["fan"] = midea::fanName(s.fan);
+  o["swing"] = midea::swingName(s.swing);
   if (s.target != midea::kUnknownTemp)
     o["target"] = s.target / 10.0f;
   if (s.indoor != midea::kUnknownTemp)
@@ -358,7 +366,7 @@ void climateJson(const midea::Status &s, JsonObject o)
     o["outdoor"] = s.outdoor / 10.0f;
 }
 
-// onofre/<chip>/ac/midea/{state,available,mode/set,temperature/set,fan/set}
+// onofre/<chip>/ac/midea/{state,available,mode/set,temperature/set,fan/set,swing/set}
 String acTopic(const char *leaf) { return String("onofre/") + config.chipId + "/ac/midea/" + leaf; }
 
 void announce()
@@ -386,6 +394,12 @@ void announce()
   doc["mode_cmd_t"] = acTopic("mode/set");
   doc["temp_cmd_t"] = acTopic("temperature/set");
   doc["fan_mode_cmd_t"] = acTopic("fan/set");
+  JsonArray swings = doc["swing_modes"].to<JsonArray>();
+  for (const char *s : {"off", "vertical", "horizontal", "both"})
+    swings.add(s);
+  doc["swing_mode_stat_t"] = state;
+  doc["swing_mode_stat_tpl"] = "{{value_json.swing}}";
+  doc["swing_mode_cmd_t"] = acTopic("swing/set");
   doc["min_temp"] = midea::kMinTarget / 10;
   doc["max_temp"] = midea::kMaxTarget / 10;
   doc["temp_step"] = 0.5;
@@ -411,6 +425,7 @@ void announce()
   subscribeOnMqtt(acTopic("mode/set").c_str());
   subscribeOnMqtt(acTopic("temperature/set").c_str());
   subscribeOnMqtt(acTopic("fan/set").c_str());
+  subscribeOnMqtt(acTopic("swing/set").c_str());
 }
 
 /** Tells the broker what is new or changed. Home Assistant gets the unit only with
@@ -442,6 +457,58 @@ void publish(uint32_t now)
     serializeJson(doc, payload);
     if (publishOnMqtt(acTopic("state").c_str(), payload.c_str(), true))
       dirty = false;
+  }
+  config.endFeatureAccess();
+}
+
+/** The feature's id in the cloud, in the same form as the units of the Samsung bus. */
+String cloudId() { return String(config.chipId) + "ac0000"; }
+
+String cloudTopic(const char *leaf)
+{
+  return String(config.cloudIOUsername) + "/" + config.chipId + "/climate/" + cloudId() + "/" + leaf;
+}
+
+/** `min` and `silent` say what this unit has that a Samsung one has not. */
+String cloudState(const midea::Status &s)
+{
+  JsonDocument doc;
+  climateJson(s, doc.to<JsonObject>());
+  doc["min"] = midea::kMinTarget / 10;
+  doc["silent"] = true;
+  String payload;
+  serializeJson(doc, payload);
+  return payload;
+}
+
+/** A change goes at once; the temperatures alone, at most once a minute. */
+void publishCloud(uint32_t now)
+{
+  constexpr uint32_t kReadingsMs = 60000;
+  if (!cfg.control || !status.known || !cloudIOConnected())
+    return;
+  if (!cloudListed)
+  {
+    cloudListed = true;
+    config.requestCloudIOSync(); // first answer since the start: the list now has the unit
+  }
+  const midea::Status &a = status, &b = cloudStatus;
+  const bool changed = a.power != b.power || a.mode != b.mode || a.fan != b.fan || a.target != b.target;
+  if (cloudSubscribed && !(cloudDirty && (changed || now - cloudMs >= kReadingsMs)))
+    return;
+  if (!config.tryBeginFeatureAccess("midea"))
+    return;
+  if (config.cloudIOUsername[0])
+  {
+    if (!cloudSubscribed)
+    {
+      subscribeOnMqttCloudIO(cloudTopic("set").c_str());
+      cloudSubscribed = true;
+    }
+    notifyStateToCloudIO(cloudTopic("status").c_str(), cloudState(status).c_str());
+    cloudDirty = false;
+    cloudStatus = status;
+    cloudMs = now;
   }
   config.endFeatureAccess();
 }
@@ -481,7 +548,52 @@ int mideaAcCommand(JsonVariantConst json)
     return 2;
   if (!json["fan"].isNull() && !(c.fan = midea::fanValue(json["fan"] | "")))
     return 2;
+  if (!json["swing"].isNull() && (c.swing = midea::swingValue(json["swing"] | "")) < 0)
+    return 2;
   return ask(c);
+}
+
+void mideaAcCloudReset()
+{
+  cloudSubscribed = false;
+  cloudDirty = true;
+}
+
+void mideaAcFeatureJson(JsonArray features)
+{
+  // Listed from the start, answered or not: the cloud drops what a board no longer lists.
+  if (!cfg.enabled || !cfg.control)
+    return;
+  std::lock_guard<std::mutex> guard(lock);
+  JsonObject o = features.add<JsonObject>();
+  o["id"] = cloudId();
+  o["name"] = unitName();
+  o["family"] = "CLIMATE";
+  // To CloudIO and the apps this is "an air conditioner read by an OnOfre board": the
+  // Samsung bus came first and named it, and apps already installed know no other.
+  o["driver"] = "SAMSUNG_AC";
+  if (status.known)
+    o["state"] = cloudState(status);
+}
+
+bool mideaAcHandleCloud(const char *topic, const char *payload)
+{
+  if (!cfg.enabled || cloudTopic("set") != topic)
+    return false;
+  JsonDocument doc;
+  if (payload[0] == '{')
+  {
+    if (deserializeJson(doc, payload) != DeserializationError::Ok)
+      return true;
+  }
+  // An app older than the air conditioner only knows on and off.
+  else if (strcmp(payload, "0") == 0 || strcasecmp(payload, "off") == 0)
+    doc["mode"] = "off";
+  else if (strcmp(payload, "100") == 0 || strcasecmp(payload, "on") == 0)
+    doc["mode"] = "on";
+  if (mideaAcCommand(doc.as<JsonVariantConst>()) != 0)
+    cloudDirty = true, cloudStatus = midea::Status(); // refused: the apps get the real state back
+  return true;
 }
 
 bool mideaAcHandleMqtt(const char *topic, const char *payload)
@@ -495,17 +607,17 @@ bool mideaAcHandleMqtt(const char *topic, const char *payload)
     midea::setTarget(c, atof(payload));
   else if (acTopic("fan/set") == topic)
     c.fan = midea::fanValue(payload);
+  else if (acTopic("swing/set") == topic)
+    c.swing = midea::swingValue(payload);
   else
     return false;
   ask(c);
   return true;
 }
 
-void mideaAcSetup()
-{
-  load();
-  start();
-}
+void mideaAcLoadConfig() { load(); }
+
+void mideaAcSetup() { start(); }
 
 void mideaAcLoop()
 {
@@ -525,6 +637,8 @@ void mideaAcLoop()
     if (restart)
       start();
     mideaAcMqttReset(); // Home Assistant takes the name from the announcement
+    mideaAcCloudReset();
+    config.requestCloudIOSync(); // and the cloud from the list of features
   }
   if (!listening)
     return;
@@ -547,6 +661,7 @@ void mideaAcLoop()
   }
   talk(now);
   publish(now);
+  publishCloud(now);
 }
 
 int mideaAcQueueConfig(JsonVariantConst json)

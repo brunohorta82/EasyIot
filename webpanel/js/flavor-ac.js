@@ -94,7 +94,9 @@
   // Which of the two this board is using; an image without Midea has no /midea.
   function state() {
     if (base) return api(base + "/state");
-    return api("/midea/state").catch(() => null)
+    // Only a 404 means "no Midea here": a request that failed is asked again, or one
+    // slow answer would leave a Midea board on the Samsung screen.
+    return api("/midea/state").catch((e) => { if (e && e.status === 404) return null; throw e; })
       .then((d) => { if (d && d.enabled) { base = "/midea"; return d; } base = "/nasa"; return api("/nasa/state"); });
   }
 

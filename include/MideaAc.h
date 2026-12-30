@@ -20,6 +20,7 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 
+void mideaAcLoadConfig(); // before the web server answers
 void mideaAcSetup();
 void mideaAcLoop();
 
@@ -36,5 +37,10 @@ int mideaAcCommand(JsonVariantConst json);
 bool mideaAcHandleMqtt(const char *topic, const char *payload);
 /** Call on every new MQTT session. */
 void mideaAcMqttReset();
+/** The unit in the list of features sent to CloudIO, its state and its commands. */
+void mideaAcFeatureJson(JsonArray features);
+bool mideaAcHandleCloud(const char *topic, const char *payload);
+/** Call on every new CloudIO MQTT session. */
+void mideaAcCloudReset();
 
 #endif
