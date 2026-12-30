@@ -13,6 +13,16 @@ namespace nasa
 constexpr uint8_t kClassOutdoor = 0x10;
 constexpr uint8_t kClassIndoor = 0x20;
 constexpr uint8_t kClassController = 0x80; // the address a third party controller uses
+constexpr uint8_t kUnassigned = 0xFF;      // a channel or address nobody has: «everyone», or a unit not numbered yet
+
+/** An indoor unit that can be shown and commanded. 20.FF.FF is what the bus calls a unit before
+ *  it has a number, and what a message to all of them carries: kept as one, it was an «AC 256»
+ *  that never said anything and could not be removed. */
+inline bool isIndoorUnit(const Address &a)
+{
+  return a.cls == kClassIndoor && a.channel != kUnassigned && a.addr != kUnassigned;
+}
+
 constexpr uint8_t kDataRequest = 3;
 constexpr uint8_t kDataAck = 6;
 

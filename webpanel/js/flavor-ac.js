@@ -22,6 +22,7 @@
   document.head.appendChild(css);
 
   let editing = null; // {unit, text}: the name being written
+  let asking = null; // the unit somebody asked to remove, waiting for a yes
   const unitName = (c) => esc(c.name || "AC " + (parseInt(c.unit.slice(-2), 16) + 1));
   const title = (c) => editing && editing.unit === c.unit
     ? '<div class="ac-e"><input type="text" id="ac-name" maxlength="20" aria-label="Nome do ar condicionado" value="' + esc(editing.text) + '">' +
@@ -31,7 +32,10 @@
   const btn = (unit, act, val, label, on) => '<button type="button" data-fa="' + act + ":" + unit + ":" + val + '" aria-pressed="' + Boolean(on) + '">' + label + "</button>";
 
   function card(c) {
-    if (!c.mode) return '<div class="card ac-c"><div class="ac-h">' + title(c) + '</div><p class="dim">A ler…</p></div>';
+    if (!c.mode) return '<div class="card ac-c"><div class="ac-h">' + title(c) + '</div><p class="dim">Sem notícias desta unidade desde que a placa arrancou.</p>' +
+      '<div class="ac-eb">' + (asking === c.unit
+        ? '<button type="button" data-fa="keep:' + c.unit + '">Cancelar</button><button type="button" data-fa="forget:' + c.unit + '" aria-pressed="true">Remover mesmo</button>'
+        : '<button type="button" data-fa="ask:' + c.unit + '" aria-label="Remover ' + unitName(c) + '">Remover</button>') + "</div></div>";
     const on = c.mode !== "off";
     const target = wanted[c.unit] ? wanted[c.unit].t : c.target;
     let h = '<div class="card ac-c' + (on ? " on" : "") + '"><div class="ac-h">' + title(c) +
@@ -83,6 +87,13 @@
       .then(() => poll(1200));
   }
 
+  function forget(c) {
+    api("/nasa/config", { method: "POST", body: JSON.stringify({ forget: c.unit }) })
+      .then(() => { asking = null; st.climate = st.climate.filter((x) => x.unit !== c.unit); render(); toast("Unidade removida", "ok"); })
+      .catch(() => toast("Não foi possível remover a unidade", "err"))
+      .then(() => poll(1200));
+  }
+
   function send(body) {
     return api("/nasa/command", { method: "POST", body: JSON.stringify(body) })
       .catch(() => toast("O comando não foi aceite", "err"))
@@ -100,7 +111,7 @@
       };
       render(); poll(0);
     },
-    unmount() { el = null; editing = null; clearTimeout(timer); },
+    unmount() { el = null; editing = null; asking = null; clearTimeout(timer); },
     input(t) { if (editing && t.id === "ac-name") editing.text = t.value; },
     act(k, p) {
       const c = st && st.climate.find((x) => x.unit === p[1]);
@@ -114,6 +125,9 @@
       }
       if (k === "cancel") { editing = null; render(); return; }
       if (k === "save") { saveName(c); return; }
+      if (k === "ask") { asking = c.unit; render(); return; }
+      if (k === "keep") { asking = null; render(); return; }
+      if (k === "forget") { forget(c); return; }
       if (!st.control) return;
       if (k === "power") send({ unit: c.unit, mode: c.mode === "off" ? c.last || "auto" : "off" });
       else if (k === "mode") send({ unit: c.unit, mode: p[2] });
