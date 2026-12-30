@@ -318,6 +318,11 @@ static void olderCommands()
     l.c.request(0, again, l.now);
     l.cycle(4);
     expect(l.last[4] == 0x1C && l.last[6] == (0xA0 | 24) && l.last[8] == 0xF4, "older commands: on again with the fan and louvers it had");
+    // Asked from the web task, a moment after the loop took its own time: still sent.
+    const uint32_t failed = l.c.failed();
+    l.c.request(0, on, l.now + 5);
+    l.cycle(4);
+    expect(l.c.failed() == failed && l.last[6] == (0xA0 | 22), "older commands: a request newer than the loop's clock is not old");
     samsungold::Change bad;
     bad.target = 40;
     expect(l.c.request(0, bad, l.now) == C::Refusal::BAD_VALUE, "older commands: 40 degrees refused");

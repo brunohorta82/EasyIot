@@ -201,11 +201,14 @@ public:
     uint32_t longest = 0;
     for (Unit &u : units_)
     {
-      if (u.waiting && now - u.sinceMs >= kGiveUpMs)
+      // Asked from another task, a request can be newer than this `now`: it has waited nothing.
+      const int32_t age = static_cast<int32_t>(now - u.sinceMs);
+      const uint32_t waited = age < 0 ? 0 : static_cast<uint32_t>(age);
+      if (u.waiting && waited >= kGiveUpMs)
         drop(u);
       waiting = waiting || u.waiting;
-      if (u.waiting && now - u.sinceMs > longest)
-        longest = now - u.sinceMs;
+      if (u.waiting && waited > longest)
+        longest = waited;
     }
     const bool turn = turn_ && now - turnMs_ <= kTurnMs;
     turn_ = false;
