@@ -7,6 +7,7 @@
 #include "Mqtt.h"
 #include "CloudIO.h"
 #include "SamsungNasaControl.h"
+#include "SamsungOldBus.h"
 #include <LittleFS.h>
 #include <mutex>
 #include "driver/gpio.h"
@@ -142,6 +143,31 @@ uint32_t acked = 0;
 uint32_t unanswered = 0;
 
 nasa::Meter meter;
+
+// ---- units from before NASA, and lines nobody recognises: only listened to ----
+constexpr uint32_t kSlowBaud = 2400;
+constexpr uint32_t kBaudTryMs = 20000; // on each speed until something is understood
+constexpr uint32_t kOldSure = 3;       // messages before calling it the older protocol
+constexpr size_t kOldMessages = 48;
+constexpr size_t kRaw = 384;
+
+struct OldMessage
+{
+  samsungold::Frame frame;
+  uint32_t count = 0;
+  uint32_t changes = 0;
+  uint32_t lastMs = 0;
+};
+
+uint32_t baud = kBaud;
+uint32_t baudSinceMs = 0;
+samsungold::Framer oldFramer;
+uint32_t oldFrames = 0;
+OldMessage oldMessages[kOldMessages];
+size_t oldCount = 0;
+uint8_t raw[kRaw]; // the last bytes heard, as they came
+size_t rawNext = 0;
+size_t rawCount = 0;
 
 Indoor *indoorFor(const nasa::Address &a)
 {
@@ -307,10 +333,24 @@ void save()
   LittleFS.rename(kTmp, kFile);
 }
 
+/** An OnOfre AC board that nobody configured listens on its Grove port: it never transmits. */
+void listenByDefault()
+{
+#if defined(SAMSUNG_NASA_LINE_TX) && defined(SAMSUNG_NASA_LINE_RX)
+  cfg.enabled = true;
+  cfg.control = false;
+  cfg.rx = SAMSUNG_NASA_LINE_RX;
+  cfg.idle = SAMSUNG_NASA_LINE_TX;
+#endif
+}
+
 void load()
 {
   if (!LittleFS.exists(kFile))
+  {
+    listenByDefault();
     return;
+  }
   File f = LittleFS.open(kFile, "r");
   if (!f)
     return;
@@ -363,8 +403,10 @@ void stop(const char *why)
   stopReason = why;
 }
 
-void start()
+void start(bool quiet = false)
 {
+  if (cfg.control)
+    baud = kBaud;
   stop("desligado");
   if (!cfg.enabled)
   {
@@ -396,7 +438,7 @@ void start()
   else
   {
     holdIdle();
-    Serial1.begin(kBaud, SERIAL_8E1, cfg.rx, -1);
+    Serial1.begin(baud, SERIAL_8E1, cfg.rx, -1);
     // Listen only: if the core attached a TX pin anyway, give the UART back.
     if (uartTxAttached())
     {
@@ -408,7 +450,9 @@ void start()
   }
   listening = true;
   stopReason = "";
-  deviceLog("nasa: a escutar no GPIO%d (9600 8E1)", cfg.rx);
+  baudSinceMs = millis();
+  if (!quiet)
+    deviceLog("nasa: a escutar no GPIO%d (%lu 8E1)", cfg.rx, static_cast<unsigned long>(baud));
 }
 
 Unit *unitFor(const nasa::Address &a, uint32_t now)
@@ -532,6 +576,56 @@ void handle(bool ready, uint32_t now)
     }
   }
 }
+
+/** Keeps what the line says as it came, and the older protocol's messages. */
+void listenRaw(uint8_t byte, uint32_t now)
+{
+  std::lock_guard<std::mutex> guard(lock);
+  raw[rawNext] = byte;
+  rawNext = (rawNext + 1) % kRaw;
+  if (rawCount < kRaw)
+    rawCount++;
+  samsungold::Frame f;
+  if (!oldFramer.push(byte, f))
+    return;
+  oldFrames++;
+  for (size_t i = 0; i < oldCount; i++)
+  {
+    OldMessage &m = oldMessages[i];
+    if (m.frame.source != f.source || m.frame.destination != f.destination || m.frame.command != f.command)
+      continue;
+    if (memcmp(m.frame.data, f.data, samsungold::kData) != 0)
+      m.changes++;
+    m.frame = f;
+    m.count++;
+    m.lastMs = now;
+    return;
+  }
+  if (oldCount >= kOldMessages)
+    return;
+  OldMessage &m = oldMessages[oldCount++];
+  m.frame = f;
+  m.count = 1;
+  m.lastMs = now;
+}
+
+/** Listening only, and nothing understood yet: tries the other speed for a while. */
+void tryOtherBaud(uint32_t now)
+{
+  if (cfg.control || packetsOk || oldFrames >= kOldSure || now - baudSinceMs < kBaudTryMs)
+    return;
+  baud = baud == kBaud ? kSlowBaud : kBaud;
+  {
+    std::lock_guard<std::mutex> guard(lock);
+    oldFramer.reset();
+    oldFrames = 0;
+    oldCount = 0;
+    rawCount = 0;
+    rawNext = 0;
+  }
+  start(true);
+}
+
 /** Sends the head of the queue once the bus is quiet; repeats it until the unit answers. */
 void transmit(uint32_t now)
 {
@@ -945,9 +1039,11 @@ void samsungNasaLoop()
       break;
     bytes++;
     lastByteMs = now;
+    listenRaw(static_cast<uint8_t>(c), now);
     handle(framer.push(static_cast<uint8_t>(c)), now);
   }
   transmit(now);
+  tryOtherBaud(now);
   if (indoorAdded)
   {
     indoorAdded = false;
@@ -1025,7 +1121,8 @@ void samsungNasaStateJson(JsonVariant root)
   if (!listening)
     root["reason"] = stopReason;
   root["control"] = cfg.control;
-  root["line"] = cfg.control ? "9600 8E1, escuta e comandos" : "9600 8E1, so escuta";
+  root["line"] = String(baud) + (cfg.control ? " 8E1, escuta e comandos" : " 8E1, so escuta");
+  root["protocol"] = packetsOk ? "nasa" : oldFrames >= kOldSure ? "antigo" : "desconhecido";
 
   std::lock_guard<std::mutex> guard(lock);
   root["bytes"] = bytes;
@@ -1082,6 +1179,48 @@ void samsungNasaStateJson(JsonVariant root)
   }
   if (valuesFull)
     root["valuesFull"] = true;
+
+  // Only while it is not NASA: on a known line these would be noise.
+  if (!packetsOk)
+  {
+    JsonObject old = root["old"].to<JsonObject>();
+    old["frames"] = oldFrames;
+    JsonArray rooms = old["units"].to<JsonArray>();
+    JsonArray list = old["messages"].to<JsonArray>();
+    for (size_t i = 0; i < oldCount; i++)
+    {
+      const OldMessage &m = oldMessages[i];
+      char text[2 * samsungold::kData + 1];
+      for (size_t k = 0; k < samsungold::kData; k++)
+        snprintf(text + 2 * k, 3, "%02x", m.frame.data[k]);
+      char head[9];
+      snprintf(head, sizeof(head), "%02x>%02x %02x", m.frame.source, m.frame.destination, m.frame.command);
+      JsonObject o = list.add<JsonObject>();
+      o["msg"] = head;
+      o["data"] = text;
+      o["count"] = m.count;
+      o["changes"] = m.changes;
+      o["agoS"] = (now - m.lastMs) / 1000;
+      samsungold::State s;
+      if (!samsungold::state(m.frame, s))
+        continue;
+      JsonObject room = rooms.add<JsonObject>();
+      room["unit"] = m.frame.source;
+      room["on"] = s.on;
+      room["target"] = s.target;
+      room["room"] = s.room;
+      room["mode"] = s.mode;
+    }
+    String bytesHeard;
+    bytesHeard.reserve(2 * rawCount);
+    for (size_t i = 0; i < rawCount; i++)
+    {
+      char two[3];
+      snprintf(two, sizeof(two), "%02x", raw[(rawNext + kRaw - rawCount + i) % kRaw]);
+      bytesHeard += two;
+    }
+    root["raw"] = bytesHeard;
+  }
 
   JsonArray r = root["recent"].to<JsonArray>();
   for (size_t k = 0; k < recentCount; k++)

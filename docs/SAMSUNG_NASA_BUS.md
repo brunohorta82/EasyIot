@@ -67,6 +67,23 @@ With commands off the UART has no TX pin; if the core ever attached one, the
 listener gives the UART back and says so. It does not start when another
 function already holds UART1.
 
+### Units from before NASA
+
+Older units use another protocol on the same F1/F2 terminals: 14-byte
+messages at 9600 8E1 (`include/SamsungOldBus.h`). The board listens to them
+too, and never sends them anything. While no NASA packet has been heard,
+`/nasa/state` adds:
+
+- `protocol`: `nasa`, `antigo` (three good messages of the older one) or
+  `desconhecido`;
+- `old.units`: each indoor unit's set and room temperature, on/off and mode
+  byte; `old.messages`: the last message of each kind;
+- `raw`: the last 384 bytes, as they came.
+
+Until something is understood the board alternates 9600 and 2400 every 20 s.
+On the OnOfre AC images this starts by itself on the Grove port when nothing
+was ever configured.
+
 ## Control
 
 Commands stay off until `control` is turned on. That needs `idle` as well:

@@ -1,5 +1,6 @@
 // Host test for include/SamsungNasa.h: CRC, packet parsing and the framer that
 // cuts the bus's byte stream into packets.
+#include "SamsungOldBus.h"
 #include "SamsungNasaControl.h"
 #include <cstdio>
 #include <cstring>
@@ -118,8 +119,46 @@ static nasa::Address at(uint8_t cls, uint8_t channel, uint8_t addr)
   return a;
 }
 
+/** The older protocol: messages found among noise, a bad checksum refused. */
+static void olderProtocol()
+{
+  auto message = [](uint8_t from, uint8_t to, uint8_t cmd, const uint8_t (&data)[8], uint8_t *out) {
+    out[0] = 0x32, out[1] = from, out[2] = to, out[3] = cmd;
+    std::memcpy(out + 4, data, 8);
+    out[12] = 0;
+    for (int i = 1; i <= 11; i++)
+      out[12] ^= out[i];
+    out[13] = 0x34;
+  };
+  // Indoor unit 1, on, 22 degrees asked, 19 in the room; 0x32 and 0x34 also appear as data.
+  const uint8_t state[8] = {77, 74, 0x32, 0x34, 0x84, 0, 0, 70};
+  uint8_t good[14], bad[14];
+  message(0x01, 0xC8, 0x20, state, good);
+  std::memcpy(bad, good, sizeof(bad));
+  bad[5]++;
+  uint8_t stream[60];
+  size_t n = 0;
+  for (uint8_t b : {0x00, 0x32, 0xFF, 0x34})
+    stream[n++] = b;
+  for (const uint8_t *m : {good, bad, good})
+    for (int i = 0; i < 14; i++)
+      stream[n++] = m[i];
+  samsungold::Framer framer;
+  samsungold::Frame f;
+  int found = 0;
+  for (size_t i = 0; i < n; i++)
+    if (framer.push(stream[i], f))
+      found++;
+  expect(found == 2, "older protocol: two good messages, the bad one refused");
+  samsungold::State s;
+  expect(samsungold::state(f, s) && s.target == 22 && s.room == 19 && s.on && s.mode == 4, "older protocol: indoor state");
+  f.source = samsungold::kOutdoor;
+  expect(!samsungold::state(f, s), "older protocol: the outdoor unit is not a room");
+}
+
 int main()
 {
+  olderProtocol();
   // CRC-16/XMODEM check value.
   const char *check = "123456789";
   expect(nasa::crc16(reinterpret_cast<const uint8_t *>(check), 9) == 0x31C3, "crc16 xmodem check value");

@@ -59,7 +59,7 @@ class BusContracts(unittest.TestCase):
 
     def test_tx_pin_only_with_control(self) -> None:
         begins = [b.replace(" ", "") for b in re.findall(r"Serial1\.begin\(([^)]*)\)", self.src)]
-        self.assertEqual(begins, ["kBaud,SERIAL_8E1,cfg.rx,cfg.idle", "kBaud,SERIAL_8E1,cfg.rx,-1"])
+        self.assertEqual(begins, ["kBaud,SERIAL_8E1,cfg.rx,cfg.idle", "baud,SERIAL_8E1,cfg.rx,-1"])
         self.assertIn("if (cfg.control && cfg.idle >= 0)", self.src)
         self.assertRegex(self.src, r"if \(uartTxAttached\(\)\)\n    \{\n      Serial1\.end\(\);")
         self.assertIn("uart_get_TxPin(1) >= 0", self.src)
@@ -82,7 +82,7 @@ class BusContracts(unittest.TestCase):
         hold = self.src.split("void holdIdle()", 1)[1].split("\n}\n", 1)[0]
         # High before it is an output, so that it never starts low.
         self.assertLess(hold.index("gpio_set_level(pin, 1)"), hold.index("pinMode(cfg.idle, OUTPUT)"))
-        off = self.src.split("void start()", 1)[1].split("if (cfg.rx < 0)", 1)[0]
+        off = self.src.split("void start(bool quiet = false)", 1)[1].split("if (cfg.rx < 0)", 1)[0]
         self.assertIn("holdIdle();", off)
         self.assertIn("!config.pinInUse(", off)
         power = self.src.split("void samsungNasaPowerOn()", 1)[1].split("\n}\n", 1)[0]
@@ -102,6 +102,18 @@ class BusContracts(unittest.TestCase):
         self.assertRegex(self.src, r"bool enabled = false;")
         self.assertRegex(self.src, r"bool control = false;")
         self.assertIn('"/nasa.json"', self.src)
+
+    def test_an_unconfigured_ac_board_only_listens(self) -> None:
+        body = self.src.split("void listenByDefault()", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("#if defined(SAMSUNG_NASA_LINE_TX) && defined(SAMSUNG_NASA_LINE_RX)", body)
+        self.assertIn("cfg.control = false;", body)
+        self.assertIn("cfg.idle = SAMSUNG_NASA_LINE_TX;", body)
+
+    def test_the_older_protocol_is_never_sent(self) -> None:
+        self.assertNotIn("write", _read("include", "SamsungOldBus.h").split("#include", 1)[1])
+        other = self.src.split("void tryOtherBaud(uint32_t now)", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("if (cfg.control || packetsOk || oldFrames >= kOldSure", other)
+        self.assertIn("if (cfg.control)\n    baud = kBaud;", self.src)
 
 
 class BuildContracts(unittest.TestCase):
