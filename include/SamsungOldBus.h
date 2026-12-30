@@ -1,8 +1,8 @@
 #pragma once
 /*
  * The older Samsung F1/F2 protocol ("non-NASA"), spoken by units from before
- * NASA. Pure: no Arduino, tested on the host. Listening only; nothing here
- * builds a request.
+ * NASA. Pure: no Arduino, tested on the host. The commands are in
+ * SamsungOldControl.h.
  *
  * Every message has 14 bytes at 9600 8E1: 0x32, source, destination, command,
  * eight data bytes, the XOR of bytes 1 to 11, 0x34. Seen addresses: 0xC8 the
@@ -75,6 +75,7 @@ struct State
   bool on = false;
   uint8_t mode = 0; // as sent
   uint8_t fan = 0;  // as sent
+  uint8_t swing = 0; // as sent
 };
 
 inline bool state(const Frame &f, State &out)
@@ -87,6 +88,7 @@ inline bool state(const Frame &f, State &out)
   out.on = (f.data[4] & 0x80) != 0;
   out.mode = f.data[4] & 0x3F;
   out.fan = f.data[3] & 0x07;
+  out.swing = f.data[3] >> 3;
   return true;
 }
 

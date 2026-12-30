@@ -1,6 +1,6 @@
 // Host test for include/SamsungNasa.h: CRC, packet parsing and the framer that
 // cuts the bus's byte stream into packets.
-#include "SamsungOldBus.h"
+#include "SamsungOldControl.h"
 #include "SamsungNasaControl.h"
 #include <cstdio>
 #include <cstdlib>
@@ -201,10 +201,150 @@ static void olderCapture()
   expect(samsungold::roomTenths(f, value) && value == 188, "capture: 18.8 degrees in the room");
 }
 
+/** An outdoor unit and one indoor unit, to talk to. */
+struct OldLine
+{
+  samsungold::Controller c;
+  uint32_t now = 1000;
+  uint32_t lastRegister = 0, shortest = 0xFFFFFFFF;
+  int registers = 0, sets = 0, outOfTurn = 0;
+  bool grants = true, answers = true, registered = false, turnOpen = false;
+  uint8_t state[8] = {0x37, 0x4C, 0x4F, 0x00, 0x22, 0x10, 0x00, 0x4E}; // unit 0 of the capture, off
+  uint8_t last[14] = {};
+
+  void say(uint8_t from, uint8_t to, uint8_t cmd, const uint8_t (&data)[8])
+  {
+    samsungold::Frame f;
+    f.source = from, f.destination = to, f.command = cmd;
+    std::memcpy(f.data, data, 8);
+    c.lineBusy();
+    c.heard(f, now);
+  }
+  void listen(int ms)
+  {
+    for (int i = 0; i < ms; i++, now++)
+    {
+      uint8_t out[14];
+      if (!c.poll(now, out))
+        continue;
+      if (out[3] == 0xD1)
+      {
+        if (registers && now - lastRegister < shortest)
+          shortest = now - lastRegister;
+        lastRegister = now;
+        registers++;
+        registered = grants;
+      }
+      else
+      {
+        std::memcpy(last, out, 14);
+        sets++;
+        if (!turnOpen)
+          outOfTurn++;
+        if (answers)
+        {
+          uint8_t echo[8];
+          std::memcpy(echo, out + 4, 8);
+          say(out[2], 0xD0, 0x54, echo);
+        }
+      }
+    }
+  }
+  void cycle(int count)
+  {
+    const uint8_t none[8] = {}, invite[8] = {0x11}, turn[8] = {1};
+    for (int i = 0; i < count; i++)
+    {
+      say(0, 0xC8, 0x20, state);
+      listen(40);
+      say(0xC8, 0xF0, 0xF8, none);
+      listen(40);
+      say(0xC8, 0xAD, 0xD1, invite);
+      listen(60);
+      if (registered)
+      {
+        say(0xC8, 0xD0, 0xC6, turn);
+        turnOpen = true;
+        listen(30);
+        turnOpen = false;
+      }
+      say(0xC8, 0, 0xF3, none);
+      listen(330);
+    }
+  }
+};
+
+static void olderCommands()
+{
+  using C = samsungold::Controller;
+  samsungold::Change on;
+  on.on = 1, on.mode = 4, on.target = 22;
+
+  uint8_t frame[14];
+  samsungold::buildRegister(frame);
+  const uint8_t reg[14] = {0x32, 0xD0, 0xC8, 0xD1, 0xD2, 0, 0, 0, 0, 0, 0, 0, 0xD0 ^ 0xC8 ^ 0xD1 ^ 0xD2, 0x34};
+  expect(std::memcmp(frame, reg, 14) == 0, "older commands: the registration");
+
+  {
+    OldLine l;
+    expect(l.c.request(0, on, l.now) == C::Refusal::UNKNOWN_UNIT, "older commands: a unit never heard is refused");
+    l.cycle(200);
+    expect(l.registers == 0 && l.sets == 0, "older commands: silent until somebody asks");
+    expect(l.c.request(0, on, l.now) == C::Refusal::NONE, "older commands: accepted");
+    l.cycle(4);
+    expect(l.registers == 1 && l.sets == 1 && l.outOfTurn == 0, "older commands: one registration, one command, on its turn");
+    expect(l.c.acked() == 1 && !l.c.pending(), "older commands: answered");
+    const uint8_t want[8] = {0x1F, 21, 22, 4, 0xF4, 0x21, 0, 0};
+    expect(l.last[2] == 0 && l.last[3] == 0xB0 && std::memcmp(l.last + 4, want, 8) == 0, "older commands: on, heat, 22 degrees");
+    // A second change right after keeps the first, though the unit still reports the old state.
+    samsungold::Change warmer;
+    warmer.target = 24;
+    l.c.request(0, warmer, l.now);
+    l.cycle(4);
+    expect(l.registers == 1 && l.sets == 2 && l.last[6] == 24 && l.last[7] == 4 && l.last[8] == 0xF4, "older commands: the next change builds on it");
+    samsungold::Change bad;
+    bad.target = 40;
+    expect(l.c.request(0, bad, l.now) == C::Refusal::BAD_VALUE, "older commands: 40 degrees refused");
+  }
+  {
+    OldLine l; // the outdoor unit never gives the turn
+    l.grants = false;
+    l.cycle(1);
+    l.c.request(0, on, l.now);
+    l.cycle(100);
+    expect(l.registers == 3 && l.shortest >= 10000 && l.sets == 0, "older commands: three registrations, ten seconds apart");
+    expect(l.c.locked(l.now) && !l.c.pending() && l.c.failed() == 1, "older commands: then it gives up");
+    expect(l.c.request(0, on, l.now) == C::Refusal::NO_ANSWER, "older commands: and stays quiet");
+    l.cycle(500);
+    expect(l.registers == 3 && l.c.locked(l.now), "older commands: for five minutes");
+    l.cycle(200);
+    expect(l.c.request(0, on, l.now) == C::Refusal::NONE, "older commands: before trying again");
+  }
+  {
+    OldLine l; // the unit never answers
+    l.answers = false;
+    l.cycle(1);
+    l.c.request(0, on, l.now);
+    l.cycle(120);
+    expect(l.sets == 3 && l.c.failed() == 1 && l.registers == 1, "older commands: three times at most");
+  }
+  {
+    OldLine l; // the outdoor unit reports an error
+    l.cycle(1);
+    l.c.request(0, on, l.now);
+    const uint8_t error[8] = {0, 0, 0, 0, 0, 0, 0x01, 0x01};
+    l.say(0xC8, 0, 0xF0, error);
+    l.cycle(20);
+    expect(l.registers == 0 && l.sets == 0 && l.c.error() == 0x101, "older commands: nothing while there is an error");
+    expect(l.c.request(0, on, l.now) == C::Refusal::OUTDOOR_ERROR, "older commands: and new ones are refused");
+  }
+}
+
 int main()
 {
   olderProtocol();
   olderCapture();
+  olderCommands();
   // CRC-16/XMODEM check value.
   const char *check = "123456789";
   expect(nasa::crc16(reinterpret_cast<const uint8_t *>(check), 9) == 0x31C3, "crc16 xmodem check value");

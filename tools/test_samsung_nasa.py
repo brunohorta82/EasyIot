@@ -66,7 +66,7 @@ class BusContracts(unittest.TestCase):
         self.assertIn("== U1TXD_OUT_IDX", self.src)
 
     def test_one_write_behind_the_control_switch(self) -> None:
-        self.assertEqual(self.src.count("Serial1.write"), 1)
+        self.assertEqual(self.src.count("Serial1.write"), 2)  # one per protocol
         body = self.src.split("void transmit(uint32_t now)", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("if (!cfg.control || cfg.idle < 0)\n    return;", body)
         self.assertIn("Serial1.write", body)
@@ -109,16 +109,13 @@ class BusContracts(unittest.TestCase):
         self.assertIn("cfg.control = false;", body)
         self.assertIn("cfg.idle = SAMSUNG_NASA_LINE_TX;", body)
 
-    def test_the_older_protocol_is_read_only(self) -> None:
-        self.assertIn("bool commandable() { return cfg.control && !oldLine(); }", self.src)
+    def test_the_older_protocol_is_sent_only_with_commands_on(self) -> None:
+        old = self.src.split("void transmitOld(uint32_t now)", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("if (!cfg.control || cfg.idle < 0 || !oldLine() || Serial1.available() > 0)", old)
+        # Never a NASA packet on a line that is not known to be NASA.
         queue = self.src.split("bool enqueue(", 1)[1].split("\n}\n", 1)[0]
-        self.assertIn("!commandable()", queue)
-        panel = _read("webpanel", "js", "flavor-ac.js")
-        card = panel.split("if (!st.control) return", 1)[1].split("let h =", 1)[0]
-        self.assertNotIn("data-fa=\"power", card)
-
-    def test_the_older_protocol_is_never_sent(self) -> None:
-        self.assertNotIn("write", _read("include", "SamsungOldBus.h").split("#include", 1)[1])
+        self.assertLess(queue.index("if (oldLine())"), queue.index("if (!packetsOk)"))
+        self.assertLess(queue.index("if (!packetsOk)"), queue.index("queue[queueCount++]"))
         other = self.src.split("void tryOtherBaud(uint32_t now)", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("if (cfg.control || packetsOk || oldFrames >= kOldSure", other)
         self.assertIn("if (cfg.control)\n    baud = kBaud;", self.src)

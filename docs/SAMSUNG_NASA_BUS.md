@@ -70,25 +70,29 @@ function already holds UART1.
 ### Units from before NASA
 
 Older units use another protocol on the same F1/F2 terminals: 14-byte
-messages at 9600 8E1 (`include/SamsungOldBus.h`). The board listens to them
-too, and never sends them anything. While no NASA packet has been heard,
-`/nasa/state` adds:
+messages at 9600 8E1 (`include/SamsungOldBus.h`). While no NASA packet has
+been heard, `/nasa/state` adds:
 
 - `protocol`: `nasa`, `antigo` (three good messages of the older one) or
   `desconhecido`;
-- `old.units`: each indoor unit's set and room temperature, on/off and mode
-  byte; `old.messages`: the last message of each kind;
+- `old.units`, and `old.messages`: the last message of each kind;
+- `old.control`: invitations heard, registrations sent, turns given, whether
+  a command waits, the lockout and the outdoor unit's error;
 - `raw`: the last 384 bytes, as they came.
 
-The units also fill `climate`, so the panel's «Ar condicionado» screen shows
-them read only. They are not announced to Home Assistant nor to CloudIO, and
-`control` stays false on such a line even when it is on in the configuration.
+Until something is understood, and with `control` off, the board alternates
+9600 and 2400 every 20 s. On the OnOfre AC images listening starts by itself
+on the Grove port when nothing was ever configured.
 
-Confirmed on an AJ052FCJ3EH (2014) with two indoor units.
+The units also fill `climate`, so the panel, Home Assistant and CloudIO treat
+them as any other. Commands follow `include/SamsungOldControl.h`: the outdoor
+unit invites controllers (`D1`), the board registers as `D0` only when there
+is a command to send, and speaks only on the turn it is given (`C6`). At most
+one registration every 10 s and three in a row, then five minutes of silence:
+too many are reported to block outdoor units until they are powered off.
+Nothing is sent while the outdoor unit reports an error.
 
-Until something is understood the board alternates 9600 and 2400 every 20 s.
-On the OnOfre AC images this starts by itself on the Grove port when nothing
-was ever configured.
+Reading was confirmed on an AJ052FCJ3EH (2014) with two indoor units.
 
 ## Control
 

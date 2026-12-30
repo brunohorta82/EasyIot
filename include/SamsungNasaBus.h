@@ -37,7 +37,7 @@ void samsungNasaStateJson(JsonVariant root);
 int samsungNasaQueueConfig(JsonVariantConst json);
 bool samsungNasaUsesPin(unsigned int pin);
 
-/** True when commands are on, and the line is one that can be commanded. */
+/** True when commands are on. */
 bool samsungNasaControlEnabled();
 /** True when the panel shows the air conditioner screen: with commands, or to read an OnOfre AC board. */
 bool samsungNasaHasScreen();
