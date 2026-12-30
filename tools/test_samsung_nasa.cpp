@@ -109,6 +109,15 @@ void controlRequests()
 }
 } // namespace
 
+static nasa::Address at(uint8_t cls, uint8_t channel, uint8_t addr)
+{
+  nasa::Address a;
+  a.cls = cls;
+  a.channel = channel;
+  a.addr = addr;
+  return a;
+}
+
 int main()
 {
   // CRC-16/XMODEM check value.
@@ -120,6 +129,11 @@ int main()
   expect(nasa::kindOf(0x4201) == nasa::MessageKind::VARIABLE, "0x4201 is a variable");
   expect(nasa::kindOf(0x8413) == nasa::MessageKind::LONG_VARIABLE, "0x8413 is a long variable");
   expect(nasa::kindOf(0x4600) == nasa::MessageKind::STRUCTURE, "0x46xx is a structure");
+
+  // 20.FF.FF is everyone, or a unit without a number: never an «AC 256».
+  expect(nasa::isIndoorUnit(at(0x20, 0x00, 0x02)), "20.00.02 is an indoor unit");
+  expect(!nasa::isIndoorUnit(at(0x20, 0xFF, 0xFF)) && !nasa::isIndoorUnit(at(0x20, 0x00, 0xFF)), "FF is nobody's address");
+  expect(!nasa::isIndoorUnit(at(0x10, 0x00, 0x00)), "the outdoor unit is not an indoor one");
 
   // A whole packet.
   {

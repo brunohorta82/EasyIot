@@ -128,6 +128,25 @@ class BuildContracts(unittest.TestCase):
         carriers = [s for s in ini.sections() if "SAMSUNG_NASA_BUS" in ini[s].get("build_flags", "")]
         self.assertEqual(sorted(carriers), sorted([BRIDGE, ATOM, ATOMS3]))
 
+    def test_only_a_numbered_unit_is_kept(self) -> None:
+        # 20.FF.FF («AC 256») was stored as a unit, never spoke and could not be removed.
+        bus = _read("src", "SamsungNasaBus.cpp")
+        self.assertIn("if (nasa::isIndoorUnit(p.source))\n    if (Indoor *in", bus)
+        load = bus[bus.index("void load()"):bus.index("void stop(const char *why)")]
+        self.assertIn("nasa::isIndoorUnit(a)", load)
+
+    def test_a_unit_can_be_removed(self) -> None:
+        bus = _read("src", "SamsungNasaBus.cpp")
+        loop = bus[bus.index("void samsungNasaLoop()"):]
+        drop = loop[:loop.index("if (hasPending)")]
+        # Gone from the list, the file, Home Assistant and the cloud.
+        for step in ("dropIndoor(forgetUnit)", "save();", "discoveryTopic(forgetUnit)", "config.requestCloudIOSync();"):
+            self.assertIn(step, drop)
+        panel = _read("webpanel", "js", "flavor-ac.js")
+        # Offered only on a unit that has said nothing, and asked twice.
+        self.assertIn('data-fa="ask:', panel[panel.index("if (!c.mode)"):panel.index('const on = c.mode !== "off";')])
+        self.assertNotIn('data-fa="forget:', panel[panel.index('const on = c.mode !== "off";'):])
+
     def test_hooks_are_guarded(self) -> None:
         main = _read("src", "main.cpp")
         web = _read("src", "WebServer.cpp")

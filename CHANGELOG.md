@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Samsung air conditioners: a unit that has said nothing since the board started can be removed from the panel (`POST /nasa/config {"forget":"20.00.05"}`). It also leaves Home Assistant and CloudIO. One still on the bus comes back by itself.
+
+### Fixed
+- Samsung air conditioners: the bus address `20.FF.FF` (everyone, or a unit without a number yet) was kept as an indoor unit, «AC 256». It no longer is, and one already stored goes away on the first start.
+
 ## [9.307] - 2026-12-30
 
 ### Fixed

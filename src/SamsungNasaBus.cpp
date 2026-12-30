@@ -130,6 +130,8 @@ struct Request
 Indoor indoor[kMaxIndoor];
 size_t indoorCount = 0;
 bool indoorAdded = false; // a unit heard for the first time: to be stored
+nasa::Address forgetUnit;  // a unit the panel asked to remove, done in the loop
+bool hasForget = false;
 Request queue[kQueue];
 size_t queueCount = 0;
 uint8_t packetCounter = 1;
@@ -150,6 +152,22 @@ Indoor *indoorFor(const nasa::Address &a)
   indoor[indoorCount].address = a;
   indoorAdded = true;
   return &indoor[indoorCount++];
+}
+
+/** Removes a unit that is gone from the list. One still on the bus comes back with its next message. */
+bool dropIndoor(const nasa::Address &a)
+{
+  std::lock_guard<std::mutex> guard(lock);
+  for (size_t i = 0; i < indoorCount; i++)
+  {
+    if (!nasa::sameAddress(indoor[i].address, a))
+      continue;
+    for (size_t j = i + 1; j < indoorCount; j++)
+      indoor[j - 1] = indoor[j];
+    indoor[--indoorCount] = Indoor();
+    return true;
+  }
+  return false;
 }
 
 void dequeue()
@@ -314,7 +332,7 @@ void load()
   for (JsonVariantConst u : doc["units"].as<JsonArrayConst>())
   {
     nasa::Address a;
-    if (parseAddress(u | "", a) && a.cls == nasa::kClassIndoor)
+    if (parseAddress(u | "", a) && nasa::isIndoorUnit(a))
       indoorFor(a);
   }
   indoorAdded = false;
@@ -443,7 +461,7 @@ void record(const nasa::Packet &p, uint32_t now)
     }
     return;
   }
-  if (p.source.cls == nasa::kClassIndoor)
+  if (nasa::isIndoorUnit(p.source))
     if (Indoor *in = indoorFor(p.source))
       for (uint8_t i = 0; i < p.count; i++)
         if (in->climate.apply(p.messages[i].number, p.messages[i].value))
@@ -576,6 +594,13 @@ void climateJson(const Indoor &in, JsonObject o)
     o["current"] = c.room / 10.0f;
 }
 
+String discoveryTopic(const nasa::Address &a)
+{
+  char id[5];
+  snprintf(id, sizeof(id), "%02X%02X", a.channel, a.addr);
+  return String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/climate/" + config.chipId + "_ac_" + id + "/config";
+}
+
 void announce(const Indoor &in)
 {
   char id[5];
@@ -615,8 +640,7 @@ void announce(const Indoor &in)
   dev["sw"] = String(VERSION);
   String payload;
   serializeJson(doc, payload);
-  const String topic = String(constantsMqtt::homeAssistantAutoDiscoveryPrefix) + "/climate/" + unique + "/config";
-  publishOnMqtt(topic.c_str(), payload.c_str(), false);
+  publishOnMqtt(discoveryTopic(in.address).c_str(), payload.c_str(), false);
 }
 
 void subscribeUnit(const nasa::Address &a)
@@ -846,6 +870,19 @@ void samsungNasaSetup()
 
 void samsungNasaLoop()
 {
+  if (hasForget)
+  {
+    hasForget = false;
+    if (dropIndoor(forgetUnit))
+    {
+      setName(cfg, forgetUnit.channel, forgetUnit.addr, "");
+      save();
+      if (mqttConnected())
+        publishOnMqtt(discoveryTopic(forgetUnit).c_str(), "", false); // Home Assistant drops it
+      config.requestCloudIOSync(); // and the cloud, which keeps only what the board lists
+      deviceLog("nasa: unidade %s retirada", hex(forgetUnit).c_str());
+    }
+  }
   if (hasPending)
   {
     hasPending = false;
@@ -892,6 +929,16 @@ void samsungNasaLoop()
 
 int samsungNasaQueueConfig(JsonVariantConst json)
 {
+  if (!json["forget"].isNull())
+  {
+    // Any indoor address, the ones no unit can have included: a list stored before may hold one.
+    nasa::Address unit;
+    if (hasForget || !parseAddress(json["forget"] | "", unit) || unit.cls != nasa::kClassIndoor)
+      return 2;
+    forgetUnit = unit;
+    hasForget = true;
+    return 0;
+  }
   Cfg c = hasPending ? pending : cfg;
   if (!json["enabled"].isNull())
     c.enabled = json["enabled"].as<bool>();
@@ -904,7 +951,7 @@ int samsungNasaQueueConfig(JsonVariantConst json)
   if (!json["name"].isNull())
   {
     nasa::Address unit;
-    if (!parseAddress(json["name"]["unit"] | "", unit) || unit.cls != nasa::kClassIndoor ||
+    if (!parseAddress(json["name"]["unit"] | "", unit) || !nasa::isIndoorUnit(unit) ||
         !setName(c, unit.channel, unit.addr, json["name"]["text"] | ""))
       return 2;
   }
