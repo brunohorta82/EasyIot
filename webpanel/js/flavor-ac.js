@@ -1,9 +1,10 @@
 /* EasyIot web panel v2 — «Ar condicionado» flavor screen (Samsung NASA bus).
    One card per indoor unit, from GET /nasa/state (polled while open); commands go
-   to POST /nasa/command {unit, mode | temperature | fan}. */
+   to POST /nasa/command {unit, mode | temperature | fan | swing}. */
 (function () {
   const MODES = [["auto", "Auto"], ["cool", "Frio"], ["heat", "Calor"], ["dry", "Seco"], ["fan_only", "Ventilar"]];
   const FANS = [["auto", "Auto"], ["low", "Baixa"], ["medium", "Média"], ["high", "Alta"], ["turbo", "Turbo"]];
+  const SWINGS = [["off", "Parada"], ["vertical", "Vertical"], ["horizontal", "Horizontal"], ["both", "As duas"]];
   let el = null, st = null, timer = null, failed = false;
   const wanted = {}; // unit -> {t, timer}: the temperature being chosen
 
@@ -18,7 +19,7 @@
     ".ac-n span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ac-n svg{width:16px;height:16px;flex:none;color:var(--dim)}" +
     ".ac-e{flex:1;min-width:0}.ac-eb{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}" +
     ".ac-m{display:flex;flex-wrap:wrap;gap:10px 36px;margin-bottom:14px}.ac-m b{font-size:22px;display:block}" +
-    ".ac-off{margin-top:18px}.ac-r{display:grid;grid-template-columns:repeat(3,auto);gap:8px;margin-top:14px}.ac-r b{font-size:18px;display:block}.note+.ac-m{margin-top:14px}" +
+    ".ac-off{margin-top:18px}.ac-b.two{grid-template-columns:1fr 1fr}.ac-r{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:14px}.ac-r b{font-size:18px;display:block}.note+.ac-m{margin-top:14px}" +
     ".ac-l{font-size:12px;font-weight:800;color:var(--dim);margin:14px 0 6px}.ac-b{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}";
   document.head.appendChild(css);
 
@@ -42,7 +43,7 @@
     const named = (list, v) => (list.find((x) => x[0] === v) || ["", "—"])[1];
     if (!st.control) return '<div class="card ac-c' + (on ? " on" : "") + '"><div class="ac-h">' + title(c) + fxChip(on ? "ok" : "", on ? "Ligado" : "Desligado") + "</div>" +
       '<div class="ac-t">' + (c.current == null ? "—" : fxN(c.current, 1)) + '<small>°C</small></div><div class="dim">' + (c.current == null ? "só mede a divisão quando está ligado" : "na divisão") + "</div>" +
-      (on ? '<div class="ac-r">' + [[deg(target) + " °C", "definida"], [named(MODES, c.mode), "modo"], [named(FANS, c.fan), "ventoinha"]]
+      (on ? '<div class="ac-r">' + [[deg(target) + " °C", "definida"], [named(MODES, c.mode), "modo"], [named(FANS, c.fan), "ventoinha"]].concat(c.swing ? [[named(SWINGS, c.swing), "oscilação"]] : [])
         .map((x) => "<div><b>" + x[0] + '</b><span class="dim">' + x[1] + "</span></div>").join("") + "</div>" : "") + "</div>";
     let h = '<div class="card ac-c' + (on ? " on" : "") + '"><div class="ac-h">' + title(c) +
       '<button type="button" class="sq" data-fa="power:' + c.unit + '" aria-pressed="' + on + '" aria-label="' +
@@ -53,7 +54,8 @@
       "<div><b>" + deg(target) + ' °C</b><span class="dim">definida</span></div>' +
       '<button type="button" class="sq" data-fa="temp:' + c.unit + ':1" aria-label="Subir temperatura">+</button></div>';
     h += '<div class="ac-l">Modo' + (on ? "" : " · escolher um liga") + '</div><div class="ac-b">' + MODES.map((m) => btn(c.unit, "mode", m[0], m[1], c.mode === m[0])).join("") + "</div>";
-    if (on) h += '<div class="ac-l">Ventoinha</div><div class="ac-b">' + FANS.map((f) => btn(c.unit, "fan", f[0], f[1], c.fan === f[0])).join("") + "</div>";
+    if (on) h += '<div class="ac-l">Ventoinha</div><div class="ac-b">' + FANS.map((f) => btn(c.unit, "fan", f[0], f[1], c.fan === f[0])).join("") + "</div>" + (!c.swing ? "" :
+      '<div class="ac-l">Oscilação</div><div class="ac-b two">' + SWINGS.map((s) => btn(c.unit, "swing", s[0], s[1], c.swing === s[0])).join("") + "</div>");
     return h + "</div>";
   }
 
@@ -152,6 +154,7 @@
       if (k === "power") send({ unit: c.unit, mode: c.mode === "off" ? c.last || "auto" : "off" });
       else if (k === "mode") send({ unit: c.unit, mode: p[2] });
       else if (k === "fan") send({ unit: c.unit, fan: p[2] });
+      else if (k === "swing") send({ unit: c.unit, swing: p[2] });
       else if (k === "temp") {
         // Several taps make one command.
         const w = wanted[c.unit] || (wanted[c.unit] = { t: c.target == null ? 21 : Math.round(c.target) });

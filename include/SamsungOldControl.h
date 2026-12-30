@@ -46,7 +46,7 @@ struct Desired
   uint8_t fan = 0;  // NASA's numbers: auto, low, medium, high, turbo
   uint8_t target = 21;
   uint8_t room = 0;
-  uint8_t swing = 0x1F; // as the unit reports it; 0x1F is still
+  uint8_t swing = 0; // 0 still, 1 up and down, 2 side to side, 3 both
 };
 
 /** What somebody asked for; -1 leaves it as it is. */
@@ -56,6 +56,7 @@ struct Change
   int mode = -1;
   int fan = -1;
   int target = -1;
+  int swing = -1;
 };
 
 inline void seal(uint8_t (&out)[kFrame])
@@ -80,11 +81,12 @@ inline void buildRegister(uint8_t (&out)[kFrame])
 inline void buildSet(uint8_t (&out)[kFrame], uint8_t unit, const Desired &d)
 {
   static const uint8_t fans[] = {0x00, 0x40, 0x80, 0xA0, 0xE0};
+  static const uint8_t swings[] = {0x1F, 0x1A, 0x1B, 0x1C};
   memset(out, 0, kFrame);
   out[1] = kController;
   out[2] = unit;
   out[3] = kCommandSet;
-  out[4] = d.swing;
+  out[4] = swings[d.swing & 3];
   out[5] = d.room;
   out[6] = static_cast<uint8_t>((d.target & 0x1F) | fans[d.fan <= 4 ? d.fan : 0]);
   out[7] = d.mode;
@@ -101,8 +103,8 @@ public:
   /** Adds to what is already waiting for that unit. */
   Refusal request(uint8_t unit, const Change &c, uint32_t now)
   {
-    if (c.mode > 4 || c.fan > 4 || (c.target != -1 && (c.target < 16 || c.target > 30)) ||
-        (c.on < 0 && c.mode < 0 && c.fan < 0 && c.target < 0))
+    if (c.mode > 4 || c.fan > 4 || c.swing > 3 || (c.target != -1 && (c.target < 16 || c.target > 30)) ||
+        (c.on < 0 && c.mode < 0 && c.fan < 0 && c.target < 0 && c.swing < 0))
       return Refusal::BAD_VALUE;
     if (unit >= kMaxUnits || !units_[unit].heard)
       return Refusal::UNKNOWN_UNIT;
@@ -121,6 +123,8 @@ public:
       u.wanted.fan = static_cast<uint8_t>(c.fan);
     if (c.target >= 0)
       u.wanted.target = static_cast<uint8_t>(c.target);
+    if (c.swing >= 0)
+      u.wanted.swing = static_cast<uint8_t>(c.swing);
     u.wanted.room = roomByte(u.state);
     u.waiting = true;
     u.settled = false;
@@ -295,8 +299,8 @@ private:
     d.fan = static_cast<uint8_t>(fan < 0 ? 0 : fan);
     if (s.target >= 16 && s.target <= 30)
       d.target = static_cast<uint8_t>(s.target);
-    if (s.swing >= 0x1A && s.swing <= 0x1C)
-      d.swing = s.swing;
+    const int swing = nasaSwing(s.swing);
+    d.swing = static_cast<uint8_t>(swing < 0 ? 0 : swing);
     return d;
   }
 
@@ -304,7 +308,7 @@ private:
   {
     if (d.on != s.on)
       return false;
-    return !d.on || (nasaMode(s.mode) == d.mode && nasaFan(s.fan) == d.fan && s.target == d.target);
+    return !d.on || (nasaMode(s.mode) == d.mode && nasaFan(s.fan) == d.fan && nasaSwing(s.swing) == d.swing && s.target == d.target);
   }
 
   void done(Unit &u, uint32_t now)

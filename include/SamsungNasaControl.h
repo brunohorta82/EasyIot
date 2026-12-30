@@ -29,6 +29,8 @@ constexpr uint8_t kDataAck = 6;
 constexpr uint16_t kMsgPower = 0x4000;
 constexpr uint16_t kMsgMode = 0x4001;
 constexpr uint16_t kMsgFan = 0x4006;
+constexpr uint16_t kMsgSwingV = 0x4011; // the louvers move up and down
+constexpr uint16_t kMsgSwingH = 0x407E; // and from side to side
 constexpr uint16_t kMsgTarget = 0x4201; // x0.1 C
 constexpr uint16_t kMsgRoom = 0x4203;   // x0.1 C
 constexpr uint16_t kMsgOutdoorPower = 0x8413;  // W
@@ -36,7 +38,7 @@ constexpr uint16_t kMsgOutdoorEnergy = 0x8414; // Wh, running total
 
 constexpr int kMinTarget = 160;
 constexpr int kMaxTarget = 300;
-constexpr size_t kMaxRequestMessages = 4;
+constexpr size_t kMaxRequestMessages = 6; // power, mode, target, fan, both swings
 constexpr size_t kMaxRequest = 16 + kMaxRequestMessages * 4;
 
 struct Command
@@ -120,6 +122,8 @@ struct Climate
   int8_t power = -1;
   int8_t mode = -1;
   int8_t fan = -1;
+  int8_t swingV = -1;
+  int8_t swingH = -1;
   int16_t target = kUnknownTemp; // x0.1 C
   int16_t room = kUnknownTemp;   // x0.1 C
 
@@ -131,6 +135,8 @@ struct Climate
     case kMsgPower: return set(power, static_cast<int8_t>(value != 0));
     case kMsgMode: return value >= 0 && value <= 127 && set(mode, static_cast<int8_t>(value));
     case kMsgFan: return value >= 0 && value <= 127 && set(fan, static_cast<int8_t>(value));
+    case kMsgSwingV: return set(swingV, static_cast<int8_t>(value == 1));
+    case kMsgSwingH: return set(swingH, static_cast<int8_t>(value == 1));
     case kMsgTarget: return set(target, static_cast<int16_t>(value));
     case kMsgRoom: return set(room, static_cast<int16_t>(value));
     default: return false;
@@ -139,6 +145,9 @@ struct Climate
 
   /** Enough to show the unit as a thermostat. */
   bool known() const { return power >= 0 && mode >= 0; }
+
+  /** 0 still, 1 up and down, 2 side to side, 3 both; -1 when the unit says nothing about it. */
+  int swing() const { return swingV < 0 && swingH < 0 ? -1 : (swingV == 1 ? 1 : 0) | (swingH == 1 ? 2 : 0); }
 
 private:
   template <typename T> static bool set(T &field, T value)
@@ -161,6 +170,27 @@ inline const char *fanName(int fan)
 {
   static const char *const names[] = {"auto", "low", "medium", "high", "turbo"};
   return fan >= 0 && fan <= 4 ? names[fan] : "auto";
+}
+
+inline const char *swingName(int swing)
+{
+  static const char *const names[] = {"off", "vertical", "horizontal", "both"};
+  return swing >= 0 && swing <= 3 ? names[swing] : "off";
+}
+
+/** Both directions in one request; a unit without one of them ignores it. */
+inline size_t swingCommands(const char *name, Command *out)
+{
+  for (int s = 0; s <= 3; s++)
+    if (strcmp(name, swingName(s)) == 0)
+    {
+      out[0].number = kMsgSwingV;
+      out[0].value = static_cast<int16_t>(s & 1);
+      out[1].number = kMsgSwingH;
+      out[1].value = static_cast<int16_t>(s >> 1);
+      return 2;
+    }
+  return 0;
 }
 
 /** "off" or a mode name to commands. Returns how many were written (0: unknown name). */

@@ -302,6 +302,11 @@ static void olderCommands()
     l.c.request(0, warmer, l.now);
     l.cycle(4);
     expect(l.registers == 1 && l.sets == 2 && l.last[6] == 24 && l.last[7] == 4 && l.last[8] == 0xF4, "older commands: the next change builds on it");
+    samsungold::Change swing;
+    swing.swing = 3;
+    l.c.request(0, swing, l.now);
+    l.cycle(4);
+    expect(l.last[4] == 0x1C && l.last[6] == 24 && l.last[8] == 0xF4, "older commands: both swings, the rest kept");
     samsungold::Change bad;
     bad.target = 40;
     expect(l.c.request(0, bad, l.now) == C::Refusal::BAD_VALUE, "older commands: 40 degrees refused");
@@ -453,6 +458,16 @@ int main()
   expect(nasa::messageName(0x4203) != nullptr && nasa::messageName(0x1234) == nullptr, "message hints");
 
   controlRequests();
+  {
+    nasa::Climate c;
+    expect(c.swing() == -1, "swing: unknown until heard");
+    c.apply(nasa::kMsgSwingV, 0);
+    c.apply(nasa::kMsgSwingH, 1);
+    expect(c.swing() == 2 && std::strcmp(nasa::swingName(c.swing()), "horizontal") == 0, "swing: side to side");
+    nasa::Command m[nasa::kMaxRequestMessages];
+    expect(nasa::swingCommands("vertical", m) == 2 && m[0].value == 1 && m[1].value == 0, "swing: vertical stops the other");
+    expect(nasa::swingCommands("diagonal", m) == 0, "swing: an unknown name is refused");
+  }
   if (failures == 0)
     std::printf("OK\n");
   return failures == 0 ? 0 : 1;

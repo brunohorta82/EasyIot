@@ -113,6 +113,7 @@ struct Indoor
   nasa::Climate climate;
   bool dirty = false;
   bool announced = false;
+  int8_t louvers = 0;        // directions Home Assistant was told about
   bool roomInTenths = false; // older protocol: the finer reading has been heard
   bool cloudSubscribed = false;
   bool cloudDirty = false;
@@ -624,6 +625,12 @@ void recordOld(const samsungold::Frame &f, uint32_t now)
   const int fan = samsungold::nasaFan(s.fan);
   if (fan >= 0)
     in->climate.apply(nasa::kMsgFan, fan);
+  const int swing = samsungold::nasaSwing(s.swing);
+  if (swing >= 0)
+  {
+    in->climate.apply(nasa::kMsgSwingV, swing & 1);
+    in->climate.apply(nasa::kMsgSwingH, swing >> 1);
+  }
   if (s.target != samsungold::kNoTemp)
     in->climate.apply(nasa::kMsgTarget, s.target * 10);
   // With no air moving, the sensor of a unit that is off reads the unit itself: 37 degrees
@@ -636,7 +643,8 @@ void recordOld(const samsungold::Frame &f, uint32_t now)
   else if (!in->roomInTenths) // whole degrees, until the finer reading arrives
     in->climate.apply(nasa::kMsgRoom, s.room * 10);
   const nasa::Climate &c = in->climate;
-  if (c.power != before.power || c.mode != before.mode || c.fan != before.fan || c.target != before.target || c.room != before.room)
+  if (c.power != before.power || c.mode != before.mode || c.fan != before.fan || c.target != before.target ||
+      c.room != before.room || c.swing() != before.swing())
     in->dirty = in->cloudDirty = true;
 }
 
@@ -763,6 +771,8 @@ bool enqueueOld(const nasa::Address &to, const nasa::Command *commands, size_t c
     case nasa::kMsgPower: c.on = commands[i].value; break;
     case nasa::kMsgMode: c.mode = commands[i].value; break;
     case nasa::kMsgFan: c.fan = commands[i].value; break;
+    case nasa::kMsgSwingV: c.swing = (c.swing < 0 ? 0 : c.swing) | (commands[i].value ? 1 : 0); break;
+    case nasa::kMsgSwingH: c.swing = (c.swing < 0 ? 0 : c.swing) | (commands[i].value ? 2 : 0); break;
     case nasa::kMsgTarget: c.target = (commands[i].value + 5) / 10; break;
     default: return false;
     }
@@ -807,6 +817,8 @@ void climateJson(const Indoor &in, JsonObject o)
   o["mode"] = c.power == 0 ? "off" : nasa::modeName(c.mode);
   o["last"] = nasa::modeName(c.mode); // the mode to come back to when switched on
   o["fan"] = nasa::fanName(c.fan);
+  if (c.swing() >= 0)
+    o["swing"] = nasa::swingName(c.swing());
   if (c.target != nasa::kUnknownTemp)
     o["target"] = c.target / 10.0f;
   if (c.room != nasa::kUnknownTemp)
@@ -848,6 +860,16 @@ void announce(const Indoor &in)
   doc["fan_mode_cmd_t"] = acTopic(in.address, "fan/set");
   doc["fan_mode_stat_t"] = state;
   doc["fan_mode_stat_tpl"] = "{{value_json.fan}}";
+  if (in.climate.swing() >= 0)
+  {
+    JsonArray swings = doc["swing_modes"].to<JsonArray>();
+    for (int s = 0; s <= 3; s++)
+      if (s < 2 || in.climate.swingH >= 0)
+        swings.add(nasa::swingName(s));
+    doc["swing_mode_cmd_t"] = acTopic(in.address, "swing/set");
+    doc["swing_mode_stat_t"] = state;
+    doc["swing_mode_stat_tpl"] = "{{value_json.swing}}";
+  }
   doc["min_temp"] = nasa::kMinTarget / 10;
   doc["max_temp"] = nasa::kMaxTarget / 10;
   doc["temp_step"] = 1;
@@ -867,6 +889,7 @@ void subscribeUnit(const nasa::Address &a)
   subscribeOnMqtt(acTopic(a, "mode/set").c_str());
   subscribeOnMqtt(acTopic(a, "temperature/set").c_str());
   subscribeOnMqtt(acTopic(a, "fan/set").c_str());
+  subscribeOnMqtt(acTopic(a, "swing/set").c_str());
 }
 
 /** Tells the broker about units that are new or changed. */
@@ -876,7 +899,7 @@ void publishClimate()
     return;
   bool due = false;
   for (size_t i = 0; i < indoorCount; i++)
-    due = due || (indoor[i].climate.known() && (indoor[i].dirty || !indoor[i].announced));
+    due = due || (indoor[i].climate.known() && (indoor[i].dirty || !indoor[i].announced)); // new louvers come with dirty
   if (!due || !config.tryBeginFeatureAccess("nasa"))
     return;
   for (size_t i = 0; i < indoorCount; i++)
@@ -884,8 +907,11 @@ void publishClimate()
     Indoor &in = indoor[i];
     if (!in.climate.known())
       continue;
-    if (!in.announced)
+    // A unit that starts talking about its louvers is announced again, with them.
+    const int8_t louvers = static_cast<int8_t>((in.climate.swingV >= 0 ? 1 : 0) | (in.climate.swingH >= 0 ? 2 : 0));
+    if (!in.announced || in.louvers != louvers)
     {
+      in.louvers = louvers;
       announce(in);
       subscribeUnit(in.address);
       in.announced = true;
@@ -945,6 +971,7 @@ void publishCloud(uint32_t now)
       return false;
     const nasa::Climate &a = in.climate, &b = in.cloudClimate;
     return a.power != b.power || a.mode != b.mode || a.fan != b.fan || a.target != b.target ||
+           a.swing() != b.swing() ||
            now - in.cloudMs >= kReadingsMs;
   };
   bool any = false;
@@ -982,6 +1009,8 @@ size_t commandsFrom(JsonVariantConst json, nasa::Command *commands)
     count += nasa::targetCommands(json["temperature"] | 0.0f, commands + count);
   if (!json["fan"].isNull() && count < nasa::kMaxRequestMessages)
     count += nasa::fanCommands(json["fan"] | "", commands + count);
+  if (!json["swing"].isNull() && count + 2 <= nasa::kMaxRequestMessages)
+    count += nasa::swingCommands(json["swing"] | "", commands + count);
   return count;
 }
 } // namespace
@@ -1072,6 +1101,8 @@ bool samsungNasaHandleMqtt(const char *topic, const char *payload)
       count = nasa::targetCommands(atof(payload), commands);
     else if (acTopic(a, "fan/set") == topic)
       count = nasa::fanCommands(payload, commands);
+    else if (acTopic(a, "swing/set") == topic)
+      count = nasa::swingCommands(payload, commands);
     else
       continue;
     enqueue(a, commands, count);

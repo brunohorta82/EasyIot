@@ -121,6 +121,19 @@ inline int nasaFan(uint8_t fan)
   }
 }
 
+/** 0 still, 1 up and down, 2 side to side, 3 both; -1 when it is none of them (a unit that is off). */
+inline int nasaSwing(uint8_t swing)
+{
+  switch (swing)
+  {
+  case 0x1F: return 0;
+  case 0x1A: return 1;
+  case 0x1B: return 2;
+  case 0x1C: return 3;
+  default: return -1;
+  }
+}
+
 /** The room's temperature in tenths of a degree, from an indoor unit's temperatures. */
 inline bool roomTenths(const Frame &f, int &tenths)
 {
