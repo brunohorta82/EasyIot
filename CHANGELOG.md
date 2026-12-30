@@ -18,6 +18,13 @@ All notable changes to this project are documented in this file.
 - The air conditioner screen of the board's panel stayed on «Samsung» on a Midea board when the first request for its state failed or came before the settings were read: only a board without Midea answers that way now, and the settings are read before the Wi-Fi.
 - OnOfre AC on the AtomS3 Lite: Midea-built splits (Bosch Climate and, as far as the boards show, Junkers) over the plug of their Wi-Fi module, with a 5 V level shifter. Status, and with commands on, power, mode, set temperature, fan, the local panel's air conditioner screen and a Home Assistant climate. Off until configured (`/midea/config`). Not yet run against a real unit, and not in CloudIO yet. docs/MIDEA_UART.md.
 
+### Para testers
+- OnOfre AC: ar condicionados Junkers (e outros com placa Midea, como os Bosch Climate) passam a aparecer nas apps e no CloudIO, com ligar, modo, temperatura a partir dos 17 °C, ventoinha com «Silêncio» e oscilação das lâminas. Testado num Junkers real.
+- OnOfre AC: nos Samsung mais antigos com uma só unidade interior, a temperatura da divisão aparece também com o aparelho desligado. A placa acorda-o uma vez por hora para a ler.
+- Painel da placa: o «Início» está agora em todos os menus, ao lado do ecrã próprio de cada firmware (ar condicionado, inversor, fita, caldeira, rega, motor). A placa continua a abrir no ecrã próprio.
+- Painel da placa: uma placa com Junkers já não mostra «Samsung» quando o primeiro pedido falha.
+- As outras imagens só mudam no menu do painel.
+
 ## [9.310] - 2026-12-30
 
 ### Added
