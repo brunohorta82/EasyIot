@@ -10,6 +10,9 @@
 #if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
 #include "SamsungNasaBus.h"
 #endif
+#if defined(ESP32) && defined(MIDEA_AC)
+#include "MideaAc.h"
+#endif
 #include "Constants.h"
 #include "Utils.hpp"
 #include <ArduinoJson.h>
@@ -345,6 +348,10 @@ public:
 #endif
 #if defined(ESP32) && defined(SAMSUNG_NASA_BUS)
     if (samsungNasaUsesPin(pin))
+      return true;
+#endif
+#if defined(ESP32) && defined(MIDEA_AC)
+    if (mideaAcUsesPin(pin))
       return true;
 #endif
     return false;

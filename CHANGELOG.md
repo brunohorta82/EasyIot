@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- OnOfre AC on the AtomS3 Lite: Midea-built splits (Bosch Climate and, as far as the boards show, Junkers) over the plug of their Wi-Fi module, with a 5 V level shifter. Status, and with commands on, power, mode, set temperature, fan, the local panel's air conditioner screen and a Home Assistant climate. Off until configured (`/midea/config`). Not yet run against a real unit, and not in CloudIO yet. docs/MIDEA_UART.md.
+
 ## [9.310] - 2026-12-30
 
 ### Added
