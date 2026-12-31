@@ -5,7 +5,9 @@
 Midea. Bosch sells such units; Junkers is a Bosch brand, and the unit this was
 written for carries the plug and board markings of a Midea one.
 
-Status reading confirmed on a real Junkers split on 30 December 2026 (ESP32-C3 bench image).
+Reading, commands and the louver swing confirmed on a real Junkers split on 30 December 2026, on an ESP32-C3 SuperMini.
+
+That board has its own published image from 9.312: **OnOfre AC Midea** (`ESP32C3_AC_MIDEA_RELEASE`, OTA variant `ESP32-C3-AC-MIDEA`), with a 5 V level shifter on GPIO20 (RX) and GPIO21 (TX). It starts on those pins by itself, commands on.
 Commands have only been run against a simulated unit on a PC.
 
 The same image also carries the Samsung bus (docs/SAMSUNG_NASA_BUS.md). Both use

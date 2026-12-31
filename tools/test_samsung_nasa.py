@@ -175,7 +175,7 @@ class BuildContracts(unittest.TestCase):
         ini = configparser.ConfigParser(interpolation=None, strict=False)
         ini.read(ROOT / "platformio.ini")
         carriers = [s for s in ini.sections() if "SAMSUNG_NASA_BUS" in ini[s].get("build_flags", "")]
-        self.assertEqual(sorted(carriers), sorted([BRIDGE, ATOM, ATOMS3, "env:ESP32C3_AC_TEST"]))
+        self.assertEqual(sorted(carriers), sorted([BRIDGE, ATOM, ATOMS3, "env:ESP32C3_AC_MIDEA_RELEASE"]))
 
     def test_only_a_numbered_unit_is_kept(self) -> None:
         # 20.FF.FF («AC 256») was stored as a unit, never spoke and could not be removed.

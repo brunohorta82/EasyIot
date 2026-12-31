@@ -229,8 +229,8 @@ FLAVORS["ESP32_ATOM_AC_RELEASE"] = {
 FLAVORS["ESP32S3_ATOM_AC_RELEASE"] = dict(
     FLAVORS["ESP32_ATOM_AC_RELEASE"],
     required=[BASE_SYMBOL, r"\bsamsungNasaLoop\b", r"\bmideaAcLoop\b"])
-# The bench image for the Midea plug on an ESP32-C3 SuperMini.
-FLAVORS["ESP32C3_AC_TEST"] = dict(FLAVORS["ESP32S3_ATOM_AC_RELEASE"])
+# OnOfre AC Midea: the Midea plug on an ESP32-C3 SuperMini.
+FLAVORS["ESP32C3_AC_MIDEA_RELEASE"] = dict(FLAVORS["ESP32S3_ATOM_AC_RELEASE"])
 
 # OnOfre LED (C3 and C6): relays, KNX and the strip. No energy, sensors or HAN.
 # Valves have no symbol of their own; the scheduler, which needs them, is out.

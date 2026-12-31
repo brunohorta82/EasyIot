@@ -51,25 +51,27 @@ class MideaContracts(unittest.TestCase):
         main = _read("src", "main.cpp")
         self.assertLess(main.index("samsungNasaSetup();"), main.index("mideaAcSetup();"))
 
-    def test_only_the_atoms3_and_the_c3_bench_image_carry_it(self) -> None:
+    def test_only_the_atoms3_and_the_c3_midea_image_carry_it(self) -> None:
         ini = configparser.ConfigParser(interpolation=None, strict=False)
         ini.read(ROOT / "platformio.ini")
         carriers = [s for s in ini.sections() if "MIDEA_AC" in ini[s].get("build_flags", "")]
-        self.assertEqual(sorted(carriers), ["env:ESP32C3_AC_TEST", "env:ESP32S3_ATOM_AC_RELEASE"])
+        self.assertEqual(sorted(carriers), ["env:ESP32C3_AC_MIDEA_RELEASE", "env:ESP32S3_ATOM_AC_RELEASE"])
         for carrier in carriers:
             self.assertIn("SAMSUNG_NASA_BUS", ini[carrier]["build_flags"])  # the panel screen comes with it
 
-    def test_the_c3_bench_image_starts_on_its_own_pins_and_is_not_published(self) -> None:
+    def test_the_c3_midea_image_starts_on_its_own_pins_and_is_published(self) -> None:
         ini = configparser.ConfigParser(interpolation=None, strict=False)
         ini.read(ROOT / "platformio.ini")
-        flags = ini["env:ESP32C3_AC_TEST"]["build_flags"]
+        flags = ini["env:ESP32C3_AC_MIDEA_RELEASE"]["build_flags"]
         self.assertIn("-D MIDEA_LINE_RX=20", flags)
         self.assertIn("-D MIDEA_LINE_TX=21", flags)
         self.assertNotIn("SAMSUNG_NASA_LINE", flags)  # both would want UART1
         self.assertNotIn("MIDEA_LINE", ini["env:ESP32S3_ATOM_AC_RELEASE"]["build_flags"])
         load = _read("src", "MideaAc.cpp").split("void load()", 1)[1].split("void stop(", 1)[0]
         self.assertIn("cfg.enabled = cfg.control = true;", load)
-        self.assertNotIn("ESP32C3_AC_TEST", _read(".github", "workflows", "firmware-ota.yml"))
+        self.assertIn("""-D ONOFRE_OTA_VARIANT='"ESP32-C3-AC-MIDEA"'""", flags)
+        self.assertRegex(_read(".github", "workflows", "firmware-ota.yml"),
+                         r"env: ESP32C3_AC_MIDEA_RELEASE,\s+mcu: ESP32-C3-AC-MIDEA,\s+chip: esp32c3,\s+flash_size: 4MB")
 
     def test_wired_in(self) -> None:
         web = _read("src", "WebServer.cpp")

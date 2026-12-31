@@ -54,6 +54,9 @@ jobs:
           - { env: ESP32_ATOM_AC_RELEASE,    mcu: ESP32-ATOM-AC,   chip: esp32,   flash_size: 4MB }
           # The same image for the M5Stack AtomS3 Lite (ESP32-S3, 8 MB).
           - { env: ESP32S3_ATOM_AC_RELEASE,  mcu: ESP32-S3-ATOM-AC, chip: esp32s3, flash_size: 8MB }
+          # OnOfre AC Midea: an ESP32-C3 SuperMini on the plug of a Midea-built unit's
+          # Wi-Fi module (Junkers, Bosch Climate), through a 5 V level shifter.
+          - { env: ESP32C3_AC_MIDEA_RELEASE, mcu: ESP32-C3-AC-MIDEA, chip: esp32c3, flash_size: 4MB }
           # OnOfre Climate on an ESP32-PICO with 8 MB (PICO-V3-02, PICO-MINI-02).
           # Same modules as ESP32_BOILER_RELEASE. Its own variant: never the 4 MB
           # ESP32-BOILER image, and never the generic 8 MB image.
