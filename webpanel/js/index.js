@@ -594,10 +594,15 @@ function energyCard(f) {
 /* Sensor state arrives as JSON whose shape depends on the driver, and each
    deserves its own words: a door is open or closed, not "active". The payload
    values are the firmware's own (constants.h: "closed"/"open", "detected"/
-   "clear", "rain"/"clear"). */
+   "clear", "rain"/"clear").
+
+   A door's two words are the contact's, not the door's: the pin is pulled up and
+   reads "open" while the magnet holds the reed shut, which is the door closed.
+   Home Assistant has always read it that way round (its discovery maps "closed"
+   to ON, and ON is an open door), so the words here follow it. */
 const BINARY_WORDS = {
-  DOOR: { closed: "fechada", open: "aberta" },
-  WINDOW: { closed: "fechada", open: "aberta" },
+  DOOR: { closed: "aberta", open: "fechada" },
+  WINDOW: { closed: "aberta", open: "fechada" },
 };
 
 function sensorText(state, driver) {
