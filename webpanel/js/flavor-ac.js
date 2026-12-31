@@ -22,6 +22,8 @@
     ".ac-e{flex:1;min-width:0}.ac-eb{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}" +
     ".ac-m{display:flex;flex-wrap:wrap;gap:10px 36px;margin-bottom:14px}.ac-m b{font-size:22px;display:block}" +
     ".ac-b.two{grid-template-columns:1fr 1fr}.ac-r{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:14px}.ac-r b{font-size:18px;display:block}.note+.ac-m{margin-top:14px}" +
+    ".ac-o{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:14px}.ac-o b{display:block}.ac-o button{min-height:40px;min-width:104px;border:1px solid var(--ln);border-radius:12px;background:var(--s2);color:var(--tx);font-weight:800;font-size:13px}" +
+    ".ac-o button[aria-pressed=true]{background:var(--lime);border-color:var(--lime);color:var(--ink)}" +
     ".ac-l{font-size:12px;font-weight:800;color:var(--dim);margin:14px 0 6px}.ac-b{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}";
   document.head.appendChild(css);
 
@@ -88,7 +90,11 @@
     else if (old && old.locked) h += fxNote("warn", "A unidade exterior não respondeu", "A placa volta a poder tentar dentro de 5 minutos.");
     else if (old && old.waiting && old.asleep) h += fxNote("info", "A acordar o ar condicionado", "Depois de uns minutos desligado, ele adormece. Pode demorar até um minuto.");
     else if (old && old.waiting) h += fxNote("info", "A enviar o comando", "O primeiro pode demorar até meio minuto.");
-    el.innerHTML = h + meter(st && st.outdoor) + '<div class="ac-g">' + units.map(card).join("") + "</div>";
+    // Where the unit can be told not to beep on each command, the choice is here.
+    const beep = st && typeof st.beep === "boolean" && units.length
+      ? '<div class="card ac-o"><div><b>Apito do aparelho</b><span class="dim">O aparelho apita sempre que recebe um comando daqui, da app ou do Home Assistant.</span></div>' +
+        '<button type="button" data-fa="beep" role="switch" aria-checked="' + st.beep + '" aria-pressed="' + st.beep + '" aria-label="Apito do aparelho">' + (st.beep ? "Ligado" : "Desligado") + "</button></div>" : "";
+    el.innerHTML = h + meter(st && st.outdoor) + '<div class="ac-g">' + units.map(card).join("") + "</div>" + beep;
   }
 
   // Which of the two this board is using; an image without Midea has no /midea.
@@ -144,6 +150,15 @@
     unmount() { el = null; editing = null; asking = null; clearTimeout(timer); },
     input(t) { if (editing && t.id === "ac-name") editing.text = t.value; },
     act(k, p) {
+      if (k === "beep") {
+        if (!st) return;
+        const on = !st.beep;
+        api(base + "/config", { method: "POST", body: JSON.stringify({ beep: on }) })
+          .then(() => { st.beep = on; render(); toast(on ? "O aparelho volta a apitar" : "O aparelho deixa de apitar", "ok"); })
+          .catch(() => toast("Não foi possível guardar", "err"))
+          .then(() => poll(1200));
+        return;
+      }
       const c = st && st.climate.find((x) => x.unit === p[1]);
       if (!c) return;
       if (k === "edit") {

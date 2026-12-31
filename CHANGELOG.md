@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.312] - 2026-12-31
+
+### Added
+- **OnOfre AC Midea**, a published image for an ESP32-C3 SuperMini on the plug of a Midea-built unit's Wi-Fi module (Junkers, Bosch Climate), through a 5 V level shifter on GPIO20 (RX) and GPIO21 (TX): `ESP32C3_AC_MIDEA_RELEASE`, OTA variant `ESP32-C3-AC-MIDEA`. It was the bench image of 9.311 (`ESP32-C3-AC-TEST`); a board flashed with that one moves to this by a file update.
+- OnOfre AC, Midea-built units: a switch on the air conditioner screen to stop the unit beeping on every command. The Samsung bus has no such command that we know of, so those units show no switch.
+
+### Para testers
+- Imagem nova no instalador: «OnOfre AC Midea», para um ESP32-C3 SuperMini ligado à ficha do módulo Wi-Fi de um ar condicionado Junkers ou Bosch Climate (placa Midea), com um conversor de nível de 5 V nos GPIO 20 (RX) e 21 (TX). Arranca sozinha nesses pinos, com os comandos ligados. Testada num Junkers real: leitura, comandos e oscilação.
+- Quem gravou a imagem de ensaio (aparece como ESP32-C3-AC-TEST em Sistema) passa para esta com «Atualizar por ficheiro», uma vez; daí em diante atualiza sozinha.
+- OnOfre AC com Junkers/Bosch: botão «Apito do aparelho» no ecrã do ar condicionado, para o aparelho deixar de apitar a cada comando. Ainda por experimentar num aparelho: digam como corre. Nos Samsung não existe.
+- As outras imagens não mudam.
+
 ## [9.311] - 2026-12-30
 
 ### Added
