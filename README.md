@@ -30,7 +30,7 @@ falhar a meio.
   <img src="screenshots/panel-overview.png" width="100%" alt="Painel de controlo do EasyIot">
 </p>
 
-<p align="center"><sub>As capturas deste documento são do painel anterior à versão 9.272. O painel de hoje tem o mesmo conteúdo, com a navegação descrita em <a href="#o-painel">O painel</a>.</sub></p>
+<p align="center"><sub>O ecrã «Inversor» de uma ponte Deye. A captura da rega, mais abaixo, ainda é do painel anterior à versão 9.272.</sub></p>
 
 ## O que faz
 
@@ -94,6 +94,15 @@ abrem no ecrã dela: Ar condicionado, Inversor, Fita LED, Caldeira, Clima, Rega 
 Motor. O Início continua no menu, ao lado, com a rede, o sinal Wi-Fi, o tempo
 ligado e os acessórios que o ecrã próprio não mostra. Cada ecrã só é carregado
 quando se abre e só vem nas imagens que o usam.
+
+<p align="center">
+  <img src="screenshots/panel-ac.png" width="100%" alt="Ecrã Ar condicionado, com três unidades interiores">
+</p>
+
+<p align="center">
+  <img src="screenshots/panel-inicio.png" width="72%" alt="Início: rede, sinal Wi-Fi, memória e sensores">
+  <img src="screenshots/panel-phone.png" width="22%" alt="O painel num telefone">
+</p>
 
 **Mapa de pinos lido da própria placa.** Mostra a que função pertence cada pino
 ocupado e quais estão reservados. A lista vem do firmware, não da página, por isso
