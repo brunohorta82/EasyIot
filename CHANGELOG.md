@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [9.313] - 2026-12-31
+
+### Fixed
+- The board's panel showed a door or window sensor the wrong way round: «aberta» with the door closed. The firmware publishes the contact's state ("open" while the magnet holds it shut) and Home Assistant discovery has always read "closed" as an open door; the panel now reads it the same way. MQTT payloads and discovery are unchanged.
+
+### Para testers
+- Painel da placa: um sensor de porta ou de janela aparecia ao contrário («aberta» com a porta fechada). Passa a mostrar o mesmo que o Home Assistant. No Home Assistant e por MQTT nada muda.
+- As outras imagens só mudam nisto.
+
 ## [9.312] - 2026-12-31
 
 ### Added
