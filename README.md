@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <img alt="versão" src="https://img.shields.io/badge/firmware-9.229-97D700">
-  <img alt="alvos" src="https://img.shields.io/badge/alvos-ESP8266%20%C2%B7%20ESP32%20%C2%B7%20C3%20%C2%B7%20C6-blue">
+  <img alt="versão" src="https://img.shields.io/badge/firmware-9.311-97D700">
+  <img alt="alvos" src="https://img.shields.io/badge/alvos-ESP8266%20%C2%B7%20ESP32%20%C2%B7%20C3%20%C2%B7%20C6%20%C2%B7%20S3-blue">
   <a href="https://www.paypal.me/bhonofre"><img alt="donativo" src="https://img.shields.io/badge/donativo-PayPal-green"></a>
 </p>
 
@@ -30,6 +30,8 @@ falhar a meio.
   <img src="screenshots/panel-overview.png" width="100%" alt="Painel de controlo do EasyIot">
 </p>
 
+<p align="center"><sub>As capturas deste documento são do painel anterior à versão 9.272. O painel de hoje tem o mesmo conteúdo, com a navegação descrita em <a href="#o-painel">O painel</a>.</sub></p>
+
 ## O que faz
 
 ### Comandar
@@ -38,20 +40,25 @@ falhar a meio.
 |---|---|
 | **Luzes e tomadas** | botão de pressão ou interruptor, com desligar automático opcional |
 | **Estores** | um botão, dois botões ou dois interruptores, com tempos de subida e descida |
-| **Portões** | impulso com tempo configurável |
+| **Portões** | impulso com tempo configurável, com sensor de fim de curso opcional; motor DC com ponte BTS7960 na imagem Onofre Motor ([docs](docs/ONOFRE_MOTOR.md)) |
 | **Rega** | electroválvulas com contagem decrescente por zona |
+| **Fita LED** | fitas endereçáveis dos mesmos tipos que o WLED (WS2812, WS2813, WS2815 e as de relógio), com efeitos, paletas, segunda e terceira cor e oito predefinições; efeitos que reagem à música na BTF SP803E (só ESP32) |
+| **Ar condicionado** | **Samsung** pelos bornes F1/F2, nas duas gerações do protocolo (NASA e a anterior): ligar, modo, temperatura, ventoinha e oscilação, uma entrada por unidade interior ([docs](docs/SAMSUNG_NASA_BUS.md)). Aparelhos com placa **Midea** (Junkers, Bosch Climate) pela ficha do módulo Wi-Fi ([docs](docs/MIDEA_UART.md)) |
+| **Aquecimento** | caldeira e termóstato de sala ligados por ESP-NOW, com modos (desligado, manual, horário, ausente, anti-gelo) e horário semanal ([docs](docs/ONOFRE_CALDEIRA.md)) |
+| **Presença liga saídas** | um sensor de presença pode ligar saídas do próprio equipamento e desligá-las ao fim de um tempo, sem passar pela rede |
 
 ### Medir
 
 | | |
 |---|---|
 | **Temperatura e humidade** | DHT11, DHT21, DHT22, DS18B20, SHT4X |
-| **Energia** | PZEM-004T v1 e v3, contador da rede por **HAN / Modbus**, e inversor híbrido **Deye** lido pela rede através do logger Solarman (só ESP32) ou por Bluetooth através do logger WiBLE (ESP32 de 8 MB) |
-| **Água** | contador de água por indução com o **LDC1612**, lido através do registo do próprio contador |
-| **Presença e movimento** | PIR e radares **LD2410** / **LD2420** / **LD2412** |
-| **Distância e nível** | HC-SR04 e TMF882X |
+| **Energia** | PZEM-004T v1 e v3, contador da rede por **HAN / Modbus**, e inversor híbrido **Deye** (monofásico e trifásico, com a porta GEN) lido pela rede através do logger Solarman (só ESP32) ou por Bluetooth através do logger WiBLE (ESP32 de 8 MB) |
+| **Água** | contador de água por indução com o **LDC1612**, lido através do registo do próprio contador, com calibração guiada no painel |
+| **Presença e movimento** | PIR e radares **LD2410** / **LD2420** / **LD2412**, com a afinação dos LD2410 e LD2412 no painel |
+| **Distância e nível** | HC-SR04, TMF882X, laser **TOFSense** e radar de nível **SEN0676** (até 40 m). Os dois últimos, nas imagens ESP32, mostram a distância ou o nível de um tanque em percentagem |
 | **Estado** | porta, janela, chuva |
-| **Luminosidade** | LTR303 |
+| **Luminosidade** | LTR303, em lux |
+| **Ar condicionado** | temperatura de cada divisão e consumo do conjunto, lidos do próprio aparelho |
 
 ### Rega autónoma
 
@@ -69,14 +76,24 @@ pressão da água é que decide, não o software.
 | | |
 |---|---|
 | **MQTT** | broker local, tópicos por função |
-| **Home Assistant** | descoberta automática; sensores de energia e água entram nos painéis de Energia e Água |
+| **Home Assistant** | descoberta automática; sensores de energia e água entram nos painéis de Energia e Água, e cada unidade de ar condicionado é uma entidade de clima |
 | **KNX** | endereço de grupo por actuador |
-| **OnOfre Cloud** | opcional, para acesso remoto e actualizações |
-| **REST + SSE** | `/config`, `/features`, `/irrigation`, `/logs` e um fluxo de eventos ao vivo |
+| **OnOfre Cloud** | opcional, para acesso remoto, apps OnOfre e actualizações |
+| **REST + SSE** | `/config`, `/features`, `/irrigation`, `/api/pins`, `/logs` e um fluxo de eventos ao vivo em `/events` |
 
 ## O painel
 
 Servido pelo equipamento, sem dependências externas — funciona numa cave sem Internet.
+
+**Seis ecrãs em todas as imagens:** Início, Funções, Pinos, Wi-Fi, MQTT e Sistema.
+No computador ficam numa barra lateral; no telefone, numa barra em baixo, e o que
+não couber vai para «Mais».
+
+**Um ecrã próprio por tipo de equipamento.** As imagens feitas para uma tarefa
+abrem no ecrã dela: Ar condicionado, Inversor, Fita LED, Caldeira, Clima, Rega ou
+Motor. O Início continua no menu, ao lado, com a rede, o sinal Wi-Fi, o tempo
+ligado e os acessórios que o ecrã próprio não mostra. Cada ecrã só é carregado
+quando se abre e só vem nas imagens que o usam.
 
 **Mapa de pinos lido da própria placa.** Mostra a que função pertence cada pino
 ocupado e quais estão reservados. A lista vem do firmware, não da página, por isso
@@ -87,16 +104,20 @@ não mente sobre o que aquela placa aceita.
 </p>
 
 **Predefinições** para as montagens comuns — duas luzes, duas tomadas, estore,
-portão, contador HAN, rega, contador de água — e configuração função a função
+portão, contador HAN, rega, contador de água e, nas imagens que os trazem,
+aquecimento central, termóstato e fita LED — e configuração função a função
 quando é preciso sair delas.
 
 <p align="center">
   <img src="screenshots/panel-features.png" width="100%" alt="Configuração de funções">
 </p>
 
-**Diagnóstico** com memória, tempo ligado, estado da rede e das ligações, e o
-registo do próprio equipamento — o que ele viu desde que arrancou, que é o que
-interessa colar num relato de avaria.
+**Diagnóstico** com memória, tempo ligado, estado da rede e das ligações, o
+motivo do último reinício, e o registo do próprio equipamento — o que ele viu
+desde que arrancou, que é o que interessa colar num relato de avaria.
+
+**MQTT sem adivinhar o endereço:** «Procurar servidores» encontra os brokers
+que existem na rede do equipamento.
 
 <p align="center">
   <img src="screenshots/panel-diagnostics.png" width="100%" alt="Diagnóstico">
@@ -111,9 +132,11 @@ interessa colar num relato de avaria.
 ## Instalar
 
 As placas OnOfre já vêm com o firmware instalado e actualizam-se pelo ar. Numa
-placa própria, compila e grava — ver [Compilar](#compilar).
+placa própria, grava uma das imagens publicadas por USB, a partir do browser, com
+o [instalador](https://cloudio.bhonofre.pt/flash/), ou compila e grava — ver
+[Compilar](#compilar).
 
-1. **Ligar ao ponto de acesso** que a placa cria, `OnOfre-16776767-9x202` por
+1. **Ligar ao ponto de acesso** que a placa cria, `OnOfre-16776767-9x311` por
    exemplo, com a palavra-passe `bhonofre`.
 2. **Abrir `http://192.168.4.1`**, escolher a rede Wi-Fi, dar um nome ao
    equipamento e, se quiseres, uma predefinição de funções.
@@ -139,8 +162,8 @@ Equipamentos que vêm de uma versão anterior à 9.275: os que ainda tinham a pa
 
 ## Hardware
 
-Compila para **ESP8266**, **ESP32**, **ESP32-C3** e **ESP32-C6**. As placas OnOfre
-trazem o firmware instalado.
+Compila para **ESP8266**, **ESP32**, **ESP32-C3**, **ESP32-C6** e **ESP32-S3**. As
+placas OnOfre trazem o firmware instalado.
 
 <p align="center">
   <img src="screenshots/v6.png" width="45%" alt="OnOfre V6">
@@ -149,6 +172,39 @@ trazem o firmware instalado.
 
 * [Placa OnOfre](https://github.com/brunohorta82/BH_OnOfre)
 * [Placa PZEM](https://github.com/brunohorta82/BH_PZEM_ESP8266)
+
+### Imagens publicadas
+
+Cada versão publica uma imagem por tipo de placa, e cada placa só recebe
+actualizações da sua. O nome é o que o painel mostra depois de gravada. A lista é
+a da matriz de publicação em
+[firmware-ota.yml](.github/workflows/firmware-ota.yml).
+
+| Chip | Imagem | Para quê |
+|---|---|---|
+| ESP8266 (4 MB) | OnOfre | luzes, tomadas, estores e portões |
+| | OnOfre Han | contador da rede pela porta HAN |
+| | OnOfre PZEM | medição de energia com PZEM-004T |
+| ESP32 | OnOfre 32 (8 MB) e OnOfre 32 (4 MB) | imagem geral |
+| | OnOfre SP803E LED | controlador de fita BTF SP803E, com microfone |
+| | Onofre Motor | motor DC de portão numa ponte BTS7960 |
+| | OnOfre Climate | caldeira e termóstato de sala |
+| | OnOfre Climate PICO e OnOfre PZEM PICO | as mesmas funções num ESP32-PICO com 8 MB |
+| | OnOfre AC | ar condicionado Samsung, num M5Stack ATOM Lite com ATOM Tail485 |
+| ESP32-S3 (8 MB) | OnOfre AC | o mesmo num M5Stack AtomS3 Lite; também fala com aparelhos de placa Midea |
+| ESP32-C3 (4 MB) | OnOfre LED | fita LED |
+| | OnOfre C3 | as funções do OnOfre num XIAO ESP32-C3 |
+| | OnOfre Han | contador da rede pela porta HAN |
+| ESP32-C6 | OnOfre C6 | imagem geral |
+| | OnOfre Garden | rega |
+| | OnOfre Han e Nikito Easy HAN | contador da rede; a segunda é para a placa EasyHAN B5 |
+| | OnOfre Bridge | ponte do inversor Deye por Bluetooth; também lê o barramento Samsung F1/F2 |
+| | OnOfre Climate | caldeira e termóstato de sala |
+| | OnOfre LED | fita LED |
+| | OnOfre Water e OnOfre Mini Water | contador de água, a primeira na M5Stack Unit C6L com ecrã |
+
+Em preparação para a 9.312: **OnOfre AC Midea**, para um ESP32-C3 SuperMini
+ligado à ficha do módulo Wi-Fi de um aparelho com placa Midea.
 
 ## Compilar
 
