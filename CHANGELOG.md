@@ -4,6 +4,9 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **OnOfre C6 (8 MB)**, the OnOfre C6 image for a C6 module with 8 MB of flash (ESP32-C6-WROOM-1-N8, DevKitC-1 N8): `ESP32C6_8M_RELEASE`, OTA variant `ESP32-C6-ONOFRE-8M`, on the 8 MB C6 layout (two 3.2 MB slots). Same modules and Wi-Fi set-up (app over Bluetooth, or the access point) as the 16 MB image.
+
 ## [9.313] - 2026-12-31
 
 ### Fixed

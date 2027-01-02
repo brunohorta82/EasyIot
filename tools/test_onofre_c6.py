@@ -131,6 +131,28 @@ class OnOfreC6(unittest.TestCase):
             r"env: ESP32C6_RELEASE,\s+mcu: ESP32-C6-ONOFRE,\s+chip: esp32c6,\s+flash_size: 16MB",
         )
 
+    def test_the_8mb_c6_image_is_the_same_image_on_the_8mb_layout(self) -> None:
+        ini = _parser()
+        big, small = ini["env:ESP32C6_RELEASE"], ini["env:ESP32C6_8M_RELEASE"]
+        swaps = (('"OnOfre C6"', '"OnOfre C6 (8 MB)"'), ('"ESP32-C6-ONOFRE"', '"ESP32-C6-ONOFRE-8M"'))
+        expected = big["build_flags"]
+        for old, new in swaps:
+            self.assertEqual(expected.count(old), 1)
+            expected = expected.replace(old, new)
+        self.assertEqual(small["build_flags"], expected)
+        for key in ("extends", "build_unflags", "lib_deps"):
+            self.assertEqual(small[key], big[key])
+        self.assertIn("partitions_custom_c6_easyhan.csv", small["board_build.partitions"])
+        self.assertIn("8MB", small["board_upload.flash_size"])
+        self.assertEqual(small["board_upload.maximum_size"].strip(), "8388608")
+        text = (ROOT / "platformio.ini").read_text(encoding="utf-8")
+        self.assertEqual(text.count("-D ONOFRE_OTA_VARIANT='\"ESP32-C6-ONOFRE-8M\"'"), 1)
+        wf = (ROOT / ".github/workflows/firmware-ota.yml").read_text(encoding="utf-8")
+        self.assertRegex(
+            wf,
+            r"env: ESP32C6_8M_RELEASE,\s+mcu: ESP32-C6-ONOFRE-8M,\s+chip: esp32c6,\s+flash_size: 8MB",
+        )
+
     def test_same_modules_as_the_8mb_image(self) -> None:
         defines = ["-D" + name for name in _defines("ESP32C6_RELEASE")]
         defines.append("-DESP32")  # target builtin, not a -D in platformio.ini

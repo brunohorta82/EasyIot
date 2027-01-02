@@ -84,6 +84,9 @@ jobs:
           # Bluetooth Wi-Fi provisioning. Its own variant, so it is never handed
           # the classic ESP32 image or another C6 image.
           - { env: ESP32C6_RELEASE,          mcu: ESP32-C6-ONOFRE, chip: esp32c6, flash_size: 16MB }
+          # OnOfre C6 for a C6 with 8 MB of flash: same modules, the 8 MB layout.
+          # Its own variant: never the 16 MB image, never EasyHAN's.
+          - { env: ESP32C6_8M_RELEASE,       mcu: ESP32-C6-ONOFRE-8M, chip: esp32c6, flash_size: 8MB }
           # M5Stack Unit C6L as a water meter: Grove on 5/4, the LoRa radio parked,
           # 16 MB of flash with its own partition table.
           - { env: ESP32C6_UNITC6L_WATER,    mcu: ESP32-C6-UNITC6L, chip: esp32c6, flash_size: 16MB }
