@@ -136,6 +136,8 @@ FLAVORS["ESP32C6_RELEASE"] = {
     "required": [BASE_SYMBOL, r"\bdeyeBleLoop\b|deyeble::",
                  r"\bledStripSetup\b", r"\bboilerOnEspNowPacket\b"],
 }
+# OnOfre C6 (8 MB): the same image on the 8 MB layout.
+FLAVORS["ESP32C6_8M_RELEASE"] = FLAVORS["ESP32C6_RELEASE"]
 
 # Every other ESP32-family image: the garden valves are plain relays there and
 # the irrigation scheduler is left out. Images with their own entry below are
